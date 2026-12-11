@@ -114,7 +114,7 @@ failed:
 
 ```console
 $ tk work -d 1 99
-marked #1 done in 'work'.
+✓ done 1 Write report (work)
 warning: no item with id 99 in list 'work'.
 ```
 

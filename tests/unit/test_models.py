@@ -14,7 +14,7 @@ from taskli.exceptions import (
     UnknownConfigKeyError,
 )
 from taskli.models.attributes import Color, Priority, Status
-from taskli.models.config import Config, Delimters
+from taskli.models.config import AfterChange, Config, Delimters
 from taskli.models.paths import path_key
 from taskli.models.query import Filter
 from taskli.models.tasks import TaskliItem, TaskliList, walk_items
@@ -93,6 +93,32 @@ class TestConfig:
         config.set_value("silent_prune", "true")
 
         assert config.silent_prune is True
+
+    def test_after_change_defaults_line(self):
+        config = Config()
+
+        assert config.after_change == "line"
+
+    @pytest.mark.parametrize(
+        "mode",
+        list(get_args(AfterChange.__value__)),
+        ids=["quiet", "line", "list", "last-view"],
+    )
+    def test_set_value_after_change(self, mode):
+        config = Config()
+
+        config.set_value("after_change", mode)
+
+        assert config.after_change == mode
+
+    def test_set_value_rejects_bad_after_change(self):
+        config = Config()
+
+        with pytest.raises(
+            InvalidConfigValueError,
+            match="'loud' is not a valid value for 'after_change'.",
+        ):
+            config.set_value("after_change", "loud")
 
     def test_set_value_rejects_bad_bool(self):
         config = Config()

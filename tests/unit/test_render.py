@@ -8,6 +8,7 @@ from taskli.models.attributes import Priority
 from taskli.models.tasks import TaskliList
 from taskli.render import (
     render_agenda,
+    render_change,
     render_error,
     render_item_details,
     render_items,
@@ -178,6 +179,18 @@ class TestRenderError:
         out = recording_err_console.export_text(styles=True)
         assert "error:" in out
         assert "\x1b[1;31m" in out
+
+
+class TestRenderChange:
+    def test_plain_line(self, capsys):
+        render_change("done", "2.1", "Write report", "work")
+
+        assert capsys.readouterr().out == "✓ done 2.1 Write report (work)\n"
+
+    def test_bracket_text_printed_verbatim(self, capsys):
+        render_change("added", "1", "fix [bug]", "work")
+
+        assert "fix [bug]" in capsys.readouterr().out
 
 
 class TestRenderValue:

@@ -24,6 +24,7 @@ __all__ = [
     "render_item_details",
     "render_config",
     "render_message",
+    "render_change",
     "render_value",
     "render_error",
     "render_warning",
@@ -451,6 +452,36 @@ def render_message(message: str) -> None:
     """
 
     _console.print(Text(message))
+
+    return None
+
+
+def render_change(action: str, path: str, text: str, list_name: str) -> None:
+    """Print a one-line confirmation of a change made to an item.
+
+    Parameters
+    ----------
+    action : str
+        The past-tense action applied (e.g. ``"done"``).
+    path : str
+        The dotted item path the action applied to.
+    text : str
+        The item's text.
+    list_name : str
+        The display name of the list holding the item.
+    """
+
+    _console.print(
+        Text.assemble(
+            ("✓", "bold green"),
+            " ",
+            (action, "bold"),
+            " ",
+            (path, "cyan"),
+            f" {text} ",
+            (f"({list_name})", "dim"),
+        )
+    )
 
     return None
 

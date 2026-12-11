@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 CONFIG_FILE_NAME = ".taskli.json"
+LAST_VIEW_FILE_NAME = ".taskli-last-view.json"
 
 
 def resolve_storage_dir() -> Path:
@@ -34,11 +35,11 @@ def scan_list_names(storage_dir: Path) -> list[str]:
     Returns
     -------
     list[str]
-        Sorted list names, excluding the config file.
+        Sorted list names, excluding the config and last-view files.
     """
 
     return sorted(
         p.stem
         for p in storage_dir.glob("*.json")
-        if p.name != CONFIG_FILE_NAME
+        if p.name not in (CONFIG_FILE_NAME, LAST_VIEW_FILE_NAME)
     )

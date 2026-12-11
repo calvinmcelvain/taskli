@@ -6,7 +6,7 @@ import functools
 import sys
 from collections.abc import Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, assert_never
 
 import argcomplete
 
@@ -20,7 +20,7 @@ from .models.query import Criterion, Filter, due_to_criteria
 
 if TYPE_CHECKING:
     from .logic import CommandResult
-    from .models.config import Config
+    from .models.config import AfterChange, Config
     from .models.tasks import TaskliList
 
 
@@ -70,17 +70,50 @@ def _render_notices(result: "CommandResult") -> None:
     return None
 
 
-def _emit(result: "CommandResult", config: "Config") -> int:
-    """Render a command result: messages, warnings, then any list view."""
+def _emit(
+    result: "CommandResult",
+    config: "Config",
+    mode: "AfterChange" = "list",
+) -> int:
+    """Render a command result as `mode` (an `after_change` value)."""
 
     from . import render
 
-    _render_notices(result)
+    match mode:
+        case "list":
+            _render_notices(result)
 
-    if result.item_view is not None:
-        _print_list(result.item_view, config)
-    if result.tree_view is not None:
-        render.render_list_tree(result.tree_view, config.sublist_delimiter)
+            if result.item_view is not None:
+                _print_list(result.item_view, config)
+            if result.tree_view is not None:
+                render.render_list_tree(
+                    result.tree_view, config.sublist_delimiter
+                )
+
+            return result.exit_code
+        case "quiet":
+            # only the warnings below print.
+            pass
+        case "line" | "last-view":
+            for change in result.changes:
+                render.render_change(
+                    action=change.action,
+                    path=change.path,
+                    text=change.text,
+                    list_name=change.list_name,
+                )
+            # a result with no changes (e.g. nothing to prune) still says so.
+            if not result.changes:
+                for message in result.messages:
+                    render.render_message(message)
+        case _:
+            assert_never(mode)
+
+    for warning in result.warnings:
+        render.render_warning(warning)
+
+    if mode == "last-view":
+        _replay_last_view(config)
 
     return result.exit_code
 
@@ -878,6 +911,161 @@ def _run_item_action(
     )
 
 
+def _list_name(namespace: argparse.Namespace, config: "Config") -> str:
+    name: str = namespace.list or config.default_list
+
+    return name.replace(config.sublist_delimiter, ".")
+
+
+def _render_agenda(namespace: argparse.Namespace, config: "Config") -> None:
+    from . import logic, render
+
+    render.render_agenda(
+        logic.agenda(namespace.agenda or None, config),
+        config.sublist_delimiter,
+    )
+
+    return None
+
+
+def _render_view(namespace: argparse.Namespace, config: "Config") -> None:
+    from . import logic, render
+
+    criteria: list[Criterion] = []
+    any_of: tuple[tuple[Criterion, ...], ...] = ()
+    for name, attr in registry.filterable().items():
+        spec = MODIFIER_FLAGS[name]
+        dest = spec.filter_dest
+
+        assert dest is not None  # filterable entries set it.
+
+        raw = getattr(namespace, dest)
+        if spec.multi:
+            # each token is one OR-alternative from to_criteria.
+            tokens: list[str] = list(raw)
+            for arg in spec.args:
+                if arg.filter_word and getattr(namespace, arg.dest):
+                    tokens.append(arg.filter_word)
+            assert spec.to_criteria is not None  # multi sets it.
+            assert not any_of  # one repeatable view filter
+            any_of = tuple(spec.to_criteria(t) for t in tokens)
+            continue
+        if not raw:
+            continue
+
+        value = raw[0] if isinstance(raw, list) else raw
+
+        parse = attr.parse
+        operand = parse(value) if parse is not None else value
+        operator = attr.filter_default_operator
+
+        assert operator is not None  # filterable() entries set it.
+
+        criteria.append(Criterion(name, operator, operand))
+
+    item_filter = Filter(tuple(criteria), any_of=any_of)
+
+    if not namespace.list and namespace.all:
+        groups = logic.all_views(item_filter)
+        if not groups:
+            # all_views returns [] either for a filter that matched
+            # nothing or for genuinely-empty storage; has_any_lists
+            # tells the two apart.
+            if logic.has_any_lists():
+                render.render_message("no items match the given filter.")
+            else:
+                render.render_list_names([])
+
+            return None
+        for group in groups:
+            render.render_list_tree(group, config.sublist_delimiter)
+
+        return None
+
+    views = logic.list_view(
+        _list_name(namespace, config),
+        item_filter,
+        namespace.all,
+    )
+    if not views:
+        # no empty-storage case to disambiguate here (unlike the --all
+        # branch): a missing target raises before list_view can return
+        # [], so [] always means the filter pruned every list from a
+        # --all view.
+        render.render_message("no items match the given filter.")
+
+        return None
+
+    render.render_list_tree(views, config.sublist_delimiter)
+
+    return None
+
+
+def _view_dests() -> list[str]:
+    # the namespace slice a default view or --agenda render reads: the
+    # scope flags plus every filter dest and filter-word flag.
+    dests = ["list", "all", "agenda"]
+    for spec in MODIFIER_FLAGS.values():
+        if spec.filter_dest:
+            dests.append(spec.filter_dest)
+        dests.extend(arg.dest for arg in spec.args if arg.filter_word)
+
+    return dests
+
+
+def _record_view(
+    op: ListCommands, namespace: argparse.Namespace, config: "Config"
+) -> None:
+    from . import logic
+
+    logic.record_view(
+        {
+            "op": op.value,
+            **{dest: getattr(namespace, dest) for dest in _view_dests()},
+            # the dotted name, so a later sublist_delimiter change can't
+            # strand it; no list stays None (with --all, every root).
+            "list": _list_name(namespace, config) if namespace.list else None,
+        }
+    )
+
+    return None
+
+
+def _replay_last_view(config: "Config") -> None:
+    from . import logic
+
+    view = logic.last_view()
+    if not view:
+        return None
+
+    # start from every view default, then lay the recorded view over.
+    parser = _compose_parser()
+    dests = _view_dests()
+    namespace = argparse.Namespace(
+        **{dest: parser.get_default(dest) for dest in dests}
+    )
+    vars(namespace).update({k: v for k, v in view.items() if k in dests})
+
+    # a replay that can't render (its list was since deleted, or a
+    # hand-edited state file holds a value of the wrong shape) just
+    # leaves the line output standing.
+    try:
+        if view.get("op") == ListCommands.VIEW.value:
+            _render_view(namespace, config)
+        elif view.get("op") == ListCommands.AGENDA.value:
+            _render_agenda(namespace, config)
+    except (
+        TaskliError,
+        AttributeError,
+        LookupError,
+        TypeError,
+        ValueError,
+    ):
+        return None
+
+    return None
+
+
 @_handle_errors
 def _dispatch(
     namespace: argparse.Namespace,
@@ -894,15 +1082,21 @@ def _dispatch(
 
     config = load_config(resolve_storage_dir())
 
-    if config.show_reminders and op is not ListCommands.AGENDA:
+    # a last-view replay already shows the changed items, and the
+    # banner's counts would predate the change.
+    replays = config.after_change == "last-view" and (
+        op is ListCommands.PRUNE
+        or (
+            isinstance(op, ItemActionCommands)
+            and op is not ItemActionCommands.DETAILS
+        )
+    )
+    if config.show_reminders and op is not ListCommands.AGENDA and not replays:
         overdue, due_today = logic.check_reminders()
         if overdue or due_today:
             render.render_reminder(overdue, due_today)
 
-    if namespace.list:
-        list_name = namespace.list.replace(config.sublist_delimiter, ".")
-    else:
-        list_name = config.default_list.replace(config.sublist_delimiter, ".")
+    list_name = _list_name(namespace, config)
 
     match op:
         case ListCommands.LISTS:
@@ -913,10 +1107,8 @@ def _dispatch(
 
             return 0
         case ListCommands.AGENDA:
-            render.render_agenda(
-                logic.agenda(namespace.agenda or None, config),
-                config.sublist_delimiter,
-            )
+            _render_agenda(namespace, config)
+            _record_view(ListCommands.AGENDA, namespace, config)
 
             return 0
         case ConfigCommands.CONFIG:
@@ -959,6 +1151,7 @@ def _dispatch(
                     config,
                 ),
                 config,
+                config.after_change,
             )
         case ListCommands.RENAME:
             new_name = namespace.rename.replace(config.sublist_delimiter, ".")
@@ -975,79 +1168,15 @@ def _dispatch(
             return 0
         case ItemActionCommands():
             return _emit(
-                _run_item_action(op, list_name, namespace, config), config
+                _run_item_action(op, list_name, namespace, config),
+                config,
+                config.after_change,
             )
         case _:
             # only ListCommands.VIEW reaches here; it's the fallback when
             # nothing else matched, so it's never named explicitly.
-            criteria: list[Criterion] = []
-            any_of: tuple[tuple[Criterion, ...], ...] = ()
-            for name, attr in registry.filterable().items():
-                spec = MODIFIER_FLAGS[name]
-                dest = spec.filter_dest
-
-                assert dest is not None  # filterable entries set it.
-
-                raw = getattr(namespace, dest)
-                if spec.multi:
-                    # each token is one OR-alternative from to_criteria.
-                    tokens: list[str] = list(raw)
-                    for arg in spec.args:
-                        if arg.filter_word and getattr(namespace, arg.dest):
-                            tokens.append(arg.filter_word)
-                    assert spec.to_criteria is not None  # multi sets it.
-                    assert not any_of  # one repeatable view filter
-                    any_of = tuple(spec.to_criteria(t) for t in tokens)
-                    continue
-                if not raw:
-                    continue
-
-                value = raw[0] if isinstance(raw, list) else raw
-
-                parse = attr.parse
-                operand = parse(value) if parse is not None else value
-                operator = attr.filter_default_operator
-
-                assert operator is not None  # filterable() entries set it.
-
-                criteria.append(Criterion(name, operator, operand))
-
-            item_filter = Filter(tuple(criteria), any_of=any_of)
-
-            if not namespace.list and namespace.all:
-                groups = logic.all_views(item_filter)
-                if not groups:
-                    # all_views returns [] either for a filter that
-                    # matched nothing or for genuinely-empty storage;
-                    # has_any_lists tells the two apart.
-                    if logic.has_any_lists():
-                        render.render_message(
-                            "no items match the given filter."
-                        )
-                    else:
-                        render.render_list_names([])
-
-                    return 0
-                for group in groups:
-                    render.render_list_tree(group, config.sublist_delimiter)
-
-                return 0
-
-            views = logic.list_view(
-                list_name,
-                item_filter,
-                namespace.all,
-            )
-            if not views:
-                # no empty-storage case to disambiguate here (unlike the
-                # --all branch): a missing target raises before list_view
-                # can return [], so [] always means the filter pruned
-                # every list from a --all view.
-                render.render_message("no items match the given filter.")
-
-                return 0
-
-            render.render_list_tree(views, config.sublist_delimiter)
+            _render_view(namespace, config)
+            _record_view(ListCommands.VIEW, namespace, config)
 
             return 0
 

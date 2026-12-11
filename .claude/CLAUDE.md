@@ -63,18 +63,22 @@ cli → logic → {render, storage} → models/ → exceptions
   function-local imports (at module scope `cli.py` imports only `env` and the
   pydantic-free `models` leaves), so the tab-completion path (`import
   taskli.cli`) never loads pydantic or rich; `_complete_list_names` enumerates
-  list names via `env.scan_list_names`.
+  list names via `env.scan_list_names`. `_emit` renders item-action and
+  `--prune` results per `Config.after_change` (`quiet` / `line` / `list` /
+  `last-view`), and the default view / `--agenda` record themselves for the
+  `last-view` replay.
 - **`logic.py`** — one public function per command. Loads via `storage`, mutates
   via `TaskliList` methods, saves, returns a `CommandResult` (messages / warnings
-  / exit_code / optional view) or plain data. Imports no `render`, prints nothing.
+  / changes / exit_code / optional view) or plain data. Imports no `render`, prints nothing.
 - **`render.py`** — all `rich`. Every styled span is a `rich.text.Text`
   (`.append` / `Text.assemble`), never bracket-tag markup. `cli.py` calls
   `render_*` and never constructs `rich` objects or `print()`s.
-- **`storage.py`** — all list- and config-file content I/O. One JSON file per
-  list; enforces the "sibling order = id order" invariant on save
-  (`sort_by_index`) and load (`reindex`). `load_*` raises `Outdated*FileError`
-  on an old schema rather than self-healing — only `tk --migrate` rewrites
-  files. The list-creation functions take a `config` keyword; when passed, a new
+- **`storage.py`** — all list-, config-, and last-view-state-file content I/O
+  (`save_last_view` / `load_last_view`; unversioned, never raises on load).
+  One JSON file per list; enforces the "sibling order = id order" invariant on
+  save (`sort_by_index`) and load (`reindex`). `load_list` / `load_config`
+  raise `Outdated*FileError` on an old schema rather than self-healing — only
+  `tk --migrate` rewrites files. The list-creation functions take a `config` keyword; when passed, a new
   sublist with no explicit `--color` inherits the nearest existing ancestor
   list's color at creation, gated on `Config.inherit_sublist_color` (default
   `True`). Delegates the storage-dir path and the list-name scan to the `env`
@@ -94,7 +98,8 @@ cli → logic → {render, storage} → models/ → exceptions
   contract). Extend the existing unreleased migration step rather than bumping
   `CURRENT_*_VERSION` when no real data is on the current version.
 - **`env.py`** — stdlib-only leaf (`os` + `pathlib`): `resolve_storage_dir`,
-  `scan_list_names`, and `CONFIG_FILE_NAME`. Exists so `cli.py`'s parser /
+  `scan_list_names`, `CONFIG_FILE_NAME`, and `LAST_VIEW_FILE_NAME` (both
+  excluded from the scan). Exists so `cli.py`'s parser /
   tab-completion path can resolve the storage dir and list names without
   importing `storage.py` (and therefore pydantic); `storage.py` delegates
   `config_file_path` / `list_all_lists` to it.

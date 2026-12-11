@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `after_change` config setting: what prints after a command changes items
+  (`quiet`, `line`, `list`, or `last-view`, which replays your last default
+  view or `--agenda`).
+
+### Changed
+
+- After `-a`, `-e`, `-d`/`-i`/`-u`/`-rm`, `-mv`, `--copy`, and `--prune`,
+  taskli now prints one confirmation line per item
+  (`✓ done 2.1 Write report (work)`) instead of re-rendering the list.
+  `tk --config after_change list` restores the old output.
+
 ## [1.0.2] - 2026-11-20
 
 Version 1.0.1 was never published: its tag name was reserved by an immutable
