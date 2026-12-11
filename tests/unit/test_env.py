@@ -40,5 +40,11 @@ class TestScanListNames:
 
         assert scan_list_names(tmp_path) == ["work"]
 
+    def test_excludes_last_view_file(self, tmp_path):
+        (tmp_path / "work.json").write_text("{}")
+        (tmp_path / ".taskli-last-view.json").write_text("{}")
+
+        assert scan_list_names(tmp_path) == ["work"]
+
     def test_empty_dir_returns_empty(self, tmp_path):
         assert scan_list_names(tmp_path) == []

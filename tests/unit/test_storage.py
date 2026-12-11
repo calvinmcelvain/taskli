@@ -19,16 +19,19 @@ from taskli.storage import (
     config_file_path,
     create_list,
     delete_list,
+    last_view_file_path,
     list_all_lists,
     list_exists,
     list_file_path,
     load_config,
+    load_last_view,
     load_list,
     load_or_create_list,
     migrate_all,
     rename_list,
     resort_all_lists,
     save_config,
+    save_last_view,
     save_list,
 )
 from utils import add_item, resource_text, sort
@@ -98,6 +101,43 @@ class TestConfigLifecycle:
         raw = json.loads(config_file_path(tmp_path).read_text())
 
         assert raw["version"] == CURRENT_CONFIG_VERSION
+
+
+class TestLastView:
+    def test_round_trips(self, tmp_path):
+        view = {"list": "work", "all": True, "tags": ["a"]}
+        save_last_view(tmp_path, view)
+
+        result = load_last_view(tmp_path)
+
+        assert result == view
+
+    def test_save_swallows_write_error(self, tmp_path):
+        storage_dir = tmp_path / "f"
+        storage_dir.write_text("")
+
+        save_last_view(storage_dir, {"op": "view"})
+
+        assert load_last_view(storage_dir) is None
+
+    def test_excluded_from_list_all_lists(self, tmp_path):
+        save_last_view(tmp_path, {"list": "work"})
+        create_list(tmp_path, "work")
+
+        assert list_all_lists(tmp_path) == ["work"]
+
+    def test_missing_returns_none(self, tmp_path):
+        assert load_last_view(tmp_path) is None
+
+    def test_corrupt_json_returns_none(self, tmp_path):
+        last_view_file_path(tmp_path).write_text("not valid json")
+
+        assert load_last_view(tmp_path) is None
+
+    def test_non_dict_json_returns_none(self, tmp_path):
+        last_view_file_path(tmp_path).write_text("[1, 2]")
+
+        assert load_last_view(tmp_path) is None
 
 
 class TestListLifecycle:

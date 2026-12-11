@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import NamedTuple, cast
 
 from .env import resolve_storage_dir
 from .exceptions import (
@@ -28,20 +28,31 @@ from .storage import (
     delete_list,
     list_all_lists,
     load_config,
+    load_last_view,
     load_list,
     load_or_create_list,
     migrate_all,
     rename_list,
     resort_all_lists,
     save_config,
+    save_last_view,
     save_list,
 )
+
+
+class Change(NamedTuple):
+    action: str
+    path: str
+    text: str
+    # the display name, not the storage name.
+    list_name: str
 
 
 @dataclass
 class CommandResult:
     messages: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    changes: list[Change] = field(default_factory=list)
     exit_code: int = 0
     item_view: TaskliList | None = None
     tree_view: list[TaskliList] | None = None
@@ -57,6 +68,33 @@ def storage_path() -> Path:
     """
 
     return resolve_storage_dir()
+
+
+def record_view(view: dict[str, object]) -> None:
+    """Save the parameters of the view just shown.
+
+    Parameters
+    ----------
+    view : dict[str, object]
+        The JSON-serialisable view parameters to save.
+    """
+
+    save_last_view(resolve_storage_dir(), view)
+
+    return None
+
+
+def last_view() -> dict[str, object] | None:
+    """Return the parameters of the most recently recorded view.
+
+    Returns
+    -------
+    dict[str, object] | None
+        The saved view parameters, or ``None`` when none were recorded
+        or the record is unreadable.
+    """
+
+    return load_last_view(resolve_storage_dir())
 
 
 def _mutate(
@@ -135,7 +173,8 @@ def add(
     Returns
     -------
     CommandResult
-        One message per added item plus the list as the item view.
+        One message and one ``"added"`` change (at the item's
+        post-sort path) per added item, plus the list as the item view.
     """
 
     storage_dir = resolve_storage_dir()
@@ -160,6 +199,9 @@ def add(
     result = CommandResult(item_view=task_list)
     for item in added:
         result.messages.append(f"added #{item.id} to '{display_name}'.")
+        result.changes.append(
+            Change("added", item.id, item.text, display_name)
+        )
 
     save_list(storage_dir, task_list)
 
@@ -222,31 +264,37 @@ def edit(
     Returns
     -------
     CommandResult
-        The status message plus the list as the item view.
+        The status message and one ``"updated"`` change (at the item's
+        post-edit path) plus the list as the item view.
     """
 
-    def mutate_fn(task_list: TaskliList) -> str:
-        mods = dict(modifiers)
-        add_tag = cast(list[str] | None, mods.pop("add_tag", None))
-        task_list.edit_item(item_id, _resolve_modifiers(mods))
-        if add_tag:
-            task_list.add_tags(item_id, add_tag)
+    storage_dir = resolve_storage_dir()
+    task_list = load_list(storage_dir, list_name)
 
-        new_id = item_id
-        if parent_path is not None:
-            moved = task_list.reparent_item(item_id, parent_path or None)
-            # reparent_item already reindexed, so moved.id is valid; the
-            # resort places the item in default_sort order within its new
-            # sibling group (renumbering again as a consequence), matching
-            # add/move/copy. A plain -e deliberately does not resort.
-            task_list.resort(Sort.from_default_sort(config.default_sort))
-            new_id = moved.id
+    mods = dict(modifiers)
+    add_tag = cast(list[str] | None, mods.pop("add_tag", None))
+    item = task_list.edit_item(item_id, _resolve_modifiers(mods))
+    if add_tag:
+        task_list.add_tags(item_id, add_tag)
 
-        display_name = task_list.display_name(config.sublist_delimiter)
+    if parent_path is not None:
+        task_list.reparent_item(item_id, parent_path or None)
 
-        return f"updated #{new_id} in '{display_name}'."
+        # reparenting is an identity splice, so item.id tracks the
+        # renumbering; the resort places the item in default_sort order
+        # within its new sibling group, matching add/move/copy. a plain
+        # -e deliberately does not resort.
+        task_list.resort(Sort.from_default_sort(config.default_sort))
 
-    return _mutate(list_name, mutate_fn)
+    display_name = task_list.display_name(config.sublist_delimiter)
+
+    save_list(storage_dir, task_list)
+
+    return CommandResult(
+        messages=[f"updated #{item.id} in '{display_name}'."],
+        changes=[Change("updated", item.id, item.text, display_name)],
+        item_view=task_list,
+    )
 
 
 def mark_done(
@@ -386,8 +434,9 @@ def batch_actions(
     Returns
     -------
     CommandResult
-        One message per acted-on id, one warning per missing id; the
-        exit code is 1 when any id was missing.
+        One message and one change per acted-on id (at the id as given,
+        before any removal), one warning per missing id; the exit code
+        is 1 when any id was missing.
 
     Notes
     -----
@@ -417,6 +466,9 @@ def batch_actions(
             result.messages.append(
                 f"marked #{item_id} {label} in '{display_name}'."
             )
+            result.changes.append(
+                Change(label, item_id, item.text, display_name)
+            )
 
     resolved, warnings = _resolve_items(
         task_list, remove or [], drop_covered=True
@@ -425,6 +477,9 @@ def batch_actions(
     for item_id, item in resolved:
         task_list.remove_item_ref(item)
         result.messages.append(f"removed #{item_id} from '{display_name}'.")
+        result.changes.append(
+            Change("removed", item_id, item.text, display_name)
+        )
 
     save_list(storage_dir, task_list)
     result.item_view = task_list
@@ -478,8 +533,9 @@ def move(
     Returns
     -------
     CommandResult
-        One message per moved id, one warning per missing id, plus the
-        target list as the item view.
+        One message per moved id, one ``"moved"`` change per moved item
+        (at its new path in the target), one warning per missing id,
+        plus the target list as the item view.
     """
 
     storage_dir = resolve_storage_dir()
@@ -495,14 +551,20 @@ def move(
     resolved, result.warnings = _resolve_items(
         task_list, ids, drop_covered=True
     )
+    moved: list[TaskliItem] = []
     for item_id, item in resolved:
-        task_list.move_item_ref(item, target_list)
+        moved.append(task_list.move_item_ref(item, target_list))
         result.messages.append(
             f"moved #{item_id} from '{display_name}' to "
             f"'{target_display_name}'."
         )
 
+    # resort before reading ids back: reindex can renumber the new items.
     target_list.resort(Sort.from_default_sort(config.default_sort))
+    result.changes = [
+        Change("moved", new_item.id, new_item.text, target_display_name)
+        for new_item in moved
+    ]
 
     save_list(storage_dir, task_list)
     save_list(storage_dir, target_list)
@@ -534,8 +596,9 @@ def copy(
     Returns
     -------
     CommandResult
-        One message per copied id, one warning per missing id, plus the
-        target list as the item view.
+        One message per copied id, one ``"copied"`` change per copied
+        item (at its new path in the target), one warning per missing
+        id, plus the target list as the item view.
     """
 
     storage_dir = resolve_storage_dir()
@@ -551,14 +614,20 @@ def copy(
     resolved, result.warnings = _resolve_items(
         task_list, ids, drop_covered=True
     )
+    copied: list[TaskliItem] = []
     for item_id, item in resolved:
-        task_list.copy_item_ref(item, target_list)
+        copied.append(task_list.copy_item_ref(item, target_list))
         result.messages.append(
             f"copied #{item_id} from '{display_name}' to "
             f"'{target_display_name}'."
         )
 
+    # resort before reading ids back: reindex can renumber the new items.
     target_list.resort(Sort.from_default_sort(config.default_sort))
+    result.changes = [
+        Change("copied", new_item.id, new_item.text, target_display_name)
+        for new_item in copied
+    ]
 
     save_list(storage_dir, target_list)
     result.item_view = target_list
@@ -590,8 +659,9 @@ def prune(
     Returns
     -------
     CommandResult
-        One message per pruned list, plus every pruned list as the tree
-        view unless ``config.silent_prune`` is set.
+        One message per pruned list and one ``"pruned"`` change per
+        removed item (at its pre-prune path), plus every pruned list as
+        the tree view unless ``config.silent_prune`` is set.
     """
 
     storage_dir = resolve_storage_dir()
@@ -616,6 +686,10 @@ def prune(
         display_name = task_list.display_name(config.sublist_delimiter)
         result.messages.append(
             f"pruned {len(removed)} item(s) from '{display_name}'."
+        )
+        result.changes.extend(
+            Change("pruned", item.id, item.text, display_name)
+            for item in removed
         )
 
     return result

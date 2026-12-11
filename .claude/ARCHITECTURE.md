@@ -5,10 +5,12 @@ composes the `argparse` parser, resolves and validates the invoked command,
 calls the matching `logic.py` function, and hands the result to `render.py`.
 `logic.py` owns per-command orchestration — load via `storage`, mutate via
 model methods, save, and return a `CommandResult` (or plain data); it imports
-no `render` and prints nothing. `storage.py` owns list- and config-file
-content persistence — reading, validating, and writing the config file and
-the per-list files; the storage-directory path and a dependency-free
-list-name scan live in the `env.py` leaf, which `storage.py` delegates to.
+no `render` and prints nothing. `storage.py` owns list-, config-, and
+last-view-state-file content persistence — reading, validating, and writing
+the config file, the per-list files, and the unversioned last-view state
+file; the storage-directory path, the state-file names, and a
+dependency-free list-name scan live in the `env.py` leaf, which `storage.py`
+delegates to.
 `render.py` owns every piece of console output, building all
 `rich` tables, trees, and messages. `models/` holds the pydantic data types
 (`TaskliItem` — now a recursive tree via a `children: list[TaskliItem]`
@@ -51,8 +53,9 @@ adds `children: []` for the recursive-subtasks shape),
 and `migrate_list` / `migrate_config` / `*_needs_migration`, with the
 historical label strings (`"done"`, `"todo"`, `"high"`, …) hard-coded as a
 frozen contract rather than imported from `attributes.py`. `env.py` is a
-fourth leaf (`os` + `pathlib` only) — `resolve_storage_dir` and the
-`scan_list_names` list-name glob — and the only leaf that touches the
+fourth leaf (`os` + `pathlib` only) — `resolve_storage_dir`, the
+`scan_list_names` list-name glob, and the `CONFIG_FILE_NAME` /
+`LAST_VIEW_FILE_NAME` names it excludes — and the only leaf that touches the
 filesystem; `storage.py` and `cli.py`'s tab-completion path both import it.
 
 ## Rules
@@ -93,7 +96,8 @@ check a plan against.
    exhaustive: op-name strings (`registry.Attribute.modifier_ops` holds
    `"add"` / `"edit"`) are admitted; `argparse` types and objects are not.
 3. **`storage.py` owns all persistence.** Every read or write of the *content*
-   of the config file and the list files goes through a `storage.py` function.
+   of the config file, the list files, and the last-view state file
+   (`save_last_view` / `load_last_view`) goes through a `storage.py` function.
    `cli.py` and `render.py` call those functions; they do not open, read, or
    write project files themselves. The storage-directory path and the
    dependency-free list-name scan live in the `env` leaf (`resolve_storage_dir`,
@@ -104,15 +108,17 @@ check a plan against.
    `Tree`, `Text` — lives in `render.py`. `cli.py` calls `render_*` functions and does not
    construct `rich` objects or print results directly (no bare `print()`);
    user-facing errors and warnings go through `render_error` / `render_warning`,
-   status lines through `render_message`, and raw values (a path, a config
-   value) through `render_value`. `logic.py` never prints — it returns a
-   `CommandResult` (messages, warnings, exit code, optional list view) or plain
+   status lines through `render_message`, per-item confirmation lines through
+   `render_change`, and raw values (a path, a config value) through
+   `render_value`. `logic.py` never prints — it returns a `CommandResult`
+   (messages, warnings, changes, exit code, optional list view) or plain
    data, and `cli.py`'s `_emit` turns that into `render_*` calls.
 5. **`exceptions.py`, `hierarchy.py`, `migrations.py`, and `env.py` are
    leaves.** `exceptions.py` defines the `TaskliError` hierarchy; `hierarchy.py`
    holds the dotted-name helpers; `migrations.py` holds the versioned migration
    chains and their frozen historical literals; `env.py` holds
-   `resolve_storage_dir` / `scan_list_names` / `CONFIG_FILE_NAME`. None of the
+   `resolve_storage_dir` / `scan_list_names` / `CONFIG_FILE_NAME` /
+   `LAST_VIEW_FILE_NAME`. None of the
    four import anything from the `taskli` package. The first three are pure
    computation; `env.py` performs filesystem access (`mkdir`, `glob`) but still
    imports nothing from the package.

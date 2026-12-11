@@ -20,13 +20,14 @@ from .attributes import Color, Priority
 from .dates import parse_agenda_window
 from .registry import sortable
 
-__all__ = ["Config", "SortBy", "Delimters"]
+__all__ = ["AfterChange", "Config", "SortBy", "Delimters"]
 
 
 # kept as a name for the models package export and call sites; the set
 # of valid values now lives in the attribute registry.
 type SortBy = str
 type Delimters = Literal[".", "/", "-", "|"]
+type AfterChange = Literal["quiet", "line", "list", "last-view"]
 
 
 class Config(BaseModel):
@@ -34,6 +35,7 @@ class Config(BaseModel):
 
     auto_prune: bool = False
     silent_prune: bool = False
+    after_change: AfterChange = "line"
     show_reminders: bool = True
     inherit_sublist_color: bool = True
     sublist_delimiter: Delimters = "."

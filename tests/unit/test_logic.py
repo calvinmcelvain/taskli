@@ -4,6 +4,7 @@ import pytest
 
 from taskli.exceptions import InvalidModifierValueError, ItemNotFoundError
 from taskli.logic import (
+    Change,
     CommandResult,
     add,
     agenda,
@@ -16,6 +17,7 @@ from taskli.logic import (
     edit,
     has_any_lists,
     item_details,
+    last_view,
     list_entries,
     list_view,
     mark_done,
@@ -25,6 +27,7 @@ from taskli.logic import (
     move,
     new_list,
     prune,
+    record_view,
     remove_items,
     rename,
     set_config,
@@ -91,6 +94,29 @@ class TestAdd:
         assert child.text == "child"
         assert child.id == "1.1"
 
+    def test_records_one_change_per_item(self, taskli_env, config):
+        config.sublist_delimiter = "/"
+
+        result = add("work.sub", ["a", "b"], {}, config)
+
+        assert all(isinstance(c, Change) for c in result.changes)
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [
+            ("added", "1", "a", "work/sub"),
+            ("added", "2", "b", "work/sub"),
+        ]
+
+    def test_change_path_is_post_sort(self, taskli_env, config):
+        config.default_sort = "priority"
+        add("work", ["low task"], {"priority": "low"}, config)
+
+        result = add("work", ["high task"], {"priority": "high"}, config)
+
+        assert [(c.path, c.text) for c in result.changes] == [
+            ("1", "high task")
+        ]
+
 
 class TestEdit:
     def test_updates_item_text(self, taskli_env, config):
@@ -107,6 +133,24 @@ class TestEdit:
         result = edit("work", "1", {"add_tag": ["b"]}, config)
 
         assert result.item_view.items[0].tags == ["a", "b"]
+
+    def test_records_updated_change(self, taskli_env, config):
+        add("work", ["old"], {}, config)
+
+        result = edit("work", "1", {"text": "new"}, config)
+
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [("updated", "1", "new", "work")]
+        assert load_list(taskli_env, "work").items[0].text == "new"
+
+    def test_parent_path_change_has_nested_path(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+
+        result = edit("work", "2", {"text": "b2"}, config, parent_path="1")
+
+        assert result.messages == ["updated #1.1 in 'work'."]
+        assert [(c.path, c.text) for c in result.changes] == [("1.1", "b2")]
 
 
 class TestMarkDone:
@@ -299,6 +343,39 @@ class TestBatchActions:
         assert result.messages == []
         assert [item.text for item in result.item_view.items] == ["a"]
 
+    def test_removal_changes_keep_given_paths(self, taskli_env, config):
+        add("work", ["a", "b", "c"], {}, config)
+
+        result = batch_actions("work", config, remove=["1", "2"])
+
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [
+            ("removed", "1", "a", "work"),
+            ("removed", "2", "b", "work"),
+        ]
+
+    def test_mark_changes_carry_labels(self, taskli_env, config):
+        add("work", ["a", "b", "c"], {}, config)
+        mark_done("work", ["3"], config)
+
+        result = batch_actions(
+            "work", config, done=["1"], in_progress=["2"], undone=["3"]
+        )
+
+        assert [(c.action, c.path, c.text) for c in result.changes] == [
+            ("done", "1", "a"),
+            ("in progress", "2", "b"),
+            ("not done", "3", "c"),
+        ]
+
+    def test_missing_id_records_no_change(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+
+        result = batch_actions("work", config, done=["1", "99"])
+
+        assert [(c.action, c.path) for c in result.changes] == [("done", "1")]
+
 
 class TestMove:
     def test_moves_and_returns_target_view(self, taskli_env, config):
@@ -356,6 +433,18 @@ class TestMove:
         assert [i.text for i in target.items] == ["parent"]
         assert [c.text for c in target.items[0].children] == ["child"]
 
+    def test_change_has_target_path(self, taskli_env, config):
+        config.sublist_delimiter = "/"
+        add("dst.sub", ["existing"], {}, config)
+        add("src", ["task"], {}, config)
+
+        result = move("src", "dst.sub", ["1"], config)
+
+        assert result.messages == ["moved #1 from 'src' to 'dst/sub'."]
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [("moved", "2", "task", "dst/sub")]
+
 
 class TestCopy:
     def test_copies_leaving_source_intact(self, taskli_env, config):
@@ -397,6 +486,16 @@ class TestCopy:
         assert [i.text for i in target.items] == ["parent"]
         assert [c.text for c in target.items[0].children] == ["child"]
 
+    def test_change_has_target_path(self, taskli_env, config):
+        add("dst", ["existing"], {}, config)
+        add("src", ["task"], {}, config)
+
+        result = copy("src", "dst", ["1"], config)
+
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [("copied", "2", "task", "dst")]
+
 
 class TestPrune:
     def test_returns_tree_view_and_message(self, taskli_env, config):
@@ -432,6 +531,19 @@ class TestPrune:
         assert result.tree_view is None
         assert len(result.messages) == 2
         assert load_list(taskli_env, "work.sub").items == []
+
+    def test_changes_keep_pre_prune_paths(self, taskli_env, config):
+        add("work", ["a", "b", "c"], {}, config)
+        mark_done("work", ["1", "3"], config)
+
+        result = prune("work", False, True, config)
+
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [
+            ("pruned", "1", "a", "work"),
+            ("pruned", "3", "c", "work"),
+        ]
 
 
 class TestSetListColor:
@@ -874,3 +986,15 @@ class TestMigrate:
 class TestStoragePath:
     def test_returns_env_dir(self, taskli_env):
         assert storage_path() == taskli_env
+
+
+class TestLastView:
+    def test_round_trips_recorded_view(self, taskli_env):
+        record_view({"list": "work", "all": True, "tags": ["urgent"]})
+
+        view = last_view()
+
+        assert view == {"list": "work", "all": True, "tags": ["urgent"]}
+
+    def test_none_when_nothing_recorded(self, taskli_env):
+        assert last_view() is None

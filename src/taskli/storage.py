@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from . import migrations
-from .env import CONFIG_FILE_NAME, scan_list_names
+from .env import CONFIG_FILE_NAME, LAST_VIEW_FILE_NAME, scan_list_names
 from .exceptions import (
     CorruptedConfigFileError,
     CorruptedListFileError,
@@ -108,6 +108,78 @@ def save_config(storage_dir: Path, config: Config) -> None:
     path.write_text(json.dumps(raw, indent=2))
 
     return None
+
+
+def last_view_file_path(storage_dir: Path) -> Path:
+    """Return the last-view state file path within the storage directory.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    Path
+        Path to the last-view file, `.taskli-last-view.json`.
+    """
+
+    return storage_dir / LAST_VIEW_FILE_NAME
+
+
+def save_last_view(storage_dir: Path, view: dict[str, object]) -> None:
+    """Persist the most recent view's parameters to the last-view file.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    view : dict[str, object]
+        The JSON-serialisable view parameters to save.
+
+    Notes
+    -----
+    The file is unversioned, throwaway state: it is never migrated, and
+    an unreadable one is simply treated as absent by `load_last_view`.
+    This never raises: the write goes through a temp file and rename,
+    and any `OSError` is swallowed, so a failed write just leaves no
+    recorded view rather than failing the command that produced it.
+    """
+
+    path = last_view_file_path(storage_dir)
+    try:
+        _atomic_write(path, json.dumps(view, indent=2))
+    except OSError:
+        return None
+
+    return None
+
+
+def load_last_view(storage_dir: Path) -> dict[str, object] | None:
+    """Load the most recent view's parameters from the last-view file.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    dict[str, object] | None
+        The saved view parameters, or `None` when the file is missing,
+        unreadable, not valid JSON, or not a JSON object.
+    """
+
+    path = last_view_file_path(storage_dir)
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+    if not isinstance(raw, dict):
+        return None
+
+    return raw
 
 
 def list_file_path(storage_dir: Path, name: str) -> Path:

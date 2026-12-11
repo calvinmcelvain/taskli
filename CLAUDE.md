@@ -42,7 +42,8 @@ from the `env` leaf at module scope, and takes `logic` / `render` /
 any layer may import — and `migrations` a third (stdlib-only, operating
 on raw parsed file dicts before model validation; imported by `storage`).
 `env` is a fourth (`os` + `pathlib` only — `resolve_storage_dir` /
-`scan_list_names` / `CONFIG_FILE_NAME`; the one leaf that touches the
+`scan_list_names` / `CONFIG_FILE_NAME` / `LAST_VIEW_FILE_NAME`; the one
+leaf that touches the
 filesystem, imported by `storage`, `logic`, and `cli`).
 `models` is itself a small sub-package rather than one file (with
 `attributes.py`, `dates.py`, and `paths.py` the leaves inside it and
@@ -59,7 +60,13 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `Config`/`SortBy` (whose `inherit_sublist_color: bool = True` field,
   alongside `auto_prune` / `silent_prune` / `show_reminders` /
   `agenda_window` / `agenda_include_overdue`, is additive with a Python default so it needs
-  no migration — `storage` reads it when creating a sublist), `tasks.py`
+  no migration — `storage` reads it when creating a sublist; likewise
+  `after_change: AfterChange = "line"`, beside `silent_prune`, where
+  `AfterChange` is a `type` alias for `Literal["quiet", "line", "list",
+  "last-view"]` exported in `__all__` — additive, no migration, a bad value
+  rejected by pydantic's Literal check through `Config.set_value` as
+  `InvalidConfigValueError`, read only by `cli._dispatch`, which passes it
+  to `_emit` as `mode`), `tasks.py`
   for `TaskliItem`/`TaskliList`, `query.py`
   for the `Filter`/`Criterion`/`Sort` value objects, `registry.py` for the
   per-attribute `Attribute` dataclass + `ATTRIBUTES` table) — Pydantic
@@ -339,10 +346,13 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
 - **`env.py`** — stdlib-only leaf beside `hierarchy.py` / `migrations.py` /
   `exceptions.py` (imports only `os` / `pathlib`, nothing from the package),
   and the one leaf that touches the filesystem: `CONFIG_FILE_NAME`
-  (`.taskli.json`), `resolve_storage_dir() -> Path` (expands `TASKLI_PATH`
-  or `~/.taskli` and `mkdir`s it), and `scan_list_names(storage_dir) ->
-  list[str]` (a sorted `glob("*.json")` stem scan excluding the config
-  file). It exists so `cli.py`'s parser / tab-completion path
+  (`.taskli.json`), `LAST_VIEW_FILE_NAME` (`.taskli-last-view.json`, the
+  `after_change last-view` state file), `resolve_storage_dir() -> Path`
+  (expands `TASKLI_PATH` or `~/.taskli` and `mkdir`s it), and
+  `scan_list_names(storage_dir) -> list[str]` (a sorted `glob("*.json")`
+  stem scan excluding both the config file and the last-view file — so
+  `list_all_lists`, `tk -l`, tab completion, and `migrate_all` never see
+  the state file as a list). It exists so `cli.py`'s parser / tab-completion path
   (`import taskli.cli`) can resolve the storage dir and enumerate list
   names without importing `storage.py` — and therefore pydantic.
   `storage.config_file_path` / `storage.list_all_lists` delegate to it, and
@@ -386,14 +396,25 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   going forward). `save_list` / `save_config` inject a top-level `version`
   key (`migrations.CURRENT_LIST_VERSION` / `CURRENT_CONFIG_VERSION`) into
   the dumped JSON. `_atomic_write(path, text)` writes a sibling `.tmp`
-  file then `os.replace`s it into place — used only by `migrate_all`.
+  file then `os.replace`s it into place — used by `migrate_all` and
+  `save_last_view`.
   `migrate_all(storage_dir) -> list[tuple[str, str]]` walks the config
   file then every list from `list_all_lists`, returning `(name, outcome)`
   pairs where `outcome` is `"migrated"` (a pending migration applied),
   `"current"` (already up to date), or `"unreadable"` (JSON parse
   failure); it is idempotent and is the only thing that rewrites an
   outdated file — load never auto-heals. It backs `tk --migrate` via
-  `logic.migrate`.
+  `logic.migrate`. It skips the last-view state file only because
+  `scan_list_names` excludes it.
+  `last_view_file_path(storage_dir)` / `save_last_view(storage_dir, view:
+  dict[str, object])` / `load_last_view(storage_dir) -> dict[str, object] |
+  None` persist the `after_change last-view` state — the parameters of the
+  last default view or `--agenda`. It is unversioned, throwaway state (no
+  `version` key, never migrated), and neither side raises:
+  `save_last_view` writes `json.dumps(view)` via `_atomic_write` and
+  swallows any `OSError` (a failed write just leaves no recorded view),
+  and `load_last_view` returns `None` for a missing file, an `OSError`,
+  invalid JSON, or a non-dict payload.
   `resort_all_lists(storage_dir, sort)` walks every list via
   `list_all_lists`, skipping any that fail to load (`TaskliError`), and
   `resort`s + saves each — `sort` is a `Sort` value object (`logic`
@@ -450,6 +471,14 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   bold-yellow styling, not its stream. It joins whichever of "N
   overdue" / "M due today" are nonzero into one line; `cli._dispatch`
   only calls it when at least one count is nonzero.
+  `render_change(action, path, text, list_name)` (#150) prints the
+  `after_change` `line`-mode confirmation to `_console` (stdout) as one
+  `Text.assemble` — `("✓", "bold green")`, the action (`"bold"`), the
+  path (`"cyan"`), the plain text, and `(f"({list_name})", "dim")`,
+  space-separated: `✓ done 2.1 Write report (work)`. It takes four plain
+  strings rather than a `logic.Change` because `render` can't import
+  `logic` (Rule 1); `cli._emit` splats each `Change` into it. Being all
+  `Text`, a `[`-containing item text survives unmangled.
   `render_agenda(rows: list[tuple[str, TaskliItem]], delimiter=".")`
   (#94) is `render_reminder`'s detailed companion — a flat `List` /
   `Task` / `Priority` / `Due` table across every list, one row per
@@ -497,17 +526,39 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `list_view`, `all_views`, `storage_path`, `check_reminders`, `agenda`,
   `item_details` (returns plain `tuple[TaskliList, TaskliItem]` —
   `load_list` + `get_item`, letting `ItemNotFoundError` propagate to
-  `cli._dispatch`'s `@_handle_errors`; precedent = `agenda`);
+  `cli._dispatch`'s `@_handle_errors`; precedent = `agenda`),
+  `record_view` / `last_view` (thin delegators over
+  `storage.save_last_view` / `load_last_view` at `resolve_storage_dir()`,
+  backing `cli`'s `after_change last-view` replay);
   plus private `_mutate` / `_grouped_lists` /
-  `_resolve_modifiers` / `_per_item` / `_all_items`). Each loads via
+  `_resolve_modifiers` / `_per_item` / `_all_items`). `_mutate` (load,
+  apply a `mutate_fn` returning the message, save, echo the list) now has
+  one caller, `set_list_color` — `edit` loads/saves inline so it can
+  return the edited `TaskliItem`'s post-edit path and text as a `Change`.
+  Each loads via
   `storage`, mutates via `TaskliList` methods, saves, and returns either
-  a `CommandResult` (`messages`/`warnings`/`exit_code` + at most one of
-  `item_view` / `tree_view`) or plain data (`list_view` →
+  a `CommandResult` (`messages`/`warnings`/`changes`/`exit_code` + at
+  most one of `item_view` / `tree_view`) or plain data (`list_view` →
   `list[TaskliList]`, `all_views` → `list[list[TaskliList]]`,
   `list_entries` → `[(name, color)]`, `agenda` →
   `list[tuple[str, TaskliItem]]`, `item_details` →
   `tuple[TaskliList, TaskliItem]`). `logic.py` imports no `render` and
   prints nothing.
+  `Change(action, path, text, list_name)` (a `NamedTuple`, #150) is one
+  per-item confirmation; `CommandResult.changes: list[Change]` (default
+  empty) is populated **alongside** the unchanged `messages` by `add`
+  (`"added"`), `edit` (`"updated"`), `batch_actions` (`"done"` /
+  `"in progress"` / `"not done"` / `"removed"`), `move` / `copy`
+  (`"moved"` / `"copied"`), and `prune` (`"pruned"`), and by nothing else.
+  `list_name` is the **display** name (`display_name(delimiter)`), and for
+  `move` / `copy` it is the *target* list. Path rules: marks and removals
+  carry the raw id the user gave (the pre-removal path); `add` reads
+  `item.id` back **after** the `resort` (reindex can renumber new items);
+  `edit` reads it after any `--under` reparent + resort; `move` / `copy`
+  keep the `TaskliItem` that `move_item_ref` / `copy_item_ref` returns and
+  read its `.id` after `target_list.resort(...)`, i.e. the new item's path
+  in the target; `prune` uses each item `TaskliList.prune()` returns,
+  whose id is its pre-prune path (detached before `reindex`).
   Batch handlers (`batch_actions`, `move`, `copy`) collect one
   message per id and one warning per missing id, and set
   `exit_code = 1 if warnings else 0` — the split `messages`/`warnings`
@@ -758,14 +809,20 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     same as without `--all`; with it and no `LIST` given (falls back to
     `default_list`), prunes every list on disk instead, skipping any
     that fail to load. `logic.prune` returns one summary line per list in
-    `messages` and every pruned list in `tree_view` — except when
-    `config.silent_prune` is true, which leaves `tree_view` unset so
-    only the per-list summary lines print. It gates explicit `--prune`
+    `messages`, one `"pruned"` `Change` per removed item, and every
+    pruned list in `tree_view` — except when `config.silent_prune` is
+    true, which leaves `tree_view` unset so only the per-list summary
+    lines print. `silent_prune` therefore only matters in
+    `after_change list` mode (the only mode that renders `tree_view`);
+    `line` mode prints one `✓ pruned` line per removed item, or the
+    summary lines when nothing was pruned. It gates explicit `--prune`
     only, not the `auto_prune` path. `--config silent_prune true` works
     for free through the generic `Config.set_value`/`get_value` path,
     same as `auto_prune`.
   - The default view builds one opaque `Filter` (from `--tag`,
-    `-p/--priority`, and `--due`) in `_dispatch` and threads it unchanged
+    `-p/--priority`, and `--due`) in `_render_view(namespace, config)`
+    (the body of `_dispatch`'s VIEW fallback arm, extracted so the
+    `last-view` replay can reuse it) and threads it unchanged
     through
     `TaskliList.filtered_items`, `logic._grouped_lists`,
     `logic.list_view`, and `logic.all_views` — none of these take
@@ -778,9 +835,13 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   - `_dispatch` (not each handler) is wrapped in `_handle_errors`, which
     catches `TaskliError` subclasses, renders them via `render_error`,
     and returns exit code 1 — the moved `logic.*` functions carry no
-    decorator. `_dispatch` calls the `logic.*` function for the resolved
-    op, then `_emit(result, config)` turns the returned `CommandResult`
-    into `render_message` / `render_warning` / list-view calls (the
+    decorator. `_dispatch` resolves the list name via `_list_name(namespace,
+    config)` (`namespace.list or config.default_list`, delimiter mapped to
+    `.`), calls the `logic.*` function for the resolved
+    op, then `_emit(result, config, mode="list")` turns the returned
+    `CommandResult` into `render_*` calls per `mode` (see the
+    `after_change` bullet below); in the default `"list"` mode that is
+    `render_message` / `render_warning` / list-view calls (the
     message/warning loop is factored into `_render_notices`, shared with
     the `--migrate` path); view ops
     (`--lists`, `--config` read, default view) call `render_*` directly
@@ -806,13 +867,19 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     either count is nonzero, `render_reminder(overdue, due_today)`.
     This runs before `list_name` resolution and the `match op:` block,
     so it fires on every op except `ListCommands.MIGRATE` (already
-    short-circuited above this point) and `ListCommands.AGENDA` — the
-    banner check is explicitly gated off for `--agenda`
-    (`config.show_reminders and op is not ListCommands.AGENDA`) since the
-    agenda table it would sit above already shows the same overdue/
-    due-today items in full detail; skipping it also avoids a second,
-    redundant `_all_items` walk of every list file in the same
-    invocation. `--config show_reminders false` already works
+    short-circuited above this point), `ListCommands.AGENDA`, and — under
+    `after_change last-view` — the replaying ops. The banner check is
+    explicitly gated off for `--agenda` (`op is not ListCommands.AGENDA`)
+    since the agenda table it would sit above already shows the same
+    overdue/due-today items in full detail; skipping it also avoids a
+    second, redundant `_all_items` walk of every list file in the same
+    invocation. It is also gated off by a local `replays` flag —
+    `config.after_change == "last-view"` and the op is
+    `ListCommands.PRUNE` or an `ItemActionCommands` member other than
+    `DETAILS` — since the replay already shows the changed items and the
+    banner's counts would predate the change. That gate is on the op and
+    mode alone, so the banner is skipped even when no view is recorded or
+    the replay fails. `--config show_reminders false` already works
     for free through the generic `Config.set_value`/`get_value` path,
     same as `auto_prune` — it needed no `MODIFIER_FLAGS` or
     `models/registry.py` entry, since it isn't a per-item attribute.
@@ -823,10 +890,11 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     `is not None` check, not truthiness, mirrors `ConfigCommands`'s
     `namespace.config is not None` — `const=""` for "flag given, no
     override" is falsy). It ignores `LIST`/`list_name` entirely, same as
-    `--lists`: `_dispatch`'s case calls
-    `render_agenda(logic.agenda(namespace.agenda or None, config),
-    config.sublist_delimiter)` directly and returns 0 — plain data in, a
-    `render_*` call, no `CommandResult`/`_emit`, same shape as
+    `--lists`: `_dispatch`'s case calls `_render_agenda(namespace,
+    config)` — `render_agenda(logic.agenda(namespace.agenda or None,
+    config), config.sublist_delimiter)`, extracted so the `last-view`
+    replay can reuse it — then records the view, and returns 0 — plain
+    data in, a `render_*` call, no `CommandResult`/`_emit`, same shape as
     `ListCommands.LISTS`. `_validate` rejects every modifier for it (same
     grouped case as `--delete`/`--lists`/`--rename`/`--migrate`). A bad
     window token surfaces as `InvalidModifierValueError` from
@@ -841,6 +909,45 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     bool = True` (#130) folds not-done overdue items into the today/week/N
     windows (the `overdue` token is unaffected); `--config
     agenda_include_overdue false` restores window-only output.
+  - `Config.after_change` (#150) picks what a change prints, via
+    `_emit(result, config, mode)`. Only the `ListCommands.PRUNE` and
+    `ItemActionCommands()` call sites pass `config.after_change`; every
+    other `_emit` call (`--new`, `--color`, `--rename`, `--delete`,
+    `--config` set) keeps the default `"list"`. `_emit` is a `match` on
+    `mode: AfterChange`: `case "list"` is the pre-#150 path (messages,
+    warnings, then `item_view` via `_print_list` / `tree_view` via
+    `render_list_tree`) and returns early; `case "quiet"` prints nothing
+    of its own; `case "line" | "last-view"` calls `render.render_change`
+    with keyword args (`action=` / `path=` / `text=` / `list_name=`) per
+    `result.changes` — or, when `changes` is empty (e.g. `--prune` with
+    nothing done), the `result.messages` instead, so a command never
+    prints nothing; `case _: assert_never(mode)`. After the `match`, one
+    shared loop prints the warnings for `quiet` / `line` / `last-view`,
+    then `last-view` calls `_replay_last_view(config)`. Warnings and
+    `exit_code` are identical in every mode.
+    **Recording:** after a successful VIEW or AGENDA render (i.e. the
+    render returned rather than raised — a "no items match" view still
+    counts), `_dispatch` calls `_record_view(op, namespace, config)`,
+    which hands `logic.record_view` `{"op": op.value, **{dest:
+    getattr(namespace, dest)}}` over `_view_dests()` — `list` / `all` /
+    `agenda` plus every `MODIFIER_FLAGS` `filter_dest` and every
+    `ModifierArg.dest` carrying a `filter_word`, derived from the table
+    rather than hard-coded, so a new filter is recorded for free — with
+    `list` overridden to the normalised dotted name (`_list_name`), or
+    `None` when no `LIST` was given, so a replay survives a later
+    `sublist_delimiter` change. It records in every mode, so switching to
+    `last-view` later already has a view to replay.
+    **Replay:** `_replay_last_view(config)` reads `logic.last_view()` and
+    returns on `None`/empty; builds a `Namespace` from
+    `_compose_parser().get_default(dest)` for each `_view_dests()` dest
+    (not `parse_args([])`), then overlays the recorded keys (filtered to
+    `_view_dests()`); and calls `_render_view` or `_render_agenda` by the
+    recorded `op` (an unknown `op` renders nothing), catching
+    `TaskliError`, `AttributeError`, `LookupError`, `TypeError`, and
+    `ValueError` — so a replay whose list was since deleted, or a
+    hand-edited state file holding a wrong-shaped value, just leaves the
+    `line` output standing, no warning, exit code unchanged. Replay
+    neither re-records nor re-runs the reminder banner.
 - **`exceptions.py`** — flat `TaskliError` subclass hierarchy; every
   domain-level failure (missing list, missing item, invalid name,
   nesting too deep, corrupted JSON, outdated schema version, invalid
@@ -859,6 +966,15 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `tmp_path` via `monkeypatch` — always use it (or an equivalent override)
   in any test touching storage, so tests never read/write the real
   `~/.taskli`.
+- The `after_change_list` fixture (`tests/conftest.py`, built on
+  `taskli_env`) saves `Config(after_change="list")` so a test sees the
+  pre-#150 output (status messages + re-rendered list). CLI tests that
+  assert that output opt in with
+  `@pytest.mark.usefixtures("after_change_list")` — today `TestAdd`,
+  `TestSubtasks`, `TestDoneUndoneRemove`, `TestCombinedActions`,
+  `TestDue`, `TestDesc`, `TestMoveCopy`, `TestPrune`, and a few single
+  methods; everything else runs under the `line` default.
+  `TestAfterChange` covers the modes themselves.
 - CLI tests call `taskli.cli.main(argv)` directly and assert on its return
   code plus `capsys` output, rather than shelling out to the `tk`/`taskli`
   binary.
