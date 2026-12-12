@@ -174,7 +174,7 @@ def generate() -> None:
         ["work", "-a", "Draft spec", "-a", "Review PR", "-a", "Fix typo"]
     ]
     with storage(states_setup):
-        shot("states", [["work", "-i", "2"], ["work", "-d", "3"]])
+        shot("states", [["work", "-i", "2"], ["work", "-d", "3"], ["work"]])
 
     with storage(DEMO_SETUP):
         shot("hero", [["work", "--all"]])

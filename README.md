@@ -79,9 +79,14 @@ ids at once.
 ```bash
 tk work -i 2
 tk work -d 3
+tk work
 ```
 
 <img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/states.svg" alt="Marking one item in progress (cyan) and another done (dimmed and struck through)" width="560">
+
+Each change prints a one-line confirmation per item. Prefer to see the whole
+list again? Run `tk --config after_change list`. More in
+[Output after a change](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md#output-after-a-change).
 
 ### Plan your day
 
@@ -94,6 +99,9 @@ tk --agenda
 ```
 
 <img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/agenda.svg" alt="The agenda: items from several lists sorted by due date, overdue in red and due-today in yellow" width="640">
+
+Working through the agenda? `tk --config after_change last-view` shows your
+last view (such as the agenda) again after each change.
 
 `--due` takes `today`, `tomorrow`, `3 days`, `2 weeks`, a weekday name, or
 `MM-DD-YYYY`. More in [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#due-dates).
@@ -142,6 +150,7 @@ tk --lists
 | see a list and its sublists | `tk work --all` |
 | finish / start / reopen | `tk work -d 1` · `tk work -i 1` · `tk work -u 1` |
 | change a task | `tk work -e 1 -t "Ship v2.1" --due tomorrow` |
+| change several tasks at once | `tk work -e 1 2.1 3 -p high` |
 | add a subtask | `tk work -a "Tag build" --under 1` |
 | see everything due | `tk --agenda` |
 | clear out finished work | `tk work --prune` |
