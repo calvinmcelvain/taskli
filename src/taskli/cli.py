@@ -294,7 +294,7 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                     "default": None,
                     "help": (
                         "Replace an item's text. Can use for -e"
-                        " statements only."
+                        " statements only, with a single ID."
                     ),
                 },
             ),
@@ -479,9 +479,12 @@ def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
         "-e",
         "--edit",
         dest="edit",
-        nargs=1,
+        nargs="+",
         metavar="ID",
-        help="Edit an item's text, priority, or tags.",
+        help=(
+            "Edit an item, or items: text (single ID only), priority,"
+            " tags, due date, or description."
+        ),
     )
     ops.add_argument(
         "-D",
@@ -543,9 +546,9 @@ def _register_modifier_args(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="PATH",
         help=(
-            "With -a, add the new item under item PATH. With -e, re-nest"
-            ' the existing item (and its subtree) under PATH; pass "" to'
-            " un-nest to the top level."
+            "With -a, add the new item under item PATH. With -e (single"
+            " ID only), re-nest the existing item (and its subtree) under"
+            ' PATH; pass "" to un-nest to the top level.'
         ),
     )
 
@@ -592,6 +595,21 @@ def _compose_parser() -> argparse.ArgumentParser:
     _register_config_args(parser)
 
     return parser
+
+
+def _restore_trailing_list(namespace: argparse.Namespace) -> None:
+    # -e takes every value after it, so in `-e 1 work` it also swallows
+    # LIST. hand the last value back when it can't be an id. #149's
+    # global ids retire this.
+    if namespace.list or len(namespace.edit or []) < 2:
+        return None
+
+    try:
+        path_key(namespace.edit[-1])
+    except ValueError:
+        namespace.list = namespace.edit.pop()
+
+    return None
 
 
 def _resolve_list_op(namespace: argparse.Namespace) -> ListCommands | None:
@@ -767,6 +785,12 @@ def _validate(
                 "-e/--edit",
                 {"priority", "tag", "add_tag", "text", "due", "desc", "under"},
             )
+            if len(namespace.edit) > 1:
+                # not truthiness checks: --under "" (un-nest) is a value.
+                if namespace.text is not None:
+                    parser.error("-t/--text takes a single id.")
+                if namespace.under is not None:
+                    parser.error("--under takes a single id.")
         case ItemActionCommands.DETAILS:
             _reject_modifiers(namespace, parser, "-D/--details", set())
         case ItemActionCommands.STATUS:
@@ -904,7 +928,7 @@ def _run_item_action(
     # match above returns for every other action.
     return logic.edit(
         list_name,
-        namespace.edit[0],
+        namespace.edit,
         _modifier_values(ItemActionCommands.EDIT, namespace),
         config,
         parent_path=namespace.under,
@@ -1196,6 +1220,7 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
+        _restore_trailing_list(namespace)
         op = _resolve_op(namespace)
         _validate(op, namespace, parser)
 

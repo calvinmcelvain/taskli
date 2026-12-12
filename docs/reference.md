@@ -19,7 +19,7 @@ word, so a list can be named anything, including `add` or `config`.
 | `-i, --in-progress ID...` | Mark items in progress. | `tk work -i 3` |
 | `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk work -u 1` |
 | `-rm, --remove ID...` | Remove items (and their subtasks). | `tk work -rm 4` |
-| `-e, --edit ID` | Change an item's text, priority, tags, due date, description, or parent. | `tk work -e 1 -t "Ship v2.1"` |
+| `-e, --edit ID...` | Change the priority, tags, due date, or description of one or more items, or the text or parent of a single item. | `tk work -e 1 2 -p high` |
 | `-D, --details ID` | Show one item in full (description, timestamps, subtasks). | `tk work -D 1` |
 | `-mv, --move TARGET [ID...]` | Move items to another list (all items if no ID). | `tk work -mv later 2 3` |
 | `--copy TARGET [ID...]` | Copy items to another list, leaving the source alone. | `tk work --copy later 2` |
@@ -47,9 +47,9 @@ Modifiers layer on top of an action.
 | `--due WHEN` | Set on `-a`/`-e` (one value); filter on the default view (repeatable, OR-combined). On `-e`, `none`, `""`, or a bare `--due` clears the due date (a no-op on `-a`). A bare `--due` is an error on the default view. See [due dates](tasks.md#due-dates). |
 | `--today` | Default view only: shorthand for `--due today`. |
 | `--undated` | Default view only: shorthand for `--due none`. |
-| `-t, --text TEXT` | New text for `-e`. |
+| `-t, --text TEXT` | New text for `-e` (single id only). |
 | `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (a no-op on `-a`). |
-| `--under PATH` | With `-a`: nest the new item under `PATH`. With `-e`: re-nest the item; `--under ""` moves it to the top level. |
+| `--under PATH` | With `-a`: nest the new item under `PATH`. With `-e` (single id only): re-nest the item; `--under ""` moves it to the top level. |
 | `--all` | Default view or `--prune`: include sublists (or every list when no `LIST`). |
 
 A modifier that doesn't apply to the chosen action is an argument error
@@ -108,8 +108,8 @@ status op and can be combined in a single call
 
 ## Batches and partial success
 
-`-d`/`-i`/`-u`/`-rm`/`-mv`/`--copy` take several ids. A missing id prints a
-warning and the rest of the batch still runs; the call exits `1` if any id
+`-d`/`-i`/`-u`/`-rm`/`-e`/`-mv`/`--copy` take several ids. A missing id prints
+a warning and the rest of the batch still runs; the call exits `1` if any id
 failed:
 
 ```console
@@ -117,6 +117,21 @@ $ tk work -d 1 99
 ✓ done 1 Write report (work)
 warning: no item with id 99 in list 'work'.
 ```
+
+`-e` applies the same modifiers to every item, in the order given:
+
+```bash
+tk work -e 1 2.1 3 -p high --add-tag urgent
+```
+
+When `-e` gets only one id and it's missing, that's an error rather than a
+warning: nothing is saved and the call exits `1`. `-t` and `--under` take a
+single id, so giving either with several is an argument error (exit 2).
+
+`LIST` can also follow the ids of `-e` (`tk -e 1 2 work -p high` edits `work`):
+if you gave no `LIST` up front, a last value that isn't an item path is read as
+`LIST`. An all-digit list name there reads as an id, so put it first:
+`tk 2024 -e 1`, not `tk -e 1 2024`.
 
 ## Item ids
 

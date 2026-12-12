@@ -22,7 +22,8 @@ does **not** touch its subtasks.
 ```bash
 tk work -a "Ship v2" -p high
 tk work -e 1 -p low
-tk work -p high          # filter: show only high priority
+tk work -e 1 2.1 3 -p high   # same change to several items
+tk work -p high              # filter: show only high priority
 ```
 
 Change the default with [`default_priority`](config.md).

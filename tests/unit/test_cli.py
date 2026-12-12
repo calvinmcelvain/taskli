@@ -715,6 +715,135 @@ class TestEdit:
         assert exit_code == 2
         assert "error:" in captured.err
 
+    @pytest.mark.parametrize(
+        ("modifier", "field", "expected"),
+        [
+            (["-p", "high"], "priority", Priority.HIGH),
+            (["--tag", "b"], "tags", ["b"]),
+            (["--add-tag", "b"], "tags", ["a", "b"]),
+            (["--due", "04-15-2026"], "due_date", datetime(2026, 4, 15)),
+            (["--desc", "note"], "description", "note"),
+        ],
+        ids=["priority", "tag", "add-tag", "due", "desc"],
+    )
+    def test_modifier_reaches_every_id(
+        self, taskli_env, modifier, field, expected
+    ):
+        main(["work", "-a", "alpha", "-a", "bravo", "--tag", "a"])
+        before = [i.modified_at for i in load_list(taskli_env, "work").items]
+
+        exit_code = main(["work", "-e", "1", "2", *modifier])
+
+        assert exit_code == 0
+        items = load_list(taskli_env, "work").items
+        assert [getattr(i, field) for i in items] == [expected, expected]
+        assert all(
+            item.modified_at > old
+            for item, old in zip(items, before, strict=True)
+        )
+
+    def test_prints_one_line_per_item(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "-a", "bravo"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-e", "2", "1", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "✓ updated 2 bravo (work)",
+            "✓ updated 1 alpha (work)",
+        ]
+
+    def test_bad_id_warns_and_continues(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-e", "1", "9", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "✓ updated 1 alpha (work)" in captured.out
+        assert "warning:" in captured.out
+        assert "no item with id 9" in captured.out
+        item = load_list(taskli_env, "work").items[0]
+        assert item.priority is Priority.HIGH
+
+    def test_single_bad_id_errors(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-e", "9", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "error:" in captured.err
+        assert "no item with id 9" in captured.err
+        assert captured.out == ""
+
+    @pytest.mark.parametrize(
+        ("ids", "modifier", "flag"),
+        [
+            (["1", "2"], ["-t", "new"], "-t/--text"),
+            (["1", "1"], ["-t", "new"], "-t/--text"),
+            (["1", "2"], ["--under", "3"], "--under"),
+            (["1", "2"], ["--under", ""], "--under"),
+        ],
+        ids=["text", "text-repeated-id", "under", "under-empty"],
+    )
+    def test_single_id_modifier_rejects_several(
+        self, taskli_env, capsys, ids, modifier, flag
+    ):
+        main(["work", "-a", "alpha", "-a", "bravo", "-a", "charlie"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-e", *ids, *modifier])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert f"{flag} takes a single id." in captured.err
+
+    def test_trailing_list_after_one_id(self, taskli_env, capsys):
+        main(["-a", "alpha"])
+        main(["work", "-a", "bravo"])
+        capsys.readouterr()
+
+        exit_code = main(["-e", "1", "work", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == ["✓ updated 1 bravo (work)"]
+        inbox = load_list(taskli_env, "inbox")
+        assert inbox.items[0].priority is Priority.MEDIUM
+
+    def test_trailing_list_after_several_ids(self, taskli_env, capsys):
+        main(["-a", "alpha", "-a", "bravo"])
+        main(["work", "-a", "charlie", "-a", "delta"])
+        capsys.readouterr()
+
+        exit_code = main(["-e", "1", "2", "work", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "✓ updated 1 charlie (work)",
+            "✓ updated 2 delta (work)",
+        ]
+        inbox = load_list(taskli_env, "inbox")
+        assert all(i.priority is Priority.MEDIUM for i in inbox.items)
+
+    def test_trailing_word_is_id_when_list_given(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-e", "1", "nope", "-p", "low"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "no item with id nope" in captured.out
+        item = load_list(taskli_env, "work").items[0]
+        assert item.priority is Priority.LOW
+
 
 @pytest.mark.usefixtures("after_change_list")
 class TestDue:

@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `after_change` config setting: what prints after a command changes items
   (`quiet`, `line`, `list`, or `last-view`, which replays your last default
   view or `--agenda`).
+- `-e` takes several ids and applies the same modifiers to each
+  (`tk work -e 1 2.1 3 -p high`). A missing id prints a warning and the rest
+  are still edited. `-t` and `--under` still take a single id.
 
 ### Changed
 
@@ -19,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   taskli now prints one confirmation line per item
   (`✓ done 2.1 Write report (work)`) instead of re-rendering the list.
   `tk --config after_change list` restores the old output.
+- An all-digit list name after `-e`'s id (`tk -e 1 2024`) now reads as another
+  id. Put `LIST` first instead: `tk 2024 -e 1`.
 
 ## [1.0.2] - 2026-11-20
 
