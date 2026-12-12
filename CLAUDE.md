@@ -249,9 +249,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   its descendants — `-mv`/`--move` stays cross-list only. Held refs
   survive `reindex()` (it
   mutates `item.id` in place, not identity). `logic`'s batch commands
-  (`-d`/`-u`/`-i`/`-rm`/`-mv`/`--copy`) resolve every id to a ref up front
-  via `_resolve_items` and then mutate by reference, rather than looping
-  raw ids and catching per id (see below).
+  (`-d`/`-u`/`-i`/`-rm`/`-e`/`-mv`/`--copy`) resolve every id to a ref up
+  front via `_resolve_items` and then mutate the resolved items, rather than
+  looping raw ids and catching per id (see below).
   `add_item(text, attrs=None, *, created_at=None, modified_at=None,
   parent_path=None)` and
   `edit_item(item_id, attrs)` take one typed mapping of field name →
@@ -265,7 +265,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   new item under that parent's `children` instead of at the top level,
   with a provisional child id the following `resort`/`reindex` finalises.
   `edit_item` itself has no `parent_path` — re-parenting is a separate
-  `reparent_item` call `logic.edit` makes after `edit_item`.
+  `reparent_item` call `logic.edit` makes after its `edit_item` loop.
   `copy_item_ref` builds its attr mapping generically from
   `registry.modifiable("add")` (re-copying the `tags` list into a fresh
   object), so a new settable field is copied with no `copy_item_ref`
@@ -534,7 +534,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `_resolve_modifiers` / `_per_item` / `_all_items`). `_mutate` (load,
   apply a `mutate_fn` returning the message, save, echo the list) now has
   one caller, `set_list_color` — `edit` loads/saves inline so it can
-  return the edited `TaskliItem`'s post-edit path and text as a `Change`.
+  return each edited `TaskliItem`'s post-edit path and text as a `Change`.
   Each loads via
   `storage`, mutates via `TaskliList` methods, saves, and returns either
   a `CommandResult` (`messages`/`warnings`/`changes`/`exit_code` + at
@@ -554,14 +554,15 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `move` / `copy` it is the *target* list. Path rules: marks and removals
   carry the raw id the user gave (the pre-removal path); `add` reads
   `item.id` back **after** the `resort` (reindex can renumber new items);
-  `edit` reads it after any `--under` reparent + resort; `move` / `copy`
-  keep the `TaskliItem` that `move_item_ref` / `copy_item_ref` returns and
+  `edit` reads each item's after any `--under` reparent + resort; `move` /
+  `copy` keep the `TaskliItem` that `move_item_ref` / `copy_item_ref` returns and
   read its `.id` after `target_list.resort(...)`, i.e. the new item's path
   in the target; `prune` uses each item `TaskliList.prune()` returns,
   whose id is its pre-prune path (detached before `reindex`).
-  Batch handlers (`batch_actions`, `move`, `copy`) collect one
+  Batch handlers (`batch_actions`, `edit`, `move`, `copy`) collect one
   message per id and one warning per missing id, and set
-  `exit_code = 1 if warnings else 0` — the split `messages`/`warnings`
+  `exit_code = 1 if warnings else 0` (except that `edit` raises when its
+  only id is missing, see below) — the split `messages`/`warnings`
   lists mean the CLI emits all successes then all warnings (the pre-split
   code interleaved them in id order). `batch_actions(list_name, config, *,
   done=None, undone=None, in_progress=None, remove=None)` is the single
@@ -577,8 +578,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   the CLI rejects the same raw string under two of the four flags.
   All batch handlers resolve
   their ids to `TaskliItem` refs up front via `_resolve_items`
-  (identity-deduped, one warning per missing id), then mutate by
-  reference in user-supplied order — iteration order no longer matters
+  (identity-deduped, one warning per missing id), then mutate the
+  resolved items in user-supplied order — iteration order no longer matters
   (`reindex` mutates `item.id`, not identity), and duplicate ids
   collapse to a single action. Messages now come out in user order
   (previously descending for `remove_items`/`move`). Their id params are
@@ -586,8 +587,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   still default an empty id list to the source's **top-level** items
   only, each subtree travelling with its root.
   `add(list_name, texts, modifiers, config, parent_path=None)` and
-  `edit(list_name,
-  item_id, modifiers, config, parent_path=None)` take one raw
+  `edit(list_name, item_ids: list[str],
+  modifiers, config, parent_path=None)` take one raw
   `modifiers: dict[str, object]`
   (field name → unparsed string) instead of per-field params.
   `_resolve_modifiers` runs each attribute's
@@ -598,10 +599,18 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   resolving, then `_per_item` shallow-copies the typed mapping per item
   so two added items never share one `tags` list; `edit` pops the
   reserved `add_tag` key (append semantics) before resolving the rest.
+  `edit` resolves the modifiers once, before the ids (so a bad value fails
+  before anything changes and wins over a missing id), then runs
+  `_resolve_items` with `drop_covered` off (editing doesn't cascade) and
+  applies a `_per_item` copy, plus any `add_tag`, to each resolved item.
+  When exactly one id was given and it is missing it raises
+  `ItemNotFoundError` before saving; with several, missing ids are
+  warnings (exit 1) and the rest are saved in one `save_list`.
   `add` threads one `parent_path` (from `cli`'s `--under`) into every
   `add_item` call, so a repeated `-a` nests every new item under the
-  same parent. `edit` likewise takes `parent_path` — when not `None` it
-  calls `TaskliList.reparent_item(item_id, parent_path or None)` (so
+  same parent. `edit` likewise takes `parent_path` (single id only,
+  enforced by `cli._validate`) — when not `None` it
+  calls `TaskliList.reparent_item(item.id, parent_path or None)` (so
   `--under ""` un-nests) then `resort`s before reading the id back for
   the message; a plain `-e` with no `--under` still does not resort.
   `_all_items(storage_dir) -> list[tuple[str, TaskliItem]]` is the
@@ -725,6 +734,14 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     list-management flag) resolves to `ListCommands.COLOR` — recoloring
     an existing list; `--color` alongside `--new` still resolves to
     `NEW`, with color as the creation modifier.
+  - `_restore_trailing_list(namespace)` runs in `main` between the
+    `--path` check and `_resolve_op`. `-e`'s `nargs="+"` would swallow a
+    `LIST` typed after the ids (`tk -e 1 2 work -p high`), so when no
+    `LIST` was given, `-e` has two or more values, and the last one fails
+    `path_key`, it pops that value into `namespace.list`. An all-digit list
+    name there (`tk -e 1 2024`) reads as an id, so `LIST` has to come
+    first. `-e` only — `-d`/`-i`/`-u`/`-rm` have no such shim — and #149's
+    global ids retire it.
   - `_validate` is a `match/case` over the resolved op (mutually
     exclusive by construction, since `_resolve_op` already picked one),
     rejecting modifiers that don't apply via `parser.error(...)` (exit
@@ -759,9 +776,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     bare or blank `--due` (`"--due needs a value on the default view."`,
     exit 2 — `--due none` stays the undated filter); `-e`
     additionally rejects giving both `--tag` (replaces) and `--add-tag`
-    (appends) in the same call; `-mv`/`--copy` reject every modifier too
-    and additionally validate that every id after `TARGET_LIST` parses
-    as a dotted item path via `models.paths.path_key` (error "ID must be an
+    (appends) in the same call, and, with more than one id (counted as
+    typed, so `-e 1 1` too), `-t` and `--under` (`"-t/--text takes a
+    single id."` / `"--under takes a single id."`, exit 2; tested with
+    `is not None`, since `--under ""` is a real value); `-mv`/`--copy`
+    reject every modifier too and additionally validate that every id
+    after `TARGET_LIST` parses as a dotted item path via `models.paths.path_key` (error "ID must be an
     item path like 1 or 1.2.", exit 2), since `nargs="+"` can't
     type-check the list itself.
   - `-d`/`-u`/`-i`/`-rm` (and `-e`/`-D`) no longer carry `type=int` — an id is
@@ -776,8 +796,10 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     directly and returns 0 — no `CommandResult`/`_emit`, same shape as
     `--agenda`/`--lists`. `_validate` rejects every modifier for it; a
     malformed or missing id falls through to `ItemNotFoundError`
-    (exit 1), like `-e`. `_run_item_action` never sees it. `-d`/`-u`/`-i`/`-rm`
-    each take one or more ids (`nargs="+"`), are combinable in one
+    (exit 1), like `-e` with a single id. `_run_item_action` never sees it.
+  - `-e` takes one or more ids (`nargs="+"`) and passes them all to
+    `logic.edit`, which applies the same modifiers to each.
+  - `-d`/`-u`/`-i`/`-rm` each take one or more ids (`nargs="+"`), are combinable in one
     invocation (each with its own id list), and route through one
     `logic.batch_actions` call
     with

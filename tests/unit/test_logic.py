@@ -122,22 +122,23 @@ class TestEdit:
     def test_updates_item_text(self, taskli_env, config):
         add("work", ["old"], {}, config)
 
-        result = edit("work", "1", {"text": "new"}, config)
+        result = edit("work", ["1"], {"text": "new"}, config)
 
+        assert result.exit_code == 0
         assert result.messages == ["updated #1 in 'work'."]
         assert result.item_view.items[0].text == "new"
 
     def test_add_tag_appends_to_existing_tags(self, taskli_env, config):
         add("work", ["x"], {"tags": ["a"]}, config)
 
-        result = edit("work", "1", {"add_tag": ["b"]}, config)
+        result = edit("work", ["1"], {"add_tag": ["b"]}, config)
 
         assert result.item_view.items[0].tags == ["a", "b"]
 
     def test_records_updated_change(self, taskli_env, config):
         add("work", ["old"], {}, config)
 
-        result = edit("work", "1", {"text": "new"}, config)
+        result = edit("work", ["1"], {"text": "new"}, config)
 
         assert [
             (c.action, c.path, c.text, c.list_name) for c in result.changes
@@ -147,10 +148,93 @@ class TestEdit:
     def test_parent_path_change_has_nested_path(self, taskli_env, config):
         add("work", ["a", "b"], {}, config)
 
-        result = edit("work", "2", {"text": "b2"}, config, parent_path="1")
+        result = edit("work", ["2"], {"text": "b2"}, config, parent_path="1")
 
         assert result.messages == ["updated #1.1 in 'work'."]
         assert [(c.path, c.text) for c in result.changes] == [("1.1", "b2")]
+
+    def test_several_ids_keep_user_order(self, taskli_env, config):
+        add("work", ["a", "b", "c"], {}, config)
+
+        result = edit("work", ["3", "1"], {"priority": "high"}, config)
+
+        assert result.exit_code == 0
+        assert result.warnings == []
+        assert result.messages == [
+            "updated #3 in 'work'.",
+            "updated #1 in 'work'.",
+        ]
+        assert [(c.action, c.path, c.text) for c in result.changes] == [
+            ("updated", "3", "c"),
+            ("updated", "1", "a"),
+        ]
+        items = load_list(taskli_env, "work").items
+        assert [item.priority for item in items] == [
+            Priority.HIGH,
+            Priority.MEDIUM,
+            Priority.HIGH,
+        ]
+
+    def test_items_dont_share_tag_list(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+
+        result = edit("work", ["1", "2"], {"tags": ["t"]}, config)
+
+        first, second = result.item_view.items
+        assert first.tags is not second.tags
+        assert first.tags == second.tags == ["t"]
+
+    def test_duplicate_id_acts_once(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+
+        result = edit("work", ["1", "1"], {"priority": "high"}, config)
+
+        assert result.exit_code == 0
+        assert result.messages == ["updated #1 in 'work'."]
+        assert len(result.changes) == 1
+        assert result.warnings == []
+
+    def test_missing_id_among_several_warns(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+
+        result = edit("work", ["1", "99", "2"], {"priority": "high"}, config)
+
+        assert result.exit_code == 1
+        assert result.messages == [
+            "updated #1 in 'work'.",
+            "updated #2 in 'work'.",
+        ]
+        assert len(result.warnings) == 1
+        assert "99" in result.warnings[0]
+        items = load_list(taskli_env, "work").items
+        assert all(item.priority is Priority.HIGH for item in items)
+
+    def test_single_missing_id_raises(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+
+        with pytest.raises(ItemNotFoundError, match="no item with id 99"):
+            edit("work", ["99"], {"priority": "high"}, config)
+
+    def test_bad_value_changes_nothing(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+
+        with pytest.raises(InvalidModifierValueError):
+            edit(
+                "work",
+                ["1", "2"],
+                {"tags": ["t"], "priority": "nonsense"},
+                config,
+            )
+
+        items = load_list(taskli_env, "work").items
+        assert all(item.tags == [] for item in items)
+        assert all(item.priority is Priority.MEDIUM for item in items)
+
+    def test_bad_value_wins_over_missing_id(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+
+        with pytest.raises(InvalidModifierValueError):
+            edit("work", ["99"], {"priority": "nonsense"}, config)
 
 
 class TestMarkDone:

@@ -237,35 +237,38 @@ def set_list_color(name: str, color: str, config: Config) -> CommandResult:
 
 def edit(
     list_name: str,
-    item_id: str,
+    item_ids: list[str],
     modifiers: dict[str, object],
     config: Config,
     parent_path: str | None = None,
 ) -> CommandResult:
-    """Edit an item's text, priority, tags, or other modifiers.
+    """Apply the same modifiers to one or more items.
 
     Parameters
     ----------
     list_name : str
-        The list holding the item.
-    item_id : str
-        The item to edit.
+        The list holding the items.
+    item_ids : list[str]
+        Ids to edit. Missing ids are tolerated when several are given; a
+        single missing id is an error and saves nothing.
     modifiers : dict[str, object]
         Raw modifier values keyed by field name. The reserved
-        ``add_tag`` key appends to the item's existing tags instead of
+        ``add_tag`` key appends to each item's existing tags instead of
         replacing them.
     config : Config
-        The active config, for the display name.
+        The active config, for the display name and default sort.
     parent_path : str | None, optional
-        The dotted path of an existing item to re-nest this item under,
+        The dotted path of an existing item to re-nest the item under,
         or ``None`` to leave its position alone. An empty string
-        un-nests the item back to the top level.
+        un-nests the item back to the top level. Valid with a single id
+        only.
 
     Returns
     -------
     CommandResult
-        The status message and one ``"updated"`` change (at the item's
-        post-edit path) plus the list as the item view.
+        One message and one ``"updated"`` change per edited item (at its
+        post-edit path), one warning per missing id, plus the list as
+        the item view; the exit code is 1 when any id was missing.
     """
 
     storage_dir = resolve_storage_dir()
@@ -273,12 +276,23 @@ def edit(
 
     mods = dict(modifiers)
     add_tag = cast(list[str] | None, mods.pop("add_tag", None))
-    item = task_list.edit_item(item_id, _resolve_modifiers(mods))
-    if add_tag:
-        task_list.add_tags(item_id, add_tag)
+
+    # resolve the values before the ids so a bad value fails first, with
+    # nothing changed.
+    typed = _resolve_modifiers(mods)
+    resolved, warnings = _resolve_items(task_list, item_ids)
+    if warnings and len(item_ids) == 1:
+        raise ItemNotFoundError(warnings[0])
+
+    for _, item in resolved:
+        task_list.edit_item(item.id, _per_item(typed))
+        if add_tag:
+            task_list.add_tags(item.id, add_tag)
 
     if parent_path is not None:
-        task_list.reparent_item(item_id, parent_path or None)
+        # the cli only allows --under with a single id.
+        [(_, item)] = resolved
+        task_list.reparent_item(item.id, parent_path or None)
 
         # reparenting is an identity splice, so item.id tracks the
         # renumbering; the resort places the item in default_sort order
@@ -288,13 +302,18 @@ def edit(
 
     display_name = task_list.display_name(config.sublist_delimiter)
 
-    save_list(storage_dir, task_list)
+    # built after any resort, so each shows the item's current path.
+    result = CommandResult(warnings=warnings, item_view=task_list)
+    for _, item in resolved:
+        result.messages.append(f"updated #{item.id} in '{display_name}'.")
+        result.changes.append(
+            Change("updated", item.id, item.text, display_name)
+        )
 
-    return CommandResult(
-        messages=[f"updated #{item.id} in '{display_name}'."],
-        changes=[Change("updated", item.id, item.text, display_name)],
-        item_view=task_list,
-    )
+    save_list(storage_dir, task_list)
+    result.exit_code = 1 if result.warnings else 0
+
+    return result
 
 
 def mark_done(
