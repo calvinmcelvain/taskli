@@ -1,11 +1,15 @@
+import inspect
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 import pytest
 
+from taskli import logic
 from taskli.exceptions import (
     CorruptedTrashFileError,
     InvalidModifierValueError,
     ItemNotFoundError,
+    StorageLockedError,
 )
 from taskli.logic import (
     Change,
@@ -49,7 +53,9 @@ from taskli.storage import (
     load_config,
     load_list,
     load_trash,
+    save_list,
     save_trash,
+    storage_lock,
     trash_file_path,
 )
 from utils import priority_criterion, resource_text, tag_criterion
@@ -69,6 +75,12 @@ def age_trash(storage_dir, days):
 
 def trashed_texts():
     return [entry.item.text for entry in trash_entries()]
+
+
+def file_contents(storage_dir):
+    return {
+        path.name: path.read_bytes() for path in storage_dir.glob("*.json")
+    }
 
 
 class TestAdd:
@@ -1110,15 +1122,18 @@ class TestRename:
             "office",
         ]
 
-    def test_failed_trash_write_keeps_new_default(self, taskli_env, config):
+    def test_failed_trash_write_keeps_new_default(
+        self, taskli_env, config, monkeypatch
+    ):
+        def fail_save(*args):
+            raise OSError("disk full")
+
         config.default_list = "work"
         add("work", ["a"], {}, config)
         remove_items("work", ["1"], config)
-        # a directory at the temp file's path makes the trash write fail.
-        trash_path = trash_file_path(taskli_env)
-        trash_path.with_name(f"{trash_path.name}.tmp").mkdir()
+        monkeypatch.setattr("taskli.logic.save_trash", fail_save)
 
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="disk full"):
             rename("work", "office", config)
 
         assert load_config(taskli_env).default_list == "office"
@@ -1592,6 +1607,161 @@ class TestMigrate:
 
         assert result.exit_code == 0
         assert result.messages == ["'config' already current."]
+
+
+class TestLocking:
+    def test_every_changing_function_is_locked(self):
+        unlocked = {
+            # run through a locked function.
+            "mark_done",
+            "mark_in_progress",
+            "mark_undone",
+            "remove_items",
+            # writes throwaway state.
+            "record_view",
+            # read-only, apart from auto_prune, which locks for itself.
+            "agenda",
+            "all_views",
+            "check_reminders",
+            "delete_prompt",
+            "has_any_lists",
+            "item_details",
+            "last_view",
+            "list_entries",
+            "list_view",
+            "storage_path",
+            "trash_entries",
+        }
+        functions = {
+            name: func
+            for name, func in inspect.getmembers(logic, inspect.isfunction)
+            if func.__module__ == logic.__name__ and not name.startswith("_")
+        }
+
+        assert {
+            name
+            for name, func in functions.items()
+            if not hasattr(func, "__wrapped__")
+        } == unlocked
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            lambda config: add("work", ["new"], {}, config),
+            lambda config: set_list_color("work", "teal", config),
+            lambda config: edit("work", ["1"], {"text": "new"}, config),
+            lambda config: batch_actions("work", config, remove=["1"]),
+            lambda config: restore(["1"], config),
+            lambda config: move("work", "home", ["1"], config),
+            lambda config: copy("work", "home", ["1"], config),
+            lambda config: prune("work", False, True, config),
+            lambda config: new_list("home", None, config),
+            lambda config: rename("work", "office", config),
+            lambda config: delete_confirmed("work", config),
+            lambda config: set_config("auto_prune", "true"),
+            lambda config: migrate(),
+        ],
+        ids=[
+            "add",
+            "set-list-color",
+            "edit",
+            "batch-actions",
+            "restore",
+            "move",
+            "copy",
+            "prune",
+            "new-list",
+            "rename",
+            "delete-confirmed",
+            "set-config",
+            "migrate",
+        ],
+    )
+    def test_held_lock_changes_nothing(
+        self, taskli_env, config, monkeypatch, command
+    ):
+        add("work", ["open", "done", "removed"], {}, config)
+        mark_done("work", ["2"], config)
+        remove_items("work", ["3"], config)
+        (taskli_env / "old.json").write_text(
+            resource_text("list_v0_legacy.json")
+        )
+        before = file_contents(taskli_env)
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+
+        with storage_lock(taskli_env):
+            with pytest.raises(StorageLockedError):
+                command(config)
+
+        assert file_contents(taskli_env) == before
+
+        # the same call goes through once the lock is free, so the lock is
+        # what stopped it.
+        command(config)
+        assert file_contents(taskli_env) != before
+
+    def test_view_ignores_lock(self, taskli_env, config, monkeypatch):
+        add("work", ["a"], {}, config)
+        mark_done("work", ["1"], config)
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+
+        with storage_lock(taskli_env):
+            [view] = list_view("work", Filter(), False)
+
+        assert [item.text for item in view.items] == ["a"]
+
+    def test_auto_prune_ignores_lock_without_done_items(
+        self, taskli_env, config, monkeypatch
+    ):
+        set_config("auto_prune", "true")
+        add("work", ["a"], {}, config)
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+
+        with storage_lock(taskli_env):
+            [view] = list_view("work", Filter(), False)
+
+        assert [item.text for item in view.items] == ["a"]
+
+    def test_auto_prune_needs_lock_for_done_items(
+        self, taskli_env, config, monkeypatch
+    ):
+        set_config("auto_prune", "true")
+        add("work", ["open", "done"], {}, config)
+        mark_done("work", ["2"], config)
+        before = file_contents(taskli_env)
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+
+        with storage_lock(taskli_env):
+            with pytest.raises(StorageLockedError):
+                list_view("work", Filter(), False)
+
+        assert file_contents(taskli_env) == before
+
+        list_view("work", Filter(), False)
+        [item] = load_list(taskli_env, "work").items
+        assert item.text == "open"
+
+    def test_auto_prune_keeps_change_made_before_lock(
+        self, taskli_env, config, monkeypatch
+    ):
+        @contextmanager
+        def add_then_lock(storage_dir):
+            task_list = load_list(storage_dir, "work")
+            task_list.add_item("late")
+            save_list(storage_dir, task_list)
+            with storage_lock(storage_dir):
+                yield
+
+        set_config("auto_prune", "true")
+        add("work", ["open", "done"], {}, config)
+        mark_done("work", ["2"], config)
+        monkeypatch.setattr("taskli.logic.storage_lock", add_then_lock)
+
+        [view] = list_view("work", Filter(), False)
+
+        saved = load_list(taskli_env, "work")
+        assert [item.text for item in view.items] == ["open", "late"]
+        assert [item.text for item in saved.items] == ["open", "late"]
 
 
 class TestStoragePath:

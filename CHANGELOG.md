@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tk --prune --all` with no `LIST` pruned and reported the default list twice.
 - With `after_change list`, `tk --prune --all` nested unrelated lists under the
   first one. Each now gets its own tree.
+- A save interrupted by a crash or a full disk no longer leaves a list or the
+  config file truncated. The old contents stay in place.
+- Commands run at the same time no longer overwrite each other's changes. They
+  wait their turn, and give up with an error after 10 seconds.
 
 ## [1.1.0] - 2026-12-12
 

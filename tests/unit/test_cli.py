@@ -15,12 +15,18 @@ from taskli.cli import (
 )
 from taskli.models import registry
 from taskli.models.attributes import Color, Priority, Status
+from taskli.models.config import Config
 from taskli.storage import (
     config_file_path,
+    create_list,
     list_file_path,
     load_config,
     load_list,
+    load_trash,
+    save_config,
     save_last_view,
+    save_list,
+    storage_lock,
 )
 from utils import resource_text
 
@@ -2369,6 +2375,77 @@ class TestTrash:
 
         assert exit_code == expected_exit_code
         assert load_config(taskli_env).trash_retention_days == expected_days
+
+
+def run_together(commands):
+    script = (
+        "import sys; from taskli.cli import main;"
+        " sys.exit(main(sys.argv[1:]))"
+    )
+    processes = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, *argv],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for argv in commands
+    ]
+    try:
+        errors = [process.communicate(timeout=60)[1] for process in processes]
+    finally:
+        # only a process that timed out is still running here.
+        for process in processes:
+            process.kill()
+
+    return [process.returncode for process in processes], errors
+
+
+class TestConcurrentCommands:
+    def test_adds_to_one_list_keep_every_item(self, taskli_env):
+        # creating these on first use is deliberately unlocked.
+        save_config(taskli_env, Config())
+        create_list(taskli_env, "work")
+        texts = [f"task {n}" for n in range(6)]
+
+        exit_codes, errors = run_together(
+            [["work", "-a", text] for text in texts]
+        )
+
+        assert exit_codes == [0] * 6, errors
+        items = load_list(taskli_env, "work").items
+        assert sorted(item.text for item in items) == texts
+
+    def test_removals_all_reach_trash(self, taskli_env):
+        save_config(taskli_env, Config())
+        names = [f"list{n}" for n in range(6)]
+        for name in names:
+            task_list = create_list(taskli_env, name)
+            task_list.add_item(f"{name} task")
+            save_list(taskli_env, task_list)
+
+        exit_codes, errors = run_together(
+            [[name, "-rm", "1"] for name in names]
+        )
+
+        assert exit_codes == [0] * 6, errors
+        assert [load_list(taskli_env, name).items for name in names] == [
+            [] for _ in names
+        ]
+        entries = load_trash(taskli_env).entries
+        assert sorted(entry.item.text for entry in entries) == [
+            f"{name} task" for name in names
+        ]
+
+    def test_held_lock_errors(self, taskli_env, capsys, monkeypatch):
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+
+        with storage_lock(taskli_env):
+            exit_code = main(["work", "-a", "x"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "error:" in captured.err
 
 
 class TestListsCommand:

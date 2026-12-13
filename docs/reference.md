@@ -161,5 +161,5 @@ reset to not started) and keep the item's original creation time.
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `1` | A domain error (missing list or item, invalid value, outdated schema) or any id or trash number in a batch failed. |
+| `1` | A domain error (missing list or item, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, or any id or trash number in a batch failed. |
 | `2` | Invalid command line (unknown flag, modifier not valid for the action). |

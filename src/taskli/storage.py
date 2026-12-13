@@ -2,9 +2,14 @@
 
 import json
 import os
-from collections.abc import Callable
+import shutil
+import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -12,6 +17,7 @@ from . import migrations
 from .env import (
     CONFIG_FILE_NAME,
     LAST_VIEW_FILE_NAME,
+    LOCK_FILE_NAME,
     TRASH_FILE_NAME,
     scan_list_names,
 )
@@ -24,6 +30,7 @@ from .exceptions import (
     ListNotFoundError,
     OutdatedConfigFileError,
     OutdatedListFileError,
+    StorageLockedError,
     TaskliError,
     TooManyAncestorListsError,
 )
@@ -33,6 +40,101 @@ from .models.config import Config
 from .models.query import Sort
 from .models.tasks import TaskliList
 from .models.trash import Trash
+
+# seconds to wait for another command to release the storage lock.
+LOCK_TIMEOUT = 10.0
+
+if sys.platform == "win32":  # pragma: no cover
+    import msvcrt
+
+    def _try_lock(fd: int) -> None:
+        """Take an exclusive lock on ``fd``, raising if it is held."""
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+        return None
+
+    def _unlock(fd: int) -> None:
+        """Release the lock ``_try_lock`` took on ``fd``."""
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+        return None
+
+else:
+    import fcntl
+
+    # flock rather than lockf: lockf locks belong to the whole process, so
+    # a second lock taken in the same process would wrongly succeed.
+    def _try_lock(fd: int) -> None:
+        """Take an exclusive lock on ``fd``, raising if it is held."""
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        return None
+
+    def _unlock(fd: int) -> None:
+        """Release the lock ``_try_lock`` took on ``fd``."""
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+        return None
+
+
+@contextmanager
+def storage_lock(storage_dir: Path) -> Iterator[None]:
+    """Hold the storage directory's exclusive lock for a `with` block.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Yields
+    ------
+    None
+        Control, once the lock is held.
+
+    Notes
+    -----
+    Waits up to `LOCK_TIMEOUT` seconds for another command to finish. Not
+    re-entrant: code already holding the lock must not call anything that
+    takes it, or it waits on itself until the timeout. On a filesystem
+    that doesn't support locks, the block runs unlocked.
+    """
+
+    # the lock file is never deleted: a command still waiting on a deleted
+    # file and one that recreated it would each hold a different lock.
+    with (storage_dir / LOCK_FILE_NAME).open("a") as file:
+        locked = _wait_for_lock(file.fileno(), storage_dir)
+        try:
+            yield
+        finally:
+            if locked:
+                _unlock(file.fileno())
+
+
+def _wait_for_lock(fd: int, storage_dir: Path) -> bool:
+    """Lock ``fd``, or return False when locks are unsupported."""
+
+    deadline = time.monotonic() + LOCK_TIMEOUT
+    while True:
+        try:
+            _try_lock(fd)
+        except (BlockingIOError, PermissionError) as e:
+            if time.monotonic() >= deadline:
+                raise StorageLockedError(
+                    "another taskli command is still changing files in "
+                    f"'{storage_dir}'; try again."
+                ) from e
+        except OSError:
+            return False
+        else:
+            return True
+
+        time.sleep(0.05)
 
 
 def config_file_path(storage_dir: Path) -> Path:
@@ -112,7 +214,7 @@ def save_config(storage_dir: Path, config: Config) -> None:
     path = config_file_path(storage_dir)
     raw = config.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_CONFIG_VERSION
-    path.write_text(json.dumps(raw, indent=2))
+    _atomic_write(path, json.dumps(raw, indent=2))
 
     return None
 
@@ -687,7 +789,7 @@ def save_list(storage_dir: Path, task_list: TaskliList) -> None:
     path = list_file_path(storage_dir, task_list.name)
     raw = task_list.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_LIST_VERSION
-    path.write_text(json.dumps(raw, indent=2))
+    _atomic_write(path, json.dumps(raw, indent=2))
 
     return None
 
@@ -718,9 +820,22 @@ def resort_all_lists(storage_dir: Path, sort: Sort) -> None:
 def _atomic_write(path: Path, text: str) -> None:
     """Write ``text`` to ``path`` via a sibling temp file and rename."""
 
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
-    os.replace(tmp, path)
+    # replacing a symlink would drop the link, so replace what it points to.
+    target = Path(os.path.realpath(path))
+    tmp = target.with_name(f".taskli-{uuid4().hex}.tmp")
+    try:
+        with tmp.open("x") as file:
+            # before writing, so a private list's contents never sit in a
+            # file others can read. skipped when the modes already match,
+            # since some network drives refuse every chmod.
+            if target.exists() and target.stat().st_mode != tmp.stat().st_mode:
+                shutil.copymode(target, tmp)
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
 
     return None
 

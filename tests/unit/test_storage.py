@@ -1,8 +1,13 @@
+import errno
 import json
+import os
+import threading
+import time
 from datetime import datetime
 
 import pytest
 
+from taskli.env import LOCK_FILE_NAME
 from taskli.migrations import (
     CURRENT_CONFIG_VERSION,
     CURRENT_LIST_VERSION,
@@ -21,6 +26,7 @@ from taskli.storage import (
     ListNotFoundError,
     OutdatedConfigFileError,
     OutdatedListFileError,
+    StorageLockedError,
     TooManyAncestorListsError,
     config_file_path,
     create_list,
@@ -41,9 +47,178 @@ from taskli.storage import (
     save_last_view,
     save_list,
     save_trash,
+    storage_lock,
     trash_file_path,
 )
 from utils import add_item, add_subtask, resource_text, sort
+
+
+class TestAtomicWrite:
+    def test_failed_list_save_keeps_old_contents(self, tmp_path, monkeypatch):
+        def fail_replace(*args):
+            raise OSError("disk full")
+
+        task_list = create_list(tmp_path, "work")
+        before = list_file_path(tmp_path, "work").read_text()
+        task_list.add_item("task")
+        monkeypatch.setattr("os.replace", fail_replace)
+
+        with pytest.raises(OSError, match="disk full"):
+            save_list(tmp_path, task_list)
+
+        assert list_file_path(tmp_path, "work").read_text() == before
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_failed_config_save_keeps_old_contents(
+        self, tmp_path, monkeypatch
+    ):
+        def fail_replace(*args):
+            raise OSError("disk full")
+
+        save_config(tmp_path, Config())
+        before = config_file_path(tmp_path).read_text()
+        monkeypatch.setattr("os.replace", fail_replace)
+
+        with pytest.raises(OSError, match="disk full"):
+            save_config(tmp_path, Config(default_list="work"))
+
+        assert config_file_path(tmp_path).read_text() == before
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_save_through_symlink_updates_target(self, tmp_path):
+        task_list = create_list(tmp_path, "work")
+        task_list.add_item("task")
+        link = list_file_path(tmp_path, "work")
+        target = tmp_path / "synced" / "shared.json"
+        target.parent.mkdir()
+        link.rename(target)
+        link.symlink_to(target)
+
+        save_list(tmp_path, task_list)
+
+        assert link.is_symlink()
+        assert not target.is_symlink()
+        assert json.loads(target.read_text())["items"][0]["text"] == "task"
+
+    def test_save_keeps_existing_mode(self, tmp_path, monkeypatch):
+        task_list = create_list(tmp_path, "work")
+        path = list_file_path(tmp_path, "work")
+        path.chmod(0o600)
+        temp_modes = []
+
+        def record_mode(fd):
+            temp_modes.append(os.fstat(fd).st_mode & 0o777)
+
+        monkeypatch.setattr("os.fsync", record_mode)
+
+        save_list(tmp_path, task_list)
+
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert temp_modes == [0o600]
+
+    def test_matching_mode_needs_no_chmod(self, tmp_path, monkeypatch):
+        def fail_copymode(*args):
+            raise PermissionError("chmod refused")
+
+        task_list = create_list(tmp_path, "work")
+        task_list.add_item("task")
+        monkeypatch.setattr("shutil.copymode", fail_copymode)
+
+        save_list(tmp_path, task_list)
+
+        assert load_list(tmp_path, "work").items[0].text == "task"
+
+    def test_new_file_gets_default_mode(self, tmp_path):
+        plain = tmp_path / "plain.txt"
+        plain.write_text("")
+
+        create_list(tmp_path, "work")
+
+        path = list_file_path(tmp_path, "work")
+        assert path.stat().st_mode == plain.stat().st_mode
+
+
+class TestStorageLock:
+    def test_held_lock_raises(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+
+        with storage_lock(tmp_path):
+            with pytest.raises(StorageLockedError, match="try again"):
+                with storage_lock(tmp_path):
+                    pass
+
+    def test_waits_for_release(self, tmp_path):
+        held = threading.Event()
+        releasing = threading.Event()
+
+        def hold_briefly():
+            with storage_lock(tmp_path):
+                held.set()
+                time.sleep(0.1)
+                releasing.set()
+
+        holder = threading.Thread(target=hold_briefly)
+        holder.start()
+        assert held.wait(timeout=5)
+
+        with storage_lock(tmp_path):
+            waited = releasing.is_set()
+
+        holder.join()
+        assert waited
+
+    def test_free_after_exit(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+        entered = []
+
+        with storage_lock(tmp_path):
+            entered.append("first")
+        with storage_lock(tmp_path):
+            entered.append("second")
+
+        assert entered == ["first", "second"]
+
+    def test_free_after_body_raises(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+        entered = []
+
+        with pytest.raises(ValueError, match="boom"):
+            with storage_lock(tmp_path):
+                raise ValueError("boom")
+        with storage_lock(tmp_path):
+            entered.append("second")
+
+        assert entered == ["second"]
+
+    def test_body_os_error_propagates(self, tmp_path):
+        error = BlockingIOError("from the body")
+
+        with pytest.raises(BlockingIOError) as caught:
+            with storage_lock(tmp_path):
+                raise error
+
+        assert caught.value is error
+
+    def test_unsupported_lock_runs_body(self, tmp_path, monkeypatch):
+        def fail_flock(*args):
+            raise OSError(errno.ENOTSUP, "not supported")
+
+        monkeypatch.setattr("fcntl.flock", fail_flock)
+        entered = []
+
+        with storage_lock(tmp_path):
+            entered.append("body")
+
+        assert entered == ["body"]
+
+    def test_lock_file_excluded_from_list_all_lists(self, tmp_path):
+        create_list(tmp_path, "work")
+
+        with storage_lock(tmp_path):
+            names = list_all_lists(tmp_path)
+
+        assert (tmp_path / LOCK_FILE_NAME).exists()
+        assert names == ["work"]
 
 
 class TestConfigLifecycle:
