@@ -16,7 +16,7 @@ from ..exceptions import (
     InvalidModifierValueError,
     UnknownConfigKeyError,
 )
-from .attributes import Color, Priority
+from .attributes import Color, Priority, is_clear_token
 from .dates import parse_agenda_window
 from .registry import sortable
 
@@ -35,6 +35,9 @@ class Config(BaseModel):
 
     auto_prune: bool = False
     silent_prune: bool = False
+    prune_to_trash: bool = False
+    # 0 keeps entries forever; the cap keeps date math from overflowing.
+    trash_retention_days: int = Field(default=30, ge=0, le=36500)
     after_change: AfterChange = "line"
     show_reminders: bool = True
     inherit_sublist_color: bool = True
@@ -67,6 +70,14 @@ class Config(BaseModel):
             return parse_agenda_window(value)
         except InvalidModifierValueError as e:
             raise ValueError(str(e)) from e
+
+    @field_validator("trash_retention_days", mode="before")
+    @classmethod
+    def _clear_trash_retention_days(cls, value: object) -> object:
+        if isinstance(value, str) and is_clear_token(value):
+            return 0
+
+        return value
 
     def _has_key(self, key: str) -> None:
         if hasattr(self, key):

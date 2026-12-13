@@ -154,7 +154,9 @@ tk --lists
 | add a subtask | `tk work -a "Tag build" --under 1` |
 | see everything due | `tk --agenda` |
 | clear out finished work | `tk work --prune` |
-| delete a task | `tk work -rm 1` |
+| remove a task | `tk work -rm 1` |
+| see removed tasks | `tk --trash` |
+| bring back the last removed task | `tk --restore 1` |
 | copy or move to another list | `tk work --copy later 1` · `tk work -mv later 1` |
 | change a setting | `tk --config default_priority high` |
 
@@ -164,7 +166,10 @@ Every flag and rule lives in the [full reference](https://github.com/calvinmcelv
 
 > [!WARNING]
 > Ids are **positions**, not permanent. `-rm` and `--prune` renumber what's
-> left, so don't reuse an id across commands that delete.
+> left, so don't reuse an id across commands that remove items. Removed the
+> wrong one? `-rm` keeps it in the
+> [trash](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md#trash)
+> for 30 days.
 
 > [!WARNING]
 > `-e --tag` **replaces** an item's tags. Use `--add-tag` to append.
@@ -177,7 +182,7 @@ Every flag and rule lives in the [full reference](https://github.com/calvinmcelv
 ## More
 
 - [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md): priorities, tags, due dates, descriptions, subtasks
-- [Lists and sublists](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md): nesting, colors, moving, cascading delete and rename
+- [Lists and sublists](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md): nesting, colors, moving, cascading delete and rename, the trash
 - [Configuration](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md): every setting
 - [Tab completion](https://github.com/calvinmcelvain/taskli/blob/main/docs/completion.md): bash, zsh, PowerShell
 - [Stability](https://github.com/calvinmcelvain/taskli/blob/main/docs/stability.md): what stays compatible across 1.x

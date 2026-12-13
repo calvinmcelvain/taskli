@@ -148,7 +148,8 @@ tk work -e 3 --under 1       # nest item 3 under item 1
 tk work -e 1.2 --under ""    # promote back to the top level
 ```
 
-- Removing a parent removes its whole subtree.
+- Removing a parent removes its whole subtree. It all goes to the
+  [trash](lists.md#trash) as one entry, so `tk --restore` can bring it back.
 - `--prune` only removes a done item when **everything under it** is done.
 - `-mv`/`--copy` carry the subtree along.
 

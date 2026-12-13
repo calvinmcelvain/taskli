@@ -19,7 +19,9 @@ wait for 2.0 and are called out in the [changelog](../CHANGELOG.md).
 **The on-disk schema.**
 
 - Every list and config file carries a `version`. Newer taskli versions can
-  upgrade files written by older 1.x versions with `tk --migrate`.
+  upgrade files written by older 1.x versions with `tk --migrate`. The
+  [trash](lists.md#trash) file carries a `version` too; it has only had one
+  schema so far, so `--migrate` leaves it alone.
 - Any schema change ships with a `tk --migrate` step.
 - Loading never rewrites an outdated file. Until you migrate, loading fails
   with an error that points you to `tk --migrate` (see

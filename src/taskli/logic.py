@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple, cast
 
@@ -23,6 +24,7 @@ from .models.query import (
     due_to_criteria,
 )
 from .models.tasks import TaskliItem, TaskliList, walk_items
+from .models.trash import Trash, TrashEntry
 from .storage import (
     create_list,
     delete_list,
@@ -31,12 +33,14 @@ from .storage import (
     load_last_view,
     load_list,
     load_or_create_list,
+    load_trash,
     migrate_all,
     rename_list,
     resort_all_lists,
     save_config,
     save_last_view,
     save_list,
+    save_trash,
 )
 
 
@@ -428,6 +432,32 @@ def _resolve_items(
     return resolved, warnings
 
 
+def _purge_and_save_trash(
+    storage_dir: Path, trash: Trash, config: Config
+) -> None:
+    """Drop expired entries from the trash, then save it."""
+
+    trash.purge(config.trash_retention_days, datetime.now())
+    save_trash(storage_dir, trash)
+
+    return None
+
+
+def _send_to_trash(
+    storage_dir: Path, entries: list[TrashEntry], config: Config
+) -> None:
+    """Add entries to the trash file, leaving it unread when none are given."""
+
+    if not entries:
+        return None
+
+    trash = load_trash(storage_dir)
+    trash.add(entries)
+    _purge_and_save_trash(storage_dir, trash, config)
+
+    return None
+
+
 def batch_actions(
     list_name: str,
     config: Config,
@@ -444,11 +474,11 @@ def batch_actions(
     list_name : str
         The list holding the items.
     config : Config
-        The active config, for the display name.
+        The active config, for the display name and trash retention.
     done, undone, in_progress : list[str] | None
         Ids to mark done / not done / in progress, respectively.
     remove : list[str] | None
-        Ids to remove, each with its whole subtree.
+        Ids to move to the trash, each with its whole subtree.
 
     Returns
     -------
@@ -464,6 +494,9 @@ def batch_actions(
     mark flag and ``remove`` (only possible via distinct raw strings, as
     ``-d 1.1 -rm 1``) is honoured for both -- the CLI rejects the same
     raw string under two flags before this is called.
+
+    The trash is written before the list, so an interrupted removal
+    leaves a duplicate rather than losing the item.
     """
 
     marks = [
@@ -493,6 +526,16 @@ def batch_actions(
         task_list, remove or [], drop_covered=True
     )
     result.warnings.extend(warnings)
+
+    # build every entry before the first removal, since each removal
+    # renumbers the items left behind.
+    removed_at = datetime.now()
+    entries = [
+        TrashEntry.from_item(task_list, item, removed_at)
+        for _, item in resolved
+    ]
+    _send_to_trash(storage_dir, entries, config)
+
     for item_id, item in resolved:
         task_list.remove_item_ref(item)
         result.messages.append(f"removed #{item_id} from '{display_name}'.")
@@ -510,7 +553,7 @@ def batch_actions(
 def remove_items(
     list_name: str, item_ids: list[str], config: Config
 ) -> CommandResult:
-    """Remove one or more items, tolerating missing ids.
+    """Move one or more items to the trash, tolerating missing ids.
 
     Parameters
     ----------
@@ -519,7 +562,7 @@ def remove_items(
     item_ids : list[str]
         Ids to remove.
     config : Config
-        The active config, for the display name.
+        The active config, for the display name and trash retention.
 
     Returns
     -------
@@ -528,6 +571,93 @@ def remove_items(
     """
 
     return batch_actions(list_name, config, remove=item_ids)
+
+
+def trash_entries() -> list[TrashEntry]:
+    """Return every entry in the trash.
+
+    Returns
+    -------
+    list[TrashEntry]
+        The entries, newest first; an entry's trash number is its
+        1-based position.
+    """
+
+    return load_trash(resolve_storage_dir()).entries
+
+
+def restore(numbers: list[str], config: Config) -> CommandResult:
+    """Put items from the trash back in the lists they came from.
+
+    Parameters
+    ----------
+    numbers : list[str]
+        Trash numbers to restore, tolerating unknown ones.
+    config : Config
+        The active config, for display names, the default sort, the color
+        of a recreated list, and trash retention.
+
+    Returns
+    -------
+    CommandResult
+        One message and one ``"restored"`` change per restored item (at
+        its new path), one warning per unknown number, plus every
+        affected list as the tree view; the exit code is 1 when any
+        number was unknown.
+
+    Notes
+    -----
+    An item returns under its original parent, or to the top level when
+    that parent is gone. A deleted origin list is recreated. Nothing is
+    written when no number matches.
+    """
+
+    storage_dir = resolve_storage_dir()
+    trash = load_trash(storage_dir)
+    taken, unknown = trash.take(numbers)
+
+    result = CommandResult(
+        warnings=[f"no item numbered {n} in the trash." for n in unknown],
+        exit_code=1 if unknown else 0,
+    )
+    if not taken:
+        return result
+
+    lists = {
+        name: load_or_create_list(storage_dir, name, config=config)
+        for name in dict.fromkeys(entry.list_name for entry in taken)
+    }
+
+    # trash order puts a parent before a child removed earlier, so the
+    # child finds it when both are restored together.
+    for entry in taken:
+        task_list = lists[entry.list_name]
+        task_list.attach_item_ref(entry.item, entry.find_parent(task_list))
+
+    # resort before reading ids back: reindex can renumber the items.
+    sort = Sort.from_default_sort(config.default_sort)
+    for task_list in lists.values():
+        task_list.resort(sort)
+
+    for entry in taken:
+        item = entry.item
+        display_name = lists[entry.list_name].display_name(
+            config.sublist_delimiter
+        )
+        result.messages.append(f"restored #{item.id} to '{display_name}'.")
+        result.changes.append(
+            Change("restored", item.id, item.text, display_name)
+        )
+
+    # save the lists first, so an interrupted restore leaves a duplicate
+    # rather than losing the item.
+    for task_list in lists.values():
+        save_list(storage_dir, task_list)
+    _purge_and_save_trash(storage_dir, trash, config)
+
+    result.tree_view = list(lists.values())
+
+    return result
 
 
 def move(
@@ -655,6 +785,22 @@ def copy(
     return result
 
 
+def _prune_list(
+    storage_dir: Path, task_list: TaskliList, config: Config
+) -> list[TaskliItem]:
+    """Prune a list without saving it, trashing the items if configured."""
+
+    if config.prune_to_trash:
+        removed_at = datetime.now()
+        entries = [
+            TrashEntry.from_item(task_list, item, removed_at)
+            for item in task_list.done_subtrees()
+        ]
+        _send_to_trash(storage_dir, entries, config)
+
+    return task_list.prune()
+
+
 def prune(
     list_name: str,
     prune_all: bool,
@@ -673,7 +819,8 @@ def prune(
     target_given : bool
         Whether an explicit list name was passed on the command line.
     config : Config
-        The active config, for display names and ``silent_prune``.
+        The active config, for display names, ``silent_prune``, and
+        whether pruned items go to the trash.
 
     Returns
     -------
@@ -691,7 +838,7 @@ def prune(
         if target_given:
             names = descendant_list_names(list_name, all_lists)
         else:
-            names = all_lists
+            names = [name for name in all_lists if name != list_name]
         lists.extend(load_list(storage_dir, name) for name in names)
 
     result = CommandResult()
@@ -699,7 +846,7 @@ def prune(
         result.tree_view = lists
 
     for task_list in lists:
-        removed = task_list.prune()
+        removed = _prune_list(storage_dir, task_list, config)
         save_list(storage_dir, task_list)
 
         display_name = task_list.display_name(config.sublist_delimiter)
@@ -745,7 +892,7 @@ def new_list(name: str, color: str | None, config: Config) -> CommandResult:
 
 
 def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
-    """Rename a list and its descendants, following the default list.
+    """Rename a list and its descendants, updating references to them.
 
     Parameters
     ----------
@@ -761,6 +908,12 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
     -------
     CommandResult
         A single status message.
+
+    Notes
+    -----
+    Trash entries from a renamed list are updated too, so restoring them
+    goes to the new name. This includes entries from its already deleted
+    sublists, unless the new name would be nested too deep to restore to.
     """
 
     storage_dir = resolve_storage_dir()
@@ -771,12 +924,15 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
         config.sublist_delimiter
     )
 
-    renamed = rename_list(storage_dir, old_name, new_name)
-
-    if not renamed:
+    if old_name == new_name:
         return CommandResult(
             messages=[f"'{old_display}' is already named '{old_display}'."]
         )
+
+    # load the trash first, so a corrupted file fails before anything is
+    # renamed.
+    trash = load_trash(storage_dir)
+    renamed = rename_list(storage_dir, old_name, new_name)
 
     if len(renamed) > 1:
         message = (
@@ -794,6 +950,21 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
             config.default_list = new.replace(".", config.sublist_delimiter)
             save_config(storage_dir, config)
             break
+
+    # every sublist on disk was just renamed, so any other trashed name
+    # under the old one belongs to a deleted sublist.
+    trash_renames = dict(renamed)
+    trashed_names = [entry.list_name for entry in trash.entries]
+    for old in descendant_list_names(old_name, trashed_names):
+        new = new_name + old[len(old_name) :]
+        # a name more than two sublists deep could never be restored to.
+        if len(ancestor_chain(new)) <= 2:
+            trash_renames[old] = new
+
+    # save the trash last, so a failed write can't leave the config naming
+    # the old list.
+    if trash.rename_lists(trash_renames):
+        _purge_and_save_trash(storage_dir, trash, config)
 
     return CommandResult(messages=[message])
 
@@ -1066,7 +1237,7 @@ def _grouped_lists(
     """Build filtered views of a list and (optionally) its descendants."""
 
     task_list = load_list(storage_dir, list_name)
-    if config.auto_prune and task_list.prune():
+    if config.auto_prune and _prune_list(storage_dir, task_list, config):
         save_list(storage_dir, task_list)
 
     lists = [
@@ -1081,7 +1252,9 @@ def _grouped_lists(
     # filter each descendant list by the same criteria given to the parent.
     for descendant_name in descendant_list_names(list_name, all_names):
         descendant_list = load_list(storage_dir, descendant_name)
-        if config.auto_prune and descendant_list.prune():
+        if config.auto_prune and _prune_list(
+            storage_dir, descendant_list, config
+        ):
             save_list(storage_dir, descendant_list)
 
         lists.append(

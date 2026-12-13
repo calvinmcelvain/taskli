@@ -6,6 +6,7 @@ from rich.console import Console
 import taskli.render as render_module
 from taskli.models.attributes import Priority
 from taskli.models.tasks import TaskliList
+from taskli.models.trash import TrashEntry
 from taskli.render import (
     render_agenda,
     render_change,
@@ -13,7 +14,9 @@ from taskli.render import (
     render_item_details,
     render_items,
     render_list_names,
+    render_list_tree,
     render_reminder,
+    render_trash,
     render_value,
 )
 from utils import add_item, add_subtask, freeze_today
@@ -141,6 +144,48 @@ class TestRenderItems:
         out = capsys.readouterr().out
         row = next(line for line in out.splitlines() if "wash up" in line)
         assert "¶" not in row
+
+
+class TestRenderListTree:
+    def test_unrelated_lists_get_own_trees(self, capsys):
+        lists = [TaskliList(name="work"), TaskliList(name="groceries")]
+
+        render_list_tree(lists)
+
+        lines = [line.rstrip() for line in capsys.readouterr().out.split("\n")]
+        assert lines.index("work") < lines.index("groceries")
+
+    def test_siblings_without_parent_get_own_trees(self, capsys):
+        lists = [
+            TaskliList(name="work.b"),
+            TaskliList(name="home"),
+            TaskliList(name="work.a"),
+        ]
+
+        render_list_tree(lists, delimiter="/")
+
+        lines = [line.rstrip() for line in capsys.readouterr().out.split("\n")]
+        assert lines.index("work/a") < lines.index("work/b")
+        assert lines.index("work/b") < lines.index("home")
+
+    def test_subtree_nests_under_head(self, capsys):
+        lists = [
+            TaskliList(name="work"),
+            TaskliList(name="work.a"),
+            TaskliList(name="work.a.deep"),
+            TaskliList(name="work.b"),
+        ]
+
+        render_list_tree(lists)
+
+        lines = [line.rstrip() for line in capsys.readouterr().out.split("\n")]
+        labels = ["work", "├── a", "│   └── deep", "└── b"]
+        assert [line for line in lines if line in labels] == labels
+
+    def test_empty_prints_nothing(self, capsys):
+        render_list_tree([])
+
+        assert capsys.readouterr().out == ""
 
 
 class TestRenderReminder:
@@ -317,6 +362,81 @@ class TestRenderAgenda:
         chill_line = next(line for line in lines if "chill" in line)
         assert "\x1b[31mhigh\x1b[0m" in urgent_line
         assert "\x1b[32mlow\x1b[0m" in chill_line
+
+
+class TestRenderTrash:
+    def test_empty_prints_dim_message(self, recording_console):
+        render_trash([])
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[2mthe trash is empty.\x1b[0m" in out
+
+    def test_rows_numbered_in_given_order(self, capsys):
+        work = TaskliList(name="work")
+        ship = add_item(work, "ship")
+        home = TaskliList(name="home")
+        add_item(home, "shop")
+        milk = add_subtask(home, "1", "milk")
+        entries = [
+            TrashEntry.from_item(work, ship, datetime(2026, 12, 12, 14, 3)),
+            TrashEntry.from_item(home, milk, datetime(2026, 12, 11, 9, 40)),
+        ]
+
+        render_trash(entries)
+
+        lines = capsys.readouterr().out.splitlines()
+        header = next(line for line in lines if "Removed" in line)
+        rows = [
+            [cell.strip() for cell in line.split("│")[1:-1]]
+            for line in lines
+            if line.startswith("│")
+        ]
+        assert header.index("#") < header.index("Task")
+        assert header.index("Task") < header.index("From")
+        assert header.index("From") < header.index("Removed")
+        assert rows == [
+            ["1", "☐ ship", "work / 1", "2026-12-12 14:03"],
+            ["2", "☐ milk", "home / 1.1", "2026-12-11 09:40"],
+        ]
+
+    def test_subtask_rows_only_fill_task(self, capsys):
+        work = TaskliList(name="work")
+        ship = add_item(work, "ship")
+        add_subtask(work, "1", "cut branch")
+        add_subtask(work, "1", "tag build")
+        entry = TrashEntry.from_item(work, ship, datetime(2026, 12, 12, 14, 3))
+
+        render_trash([entry])
+
+        rows = [
+            [cell.strip() for cell in line.split("│")[1:-1]]
+            for line in capsys.readouterr().out.splitlines()
+            if line.startswith("│")
+        ]
+        assert rows[1:] == [
+            ["", "├── ☐ cut branch", "", ""],
+            ["", "└── ☐ tag build", "", ""],
+        ]
+
+    def test_from_uses_delimiter(self, capsys):
+        work = TaskliList(name="work.meetings")
+        sync = add_item(work, "sync")
+        entry = TrashEntry.from_item(work, sync, datetime(2026, 12, 12))
+
+        render_trash([entry], delimiter="/")
+
+        assert "work/meetings / 1" in capsys.readouterr().out
+
+    def test_brackets_printed_verbatim(self, capsys):
+        work = TaskliList(name="work[red]")
+        bug = add_item(work, "fix [bold]bug")
+        entry = TrashEntry.from_item(work, bug, datetime(2026, 12, 12))
+
+        render_trash([entry])
+
+        out = capsys.readouterr().out
+        assert "fix [bold]bug" in out
+        assert "work[red] / 1" in out
 
 
 class TestRenderItemDetails:

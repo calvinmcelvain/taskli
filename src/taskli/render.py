@@ -15,12 +15,14 @@ from .models.attributes import Color
 from .models.config import Config
 from .models.dates import today
 from .models.tasks import TaskliItem, TaskliList
+from .models.trash import TrashEntry
 
 __all__ = [
     "render_items",
     "render_list_tree",
     "render_list_names",
     "render_agenda",
+    "render_trash",
     "render_item_details",
     "render_config",
     "render_message",
@@ -76,15 +78,15 @@ def _task_rows(
         yield from _task_rows(item.children, prefix + ext, top=False)
 
 
-def _task_cell(item: TaskliItem, prefix: str) -> Text:
-    """Build the Task cell: prefix, state marker, id, text, and ¶."""
+def _task_cell(item: TaskliItem, prefix: str, *, show_id: bool = True) -> Text:
+    """Build the Task cell: prefix, state marker, optional id, text, and ¶."""
 
     result = Text()
     result.append(prefix, style="dim")
     result.append(f"{item.status.marker} ", style=item.status.marker_style)
-    dim = "dim" if item.done else ""
-    # trailing dot at every level: "2" -> "2.", "2.1" -> "2.1."
-    result.append(f"{item.id}. ", style=dim)
+    if show_id:
+        # trailing dot at every level: "2" -> "2.", "2.1" -> "2.1."
+        result.append(f"{item.id}. ", style="dim" if item.done else "")
     result.append(item.text, style="dim strike" if item.done else "")
     if item.description:
         result.append(" ¶", style="dim strike" if item.done else "dim")
@@ -147,46 +149,62 @@ def render_items(
     return None
 
 
+def _split_trees(lists: list[TaskliList]) -> list[list[TaskliList]]:
+    """Group lists under their topmost ancestor present, ancestors first."""
+
+    by_name = {task_list.name: task_list for task_list in lists}
+    roots = [name.split(".")[0] for name in by_name]
+
+    trees: dict[str, list[TaskliList]] = {}
+    for name in sorted(
+        by_name, key=lambda name: (roots.index(name.split(".")[0]), name)
+    ):
+        # a list with no ancestor present heads its own tree.
+        chain = [*ancestor_chain(name), name]
+        head = next(n for n in chain if n in by_name)
+        trees.setdefault(head, []).append(by_name[name])
+
+    return list(trees.values())
+
+
 def render_list_tree(
     lists: list[TaskliList],
     delimiter: str = ".",
 ) -> None:
-    """Print item tables nested in a parent-indented tree.
+    """Print item tables nested in parent-indented trees.
 
     Parameters
     ----------
     lists : list[TaskliList]
-        Ordered TaskliList objects, where subsequent items are descendant
-        lists.
+        The lists to print, related or not. Each is nested under its
+        topmost ancestor in ``lists``, or heads its own tree when none
+        is present.
     delimiter : str, optional
-        Display delimiter for the root section's name, by default ".".
+        Display delimiter for each head list's name, by default ".".
     """
 
-    if not lists:
-        return None
-
-    head = lists[0]
-    head_node = Tree(
-        Group(
-            _label(head.display_name(delimiter), head.color, bold=True),
-            _items_table(head.items, head.color),
-        )
-    )
-    nodes: dict[str, Tree] = {head.name: head_node}
-
-    for sublist in lists[1:]:
-        parent_name = sublist.name.rsplit(".", 1)[0]
-        parent = nodes.get(parent_name, head_node)
-        label = sublist.name.rsplit(".", 1)[-1]
-        node = parent.add(
+    for head, *sublists in _split_trees(lists):
+        head_node = Tree(
             Group(
-                _label(label, sublist.color, bold=True),
-                _items_table(sublist.items, sublist.color),
+                _label(head.display_name(delimiter), head.color, bold=True),
+                _items_table(head.items, head.color),
             )
         )
-        nodes[sublist.name] = node
+        nodes: dict[str, Tree] = {head.name: head_node}
 
-    _console.print(head_node)
+        for sublist in sublists:
+            parent_name = sublist.name.rsplit(".", 1)[0]
+            parent = nodes.get(parent_name, head_node)
+            label = sublist.name.rsplit(".", 1)[-1]
+            node = parent.add(
+                Group(
+                    _label(label, sublist.color, bold=True),
+                    _items_table(sublist.items, sublist.color),
+                )
+            )
+            nodes[sublist.name] = node
+
+        _console.print(head_node)
 
     return None
 
@@ -324,6 +342,47 @@ def render_agenda(
         formatted, style = _due_display(item)
         due = _span(formatted, style) if style else formatted
         table.add_row(display_names[name], _task_cell(item, ""), priority, due)
+
+    _console.print(table)
+
+    return None
+
+
+def render_trash(entries: list[TrashEntry], delimiter: str = ".") -> None:
+    """Print a numbered table of removed items with their subtasks.
+
+    Parameters
+    ----------
+    entries : list[TrashEntry]
+        The trash entries, numbered from 1 in the order given.
+    delimiter : str, optional
+        Display delimiter for each entry's list name, by default ".".
+    """
+
+    if not entries:
+        _console.print(Text("the trash is empty.", style="dim"))
+
+        return None
+
+    table = Table()
+    table.add_column("#")
+    table.add_column("Task")
+    table.add_column("From")
+    table.add_column("Removed")
+
+    for number, entry in enumerate(entries, start=1):
+        list_name = TaskliList(name=entry.list_name).display_name(delimiter)
+        for item, prefix in _task_rows([entry.item]):
+            task = _task_cell(item, prefix, show_id=False)
+            if item is entry.item:
+                table.add_row(
+                    str(number),
+                    task,
+                    _span(f"{list_name} / {item.id}"),
+                    entry.removed_at.strftime("%Y-%m-%d %H:%M"),
+                )
+            else:
+                table.add_row("", task, "", "")
 
     _console.print(table)
 

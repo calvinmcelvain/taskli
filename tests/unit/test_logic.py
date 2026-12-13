@@ -2,7 +2,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from taskli.exceptions import InvalidModifierValueError, ItemNotFoundError
+from taskli.exceptions import (
+    CorruptedTrashFileError,
+    InvalidModifierValueError,
+    ItemNotFoundError,
+)
 from taskli.logic import (
     Change,
     CommandResult,
@@ -30,20 +34,41 @@ from taskli.logic import (
     record_view,
     remove_items,
     rename,
+    restore,
     set_config,
     set_list_color,
     storage_path,
+    trash_entries,
 )
 from taskli.models.attributes import Color, Priority, Status
 from taskli.models.query import Filter
 from taskli.models.tasks import TaskliItem, TaskliList
-from taskli.storage import load_config, load_list
+from taskli.models.trash import TrashEntry
+from taskli.storage import (
+    list_file_path,
+    load_config,
+    load_list,
+    load_trash,
+    save_trash,
+    trash_file_path,
+)
 from utils import priority_criterion, resource_text, tag_criterion
 
 
 @pytest.fixture
 def config(taskli_env):
     return load_config(taskli_env)
+
+
+def age_trash(storage_dir, days):
+    trash = load_trash(storage_dir)
+    for entry in trash.entries:
+        entry.removed_at -= timedelta(days=days)
+    save_trash(storage_dir, trash)
+
+
+def trashed_texts():
+    return [entry.item.text for entry in trash_entries()]
 
 
 class TestAdd:
@@ -373,6 +398,285 @@ class TestRemoveItems:
         assert result.messages == ["removed #1 from 'work'."]
         assert result.item_view.items == []
 
+    def test_subtree_goes_to_trash(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="2")
+
+        remove_items("work", ["2"], config)
+
+        [entry] = trash_entries()
+        assert entry.item.id == "2"
+        assert entry.item.text == "parent"
+        assert [child.text for child in entry.item.children] == ["child"]
+        assert entry.list_name == "work"
+
+        items = load_list(taskli_env, "work").items
+        assert [item.text for item in items] == ["a"]
+
+    def test_trash_keeps_pre_removal_paths(self, taskli_env, config):
+        add("work", ["a", "b", "c", "d"], {}, config)
+
+        remove_items("work", ["1", "3"], config)
+        remove_items("work", ["1"], config)
+
+        assert [(e.item.id, e.item.text) for e in trash_entries()] == [
+            ("1", "b"),
+            ("1", "a"),
+            ("3", "c"),
+        ]
+
+    def test_missing_id_writes_no_trash(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+
+        remove_items("work", ["99"], config)
+
+        assert not trash_file_path(taskli_env).exists()
+
+    def test_corrupted_trash_leaves_list_untouched(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+        list_path = list_file_path(taskli_env, "work")
+        before = list_path.read_text()
+        trash_file_path(taskli_env).write_text("not json")
+
+        with pytest.raises(CorruptedTrashFileError):
+            remove_items("work", ["1"], config)
+
+        assert list_path.read_text() == before
+
+
+class TestTrashEntries:
+    def test_empty_without_trash_file(self, taskli_env):
+        assert trash_entries() == []
+
+    def test_newest_removal_first(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        add("home", ["b"], {}, config)
+        remove_items("work", ["1"], config)
+        remove_items("home", ["1"], config)
+
+        entries = trash_entries()
+
+        assert all(isinstance(entry, TrashEntry) for entry in entries)
+        assert [(e.item.text, e.list_name) for e in entries] == [
+            ("b", "home"),
+            ("a", "work"),
+        ]
+
+    def test_expired_entry_kept_until_next_write(self, taskli_env, config):
+        add("work", ["old", "new"], {}, config)
+        remove_items("work", ["1"], config)
+        age_trash(taskli_env, 31)
+
+        assert trashed_texts() == ["old"]
+
+        remove_items("work", ["1"], config)
+
+        assert trashed_texts() == ["new"]
+
+    def test_zero_retention_keeps_entries(self, taskli_env, config):
+        config.trash_retention_days = 0
+        add("work", ["old", "new"], {}, config)
+        remove_items("work", ["1"], config)
+        age_trash(taskli_env, 1000)
+
+        remove_items("work", ["1"], config)
+
+        assert trashed_texts() == ["new", "old"]
+
+
+class TestRestore:
+    def test_brings_back_item_unchanged(self, taskli_env, config):
+        modifiers = {
+            "priority": "high",
+            "tags": ["urgent"],
+            "due_date": "01-15-2026",
+            "description": "the details",
+        }
+        add("work", ["parent"], modifiers, config)
+        add("work", ["child"], {}, config, parent_path="1")
+        mark_in_progress("work", ["1"], config)
+        mark_done("work", ["1.1"], config)
+        [original] = load_list(taskli_env, "work").items
+        remove_items("work", ["1"], config)
+
+        restore(["1"], config)
+
+        [restored] = load_list(taskli_env, "work").items
+        assert restored.status is Status.IN_PROGRESS
+        assert restored.description == "the details"
+        assert restored.due_date == original.due_date
+        assert restored.created_at == original.created_at
+        assert restored.modified_at == original.modified_at
+
+        [child] = restored.children
+        assert child.text == "child"
+        assert child.status is Status.DONE
+        assert child.completed_at == original.children[0].completed_at
+        assert child.completed_at is not None
+
+    def test_reports_and_empties_trash(self, taskli_env, config):
+        config.sublist_delimiter = "/"
+        add("work.sub", ["a"], {}, config)
+        remove_items("work.sub", ["1"], config)
+
+        result = restore(["1"], config)
+
+        assert isinstance(result, CommandResult)
+        assert result.exit_code == 0
+        assert result.warnings == []
+        assert result.messages == ["restored #1 to 'work/sub'."]
+        assert [
+            (c.action, c.path, c.text, c.list_name) for c in result.changes
+        ] == [("restored", "1", "a", "work/sub")]
+        assert [tl.name for tl in result.tree_view] == ["work.sub"]
+        assert trash_entries() == []
+
+    def test_finds_renumbered_parent(self, taskli_env, config):
+        add("work", ["first"], {}, config)
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="2")
+        remove_items("work", ["2.1"], config)
+        remove_items("work", ["1"], config)
+
+        result = restore(["2"], config)
+
+        assert [(c.path, c.text) for c in result.changes] == [("1.1", "child")]
+        [parent] = load_list(taskli_env, "work").items
+        assert parent.text == "parent"
+        assert [child.text for child in parent.children] == ["child"]
+
+    def test_parent_gone_goes_to_top_level(self, taskli_env, config):
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="1")
+        remove_items("work", ["1.1"], config)
+        remove_items("work", ["1"], config)
+
+        result = restore(["2"], config)
+
+        assert [(c.path, c.text) for c in result.changes] == [("1", "child")]
+        assert trashed_texts() == ["parent"]
+
+    @pytest.mark.parametrize(
+        "numbers",
+        [["1", "2"], ["2", "1"], ["2", "1", "2"]],
+        ids=["trash-order", "reversed", "repeated"],
+    )
+    def test_parent_and_child_end_up_nested(self, taskli_env, config, numbers):
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="1")
+        remove_items("work", ["1.1"], config)
+        remove_items("work", ["1"], config)
+
+        result = restore(numbers, config)
+
+        assert [(c.path, c.text) for c in result.changes] == [
+            ("1", "parent"),
+            ("1.1", "child"),
+        ]
+        [parent] = load_list(taskli_env, "work").items
+        assert [child.text for child in parent.children] == ["child"]
+
+    def test_unknown_number_writes_nothing(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+        remove_items("work", ["1"], config)
+        age_trash(taskli_env, 31)
+        paths = [
+            list_file_path(taskli_env, "work"),
+            trash_file_path(taskli_env),
+        ]
+        before = [path.read_text() for path in paths]
+
+        result = restore(["9"], config)
+
+        assert result.exit_code == 1
+        assert result.warnings == ["no item numbered 9 in the trash."]
+        assert result.messages == []
+        assert result.changes == []
+        assert result.tree_view is None
+        assert [path.read_text() for path in paths] == before
+
+    def test_unknown_number_among_valid_warns(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        remove_items("work", ["1"], config)
+
+        result = restore(["9", "1"], config)
+
+        assert result.exit_code == 1
+        assert result.warnings == ["no item numbered 9 in the trash."]
+        assert result.messages == ["restored #1 to 'work'."]
+        items = load_list(taskli_env, "work").items
+        assert [item.text for item in items] == ["a"]
+
+    def test_recreates_deleted_list(self, taskli_env, config):
+        add("work.sub", ["a"], {}, config)
+        remove_items("work.sub", ["1"], config)
+        delete_confirmed("work", config)
+
+        restore(["1"], config)
+
+        assert [name for name, _ in list_entries()] == ["work", "work.sub"]
+        items = load_list(taskli_env, "work.sub").items
+        assert [item.text for item in items] == ["a"]
+
+    def test_several_lists(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        add("work", ["b"], {}, config)
+        add("home", ["c"], {}, config)
+        remove_items("work", ["1", "2"], config)
+        remove_items("home", ["1"], config)
+
+        result = restore(["1", "2", "3"], config)
+
+        assert [tl.name for tl in result.tree_view] == ["home", "work"]
+        assert [(c.path, c.text, c.list_name) for c in result.changes] == [
+            ("1", "c", "home"),
+            ("1", "a", "work"),
+            ("2", "b", "work"),
+        ]
+        assert len(load_list(taskli_env, "home").items) == 1
+        assert len(load_list(taskli_env, "work").items) == 2
+
+    def test_respects_default_sort(self, taskli_env, config):
+        config.default_sort = "priority"
+        add("work", ["low task"], {"priority": "low"}, config)
+        add("work", ["high task"], {"priority": "high"}, config)
+        remove_items("work", ["1"], config)
+
+        result = restore(["1"], config)
+
+        assert [(c.path, c.text) for c in result.changes] == [
+            ("1", "high task")
+        ]
+        items = load_list(taskli_env, "work").items
+        assert [item.text for item in items] == ["high task", "low task"]
+
+    def test_follows_renamed_list(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        add("work.sub", ["b"], {}, config)
+        remove_items("work", ["1"], config)
+        remove_items("work.sub", ["1"], config)
+        rename("work", "office", config)
+
+        restore(["1", "2"], config)
+
+        assert [name for name, _ in list_entries()] == ["office", "office.sub"]
+        [item] = load_list(taskli_env, "office").items
+        [sub_item] = load_list(taskli_env, "office.sub").items
+        assert item.text == "a"
+        assert sub_item.text == "b"
+
+    def test_expired_entry_restores_and_purges_rest(self, taskli_env, config):
+        add("work", ["a", "b"], {}, config)
+        remove_items("work", ["1", "2"], config)
+        age_trash(taskli_env, 31)
+
+        result = restore(["1"], config)
+
+        assert result.exit_code == 0
+        assert [c.text for c in result.changes] == ["a"]
+        assert trash_entries() == []
+
 
 class TestBatchActions:
     def test_marks_run_before_removals(self, taskli_env, config):
@@ -459,6 +763,29 @@ class TestBatchActions:
         result = batch_actions("work", config, done=["1", "99"])
 
         assert [(c.action, c.path) for c in result.changes] == [("done", "1")]
+
+    def test_trash_keeps_mark_from_same_call(self, taskli_env, config):
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="1")
+
+        batch_actions("work", config, done=["1.1"], remove=["1"])
+
+        [entry] = trash_entries()
+        assert entry.item.status is Status.TODO
+        assert entry.item.children[0].status is Status.DONE
+
+    def test_marks_ignore_corrupted_trash(self, taskli_env, config):
+        add("work", ["a", "b", "c"], {}, config)
+        trash_path = trash_file_path(taskli_env)
+        trash_path.write_text("not json")
+
+        result = batch_actions(
+            "work", config, done=["1"], in_progress=["2"], undone=["3"]
+        )
+
+        assert result.exit_code == 0
+        assert len(result.changes) == 3
+        assert trash_path.read_text() == "not json"
 
 
 class TestMove:
@@ -629,6 +956,71 @@ class TestPrune:
             ("pruned", "3", "c", "work"),
         ]
 
+    def test_all_reports_default_list_once(self, taskli_env, config):
+        config.prune_to_trash = True
+        add("inbox", ["a"], {}, config)
+        add("work", ["b"], {}, config)
+        mark_done("inbox", ["1"], config)
+        mark_done("work", ["1"], config)
+
+        result = prune("inbox", True, False, config)
+
+        assert result.messages == [
+            "pruned 1 item(s) from 'inbox'.",
+            "pruned 1 item(s) from 'work'.",
+        ]
+        assert [c.text for c in result.changes] == ["a", "b"]
+        assert [tl.name for tl in result.tree_view] == ["inbox", "work"]
+        assert trashed_texts() == ["b", "a"]
+
+    def test_skips_trash_by_default(self, taskli_env, config):
+        add("work", ["task"], {}, config)
+        mark_done("work", ["1"], config)
+
+        prune("work", False, True, config)
+
+        assert not trash_file_path(taskli_env).exists()
+
+    def test_done_subtree_is_one_trash_entry(self, taskli_env, config):
+        config.prune_to_trash = True
+        add("work", ["open"], {}, config)
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="2")
+        mark_done("work", ["2", "2.1"], config)
+
+        result = prune("work", False, True, config)
+
+        assert result.messages == ["pruned 2 item(s) from 'work'."]
+        [entry] = trash_entries()
+        assert entry.item.id == "2"
+        assert entry.item.text == "parent"
+        assert [child.text for child in entry.item.children] == ["child"]
+        items = load_list(taskli_env, "work").items
+        assert [item.text for item in items] == ["open"]
+
+    def test_nested_item_restores_under_parent(self, taskli_env, config):
+        config.prune_to_trash = True
+        add("work", ["parent"], {}, config)
+        add("work", ["child"], {}, config, parent_path="1")
+        mark_done("work", ["1.1"], config)
+        prune("work", False, True, config)
+
+        restore(["1"], config)
+
+        [parent] = load_list(taskli_env, "work").items
+        assert [child.text for child in parent.children] == ["child"]
+
+    def test_corrupted_trash_leaves_list_untouched(self, taskli_env, config):
+        config.prune_to_trash = True
+        add("work", ["task"], {}, config)
+        mark_done("work", ["1"], config)
+        trash_file_path(taskli_env).write_text("not json")
+
+        with pytest.raises(CorruptedTrashFileError):
+            prune("work", False, True, config)
+
+        assert len(load_list(taskli_env, "work").items) == 1
+
 
 class TestSetListColor:
     def test_recolor_returns_view(self, taskli_env, config):
@@ -655,6 +1047,111 @@ class TestRename:
         result = rename("work", "work", config)
 
         assert "already named" in result.messages[0]
+
+    def test_updates_trash_entries(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        add("work.sub", ["b"], {}, config)
+        add("home", ["c"], {}, config)
+        remove_items("work", ["1"], config)
+        remove_items("work.sub", ["1"], config)
+        remove_items("home", ["1"], config)
+
+        rename("work", "office", config)
+
+        assert [entry.list_name for entry in trash_entries()] == [
+            "home",
+            "office.sub",
+            "office",
+        ]
+
+    def test_deleted_sublist_restores_under_new_name(self, taskli_env, config):
+        add("work.sub", ["a"], {}, config)
+        remove_items("work.sub", ["1"], config)
+        delete_confirmed("work.sub", config)
+
+        rename("work", "office", config)
+        restore(["1"], config)
+
+        assert [name for name, _ in list_entries()] == ["office", "office.sub"]
+        [item] = load_list(taskli_env, "office.sub").items
+        assert item.text == "a"
+
+    def test_too_deep_trashed_name_is_kept(self, taskli_env, config):
+        add("work.sub", ["a"], {}, config)
+        add("work.sub.deep", ["b"], {}, config)
+        remove_items("work.sub", ["1"], config)
+        remove_items("work.sub.deep", ["1"], config)
+        delete_confirmed("work.sub", config)
+
+        rename("work", "office.main", config)
+
+        assert [entry.list_name for entry in trash_entries()] == [
+            "work.sub.deep",
+            "office.main.sub",
+        ]
+
+        result = restore(["1"], config)
+
+        assert result.exit_code == 0
+        [item] = load_list(taskli_env, "work.sub.deep").items
+        assert item.text == "b"
+
+    def test_shared_prefix_leaves_trash_entry(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        add("workshop", ["b"], {}, config)
+        remove_items("work", ["1"], config)
+        remove_items("workshop", ["1"], config)
+        delete_confirmed("workshop", config)
+
+        rename("work", "office", config)
+
+        assert [entry.list_name for entry in trash_entries()] == [
+            "workshop",
+            "office",
+        ]
+
+    def test_failed_trash_write_keeps_new_default(self, taskli_env, config):
+        config.default_list = "work"
+        add("work", ["a"], {}, config)
+        remove_items("work", ["1"], config)
+        # a directory at the temp file's path makes the trash write fail.
+        trash_path = trash_file_path(taskli_env)
+        trash_path.with_name(f"{trash_path.name}.tmp").mkdir()
+
+        with pytest.raises(OSError):
+            rename("work", "office", config)
+
+        assert load_config(taskli_env).default_list == "office"
+        assert [name for name, _ in list_entries()] == ["office"]
+
+    def test_without_trashed_items_writes_no_trash(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+
+        rename("work", "office", config)
+
+        assert not trash_file_path(taskli_env).exists()
+
+    def test_corrupted_trash_renames_nothing(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        list_path = list_file_path(taskli_env, "work")
+        before = list_path.read_text()
+        trash_file_path(taskli_env).write_text("not json")
+
+        with pytest.raises(CorruptedTrashFileError):
+            rename("work", "office", config)
+
+        assert [name for name, _ in list_entries()] == ["work"]
+        assert list_path.read_text() == before
+
+    def test_same_name_ignores_corrupted_trash(self, taskli_env, config):
+        add("work", ["a"], {}, config)
+        trash_path = trash_file_path(taskli_env)
+        trash_path.write_text("not json")
+
+        result = rename("work", "work", config)
+
+        assert "already named" in result.messages[0]
+        assert trash_path.read_text() == "not json"
 
 
 class TestDeletePrompt:
@@ -991,6 +1488,36 @@ class TestListView:
         )
 
         assert [v.name for v in views] == ["work"]
+
+
+class TestAutoPrune:
+    def test_trashes_items_when_enabled(self, taskli_env, config):
+        set_config("auto_prune", "true")
+        set_config("prune_to_trash", "true")
+        add("work", ["a"], {}, config)
+        add("work.sub", ["b"], {}, config)
+        mark_done("work", ["1"], config)
+        mark_done("work.sub", ["1"], config)
+
+        views = list_view("work", Filter(), True)
+
+        assert [view.items for view in views] == [[], []]
+        assert [(e.item.text, e.list_name) for e in trash_entries()] == [
+            ("b", "work.sub"),
+            ("a", "work"),
+        ]
+        assert load_list(taskli_env, "work").items == []
+        assert load_list(taskli_env, "work.sub").items == []
+
+    def test_skips_trash_by_default(self, taskli_env, config):
+        set_config("auto_prune", "true")
+        add("work", ["a"], {}, config)
+        mark_done("work", ["1"], config)
+
+        list_view("work", Filter(), False)
+
+        assert load_list(taskli_env, "work").items == []
+        assert not trash_file_path(taskli_env).exists()
 
 
 class TestAllViews:

@@ -17,6 +17,8 @@ tk --config default_priority high    # change one
 | `default_sort` | `created_at` `priority` `tags` `due_date` | `created_at` | Sort key for items. Changing it re-sorts every list. `due_date` puts undated items last. |
 | `auto_prune` | `true` `false` | `false` | Remove done items whenever a list is viewed. |
 | `silent_prune` | `true` `false` | `false` | With `--prune` and `after_change list`, print only the per-list summary and skip re-rendering the tree. Doesn't affect `auto_prune`. |
+| `prune_to_trash` | `true` `false` | `false` | Send pruned items to the [trash](lists.md#trash) instead of deleting them. Covers `--prune` and `auto_prune`. |
+| `trash_retention_days` | `0` to `36500` | `30` | Days to keep items in the trash. `0` or `none` keeps them forever. Expired items are dropped the next time the trash is written. |
 | `after_change` | `quiet` `line` `list` `last-view` | `line` | What prints after a command changes items. See [Output after a change](#output-after-a-change). |
 | `show_reminders` | `true` `false` | `true` | Print an "N overdue, M due today" line above commands. Skipped for `--agenda` and for changes under `after_change last-view`. |
 | `agenda_window` | `today` `week` `overdue` or `N` | `week` | Default window for `tk --agenda`. |
@@ -31,6 +33,11 @@ tk --config default_priority high    # change one
 > never appear inside a single list name (with `-`, `my-list` means sublist
 > `list` under `my`).
 
+> [!NOTE]
+> With `auto_prune` and `prune_to_trash` both on, a corrupted trash file makes
+> viewing a list with done items fail. The items stay in the list rather than
+> being lost.
+
 An unknown key or invalid value is an error (exit 1):
 
 ```console
@@ -44,14 +51,14 @@ error: 'sortof' is not a valid value for 'auto_prune'.
 ## Output after a change
 
 `after_change` picks what `-a`, `-e`, `-d`/`-i`/`-u`/`-rm`, `-mv`, `--copy`,
-and `--prune` print. `--new`, `--color`, `--rename`, `--delete`, and
-`--config` keep their own output.
+`--prune`, and `--restore` print. `--new`, `--color`, `--rename`, `--delete`,
+and `--config` keep their own output.
 
 | Mode | Prints |
 |---|---|
 | `quiet` | Warnings only. |
 | `line` | One line per changed item, then warnings. |
-| `list` | Status messages, warnings, then the changed list (or the pruned tree). |
+| `list` | Status messages, warnings, then the changed list (every pruned or restored list for `--prune` and `--restore`). |
 | `last-view` | The `line` output, then your last default view or `--agenda` again. |
 
 Warnings and exit codes are the same in every mode. A `line` reads action,
@@ -62,16 +69,17 @@ $ tk work -d 2.1
 ✓ done 2.1 Write report (work)
 ```
 
-`-d`/`-i`/`-u`/`-rm` show the path you gave. `-a`, `-e`, `-mv`, and `--copy`
-show where the item is now (for `-mv`/`--copy`, its path and list in the
-target). `--prune` shows each removed item's path before the prune. When
+`-d`/`-i`/`-u`/`-rm` show the path you gave. `-a`, `-e`, `-mv`, `--copy`, and
+`--restore` show where the item is now (for `-mv`/`--copy`, its path and list
+in the target). `--prune` shows each removed item's path before the prune. When
 nothing changed (a `--prune` with no done items), the summary line prints
 instead.
 
 `last-view` replays the last default view (with its `LIST`, `--all`, and
 filters) or `--agenda` (with its window) you ran. With no recorded view, or
 one that can no longer be shown (its list was deleted), you get the `line`
-output alone.
+output alone. `--restore` also prints only the `line` output when `auto_prune`
+is on, because replaying the view would prune a done item you just restored.
 
 ## Upgrading files
 
