@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--start WHEN` on `-a` and `-e` sets a start date, written like a `--due`
+  date. Until that day the task is planned: it and its subtasks are hidden from
+  the default view, the reminder line, and the agenda's due tasks. The view says
+  how many it hid. `--start none`, `--start ""`, or a bare `--start` clears it.
+- `--planned` on the default view shows only planned tasks. It combines with
+  `--tag`, `-p`, `--due`, and `--all`.
+- `tk --agenda` lists the tasks that start within the window in a "planned"
+  section after the due ones. Without any, its output is the same as before.
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

@@ -1,6 +1,6 @@
 import subprocess
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from typing import get_args
 
 import pytest
@@ -22,7 +22,9 @@ from utils import (
     add_item,
     add_subtask,
     edit_item,
+    freeze_today,
     priority_criterion,
+    resource_dict,
     sort,
     tag_criterion,
 )
@@ -324,6 +326,58 @@ class TestTaskliItem:
         )
 
         assert restored.due_date is None
+
+    def test_start_date_survives_json_round_trip(self):
+        item = TaskliItem(
+            id="1",
+            text="x",
+            created_at=datetime(2020, 1, 1),
+            start_date=datetime(2020, 6, 1),
+        )
+
+        restored = TaskliItem.model_validate(item.model_dump(mode="json"))
+
+        assert restored.start_date == datetime(2020, 6, 1)
+
+    @pytest.mark.parametrize(
+        ("start_date", "expected"),
+        [
+            (datetime(2026, 3, 9), False),
+            (datetime(2026, 3, 10), False),
+            (datetime(2026, 3, 11), True),
+            (None, False),
+        ],
+        ids=["day-before", "same-day", "day-after", "no-start-date"],
+    )
+    def test_starts_after(self, start_date, expected):
+        item = TaskliItem(
+            id="1",
+            text="x",
+            created_at=datetime(2020, 1, 1),
+            start_date=start_date,
+        )
+
+        assert item.starts_after(date(2026, 3, 10)) is expected
+
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [
+            (Status.TODO, True),
+            (Status.IN_PROGRESS, True),
+            (Status.DONE, False),
+        ],
+        ids=["todo", "in-progress", "done"],
+    )
+    def test_starts_after_by_status(self, status, expected):
+        item = TaskliItem(
+            id="1",
+            text="x",
+            status=status,
+            created_at=datetime(2020, 1, 1),
+            start_date=datetime(2026, 3, 11),
+        )
+
+        assert item.starts_after(date(2026, 3, 10)) is expected
 
     def test_description_defaults_none(self):
         item = TaskliItem(id="1", text="x", created_at=datetime(2020, 1, 1))
@@ -645,6 +699,7 @@ class TestTaskliList:
             priority=Priority.HIGH,
             tags=["a"],
             due_date=datetime(2020, 6, 1),
+            start_date=datetime(2020, 5, 1),
             description="a note",
         )
 
@@ -654,6 +709,7 @@ class TestTaskliList:
         assert copied.tags == ["a"]
         assert copied.tags is not item.tags
         assert copied.due_date == datetime(2020, 6, 1)
+        assert copied.start_date == datetime(2020, 5, 1)
         assert copied.description == "a note"
 
     def test_copy_item_resets_done_state(self):
@@ -1222,6 +1278,140 @@ class TestTaskliListTree:
             "parent",
             "child",
         ]
+
+
+class TestPlannedItems:
+    @pytest.fixture
+    def todo_list(self, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "visible", tags=["urgent"])
+        add_subtask(
+            todo_list, "1", "later child", start_date=datetime(2026, 3, 11)
+        )
+        add_subtask(todo_list, "1", "open child")
+        add_item(
+            todo_list,
+            "later",
+            tags=["home"],
+            start_date=datetime(2026, 3, 12),
+        )
+        add_subtask(todo_list, "2", "nested", tags=["urgent"])
+        add_subtask(
+            todo_list, "2", "nested later", start_date=datetime(2026, 4, 1)
+        )
+        add_item(todo_list, "now", start_date=datetime(2026, 3, 10))
+        add_item(todo_list, "past", start_date=datetime(2026, 3, 9))
+        add_item(todo_list, "done", start_date=datetime(2026, 3, 12))
+        todo_list.mark_done("5")
+
+        return todo_list
+
+    def test_planned_false_drops_planned_subtrees(self, todo_list):
+        result = todo_list.filtered_items(Filter(), planned=False)
+
+        assert [item.text for item in walk_items(result)] == [
+            "visible",
+            "open child",
+            "now",
+            "past",
+            "done",
+        ]
+
+    def test_planned_false_ignores_matches_inside_planned(self, todo_list):
+        result = todo_list.filtered_items(
+            Filter((tag_criterion("urgent"),)), planned=False
+        )
+
+        assert [item.text for item in walk_items(result)] == ["visible"]
+
+    def test_planned_true_keeps_planned_subtrees_and_ancestors(
+        self, todo_list
+    ):
+        result = todo_list.filtered_items(Filter(), planned=True)
+
+        assert [item.text for item in walk_items(result)] == [
+            "visible",
+            "later child",
+            "later",
+            "nested",
+            "nested later",
+        ]
+        assert [item.id for item in walk_items(result)] == [
+            "1",
+            "1.1",
+            "2",
+            "2.1",
+            "2.2",
+        ]
+
+    def test_planned_true_skips_match_on_visible_parent(self, todo_list):
+        result = todo_list.filtered_items(
+            Filter((tag_criterion("urgent"),)), planned=True
+        )
+
+        assert [item.text for item in walk_items(result)] == [
+            "later",
+            "nested",
+        ]
+
+    def test_default_ignores_start_dates(self, todo_list):
+        result = todo_list.filtered_items(Filter())
+
+        assert len(walk_items(result)) == len(walk_items(todo_list.items))
+
+    @pytest.mark.parametrize("planned", [True, False])
+    def test_copies_isolate_nested_mutations(self, todo_list, planned):
+        before = todo_list.model_copy(deep=True)
+
+        result = todo_list.filtered_items(Filter(), planned=planned)
+        for item in walk_items(result):
+            item.text = "mutated"
+            item.tags.append("extra")
+            item.children.clear()
+
+        assert todo_list == before
+
+    def test_started_items_drops_later_subtrees(self, todo_list):
+        result = todo_list.started_items(date(2026, 3, 12))
+
+        assert [item.text for item in walk_items(result)] == [
+            "visible",
+            "later child",
+            "open child",
+            "later",
+            "nested",
+            "now",
+            "past",
+            "done",
+        ]
+
+    def test_started_items_copies_isolate_mutations(self, todo_list):
+        before = todo_list.model_copy(deep=True)
+
+        result = todo_list.started_items(date(2026, 3, 12))
+        for item in walk_items(result):
+            item.tags.append("extra")
+            item.children.clear()
+
+        assert todo_list == before
+
+    @pytest.mark.parametrize(
+        ("tag", "expected"),
+        [(None, 2), ("urgent", 1), ("home", 1), ("missing", 0)],
+        ids=["no-filter", "nested-match", "root-match", "no-match"],
+    )
+    def test_planned_count(self, todo_list, tag, expected):
+        item_filter = Filter((tag_criterion(tag),)) if tag else Filter()
+
+        assert todo_list.planned_count(item_filter) == expected
+
+    def test_old_list_file_has_no_start_dates(self):
+        restored = TaskliList.model_validate(resource_dict("list_v1.json"))
+
+        assert all(
+            item.start_date is None for item in walk_items(restored.items)
+        )
 
 
 class TestReparentItem:

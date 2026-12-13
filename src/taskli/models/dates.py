@@ -194,7 +194,7 @@ def parse_due_date(raw: str) -> datetime | None:
         explicit = datetime.strptime(text, "%m-%d-%Y")
     except ValueError as error:
         raise InvalidModifierValueError(
-            "due date must be one of: today, tomorrow, next-week, eow, "
+            "date must be one of: today, tomorrow, next-week, eow, "
             "eom, N days, N weeks (or in N days), a weekday name "
             "(e.g. monday, next fri), a month and day (e.g. dec 20, "
             "12-20), or MM-DD-YYYY"

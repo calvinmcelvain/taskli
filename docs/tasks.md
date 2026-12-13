@@ -119,8 +119,54 @@ into one chronological table:
 
 ![Agenda](assets/agenda.svg)
 
+If any tasks [start](#start-dates) within the agenda's window, a second table
+headed `planned` lists them by start date.
+
 When anything is overdue or due today, a one-line reminder also prints
 above other commands. Turn it off with `tk --config show_reminders false`.
+
+## Start dates
+
+`--start` hides a task until the day you can work on it. Set it on `-a`/`-e`,
+with any value from the [due date table](#due-dates):
+
+```bash
+tk work -a "Renew passport" --start "3 days" --due "10 days"
+tk work -e 2 --start "next mon"
+```
+
+Until that day the task is **planned**. It is left out of the default view, the
+reminder line, and the agenda's due tasks. The view ends with a line saying how
+many planned tasks it hid:
+
+```
+2 planned tasks hidden (--planned shows them).
+```
+
+`--planned` shows only the planned tasks, each with its start date. A planned
+subtask appears under its parent. It combines with the other filters:
+
+```bash
+tk work --planned               # planned tasks in work
+tk work --planned --tag urgent  # only those tagged urgent
+tk --planned --all              # across every list
+```
+
+- A planned task hides all of its subtasks too. A due date on one of them isn't
+  in the view, the reminder line, or the agenda's due tasks until the parent
+  starts, even if it's overdue.
+- A planned subtask of a visible task is hidden by itself.
+- A task in progress is hidden too if its start date is after today. A done task
+  isn't.
+
+To **clear** a start date and show the task again, use `-e` with `--start none`,
+`--start ""`, or a bare `--start`:
+
+```bash
+tk work -e 2 --start none
+```
+
+On `-a` these forms do nothing: the task is added without a start date.
 
 ## Descriptions
 

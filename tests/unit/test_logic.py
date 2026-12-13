@@ -1318,13 +1318,46 @@ class TestCheckReminders:
 
         assert check_reminders() == (0, 0)
 
+    def test_ignores_planned_subtree(self, taskli_env, config):
+        add(
+            "work",
+            ["parent"],
+            {"start_date": "tomorrow", "due_date": "today"},
+            config,
+        )
+        add("work", ["child"], {"due_date": "today"}, config, parent_path="1")
+
+        assert check_reminders() == (0, 0)
+
+    def test_ignores_only_planned_subtask(self, taskli_env, config):
+        add("work", ["parent"], {"due_date": "today"}, config)
+        add(
+            "work",
+            ["child"],
+            {"start_date": "tomorrow", "due_date": "today"},
+            config,
+            parent_path="1",
+        )
+
+        assert check_reminders() == (0, 1)
+
+    def test_counts_item_starting_today(self, taskli_env, config):
+        add(
+            "work",
+            ["alpha"],
+            {"start_date": "today", "due_date": "today"},
+            config,
+        )
+
+        assert check_reminders() == (0, 1)
+
 
 class TestAgenda:
     def test_today_window_includes_only_today(self, taskli_env, config):
         add("work", ["due today"], {"due_date": "today"}, config)
         add("work", ["due tomorrow"], {"due_date": "tomorrow"}, config)
 
-        rows = agenda("today", config)
+        rows, _ = agenda("today", config)
 
         assert [item.text for _, item in rows] == ["due today"]
 
@@ -1332,7 +1365,7 @@ class TestAgenda:
         add("work", ["in range"], {"due_date": "7 days"}, config)
         add("work", ["out of range"], {"due_date": "8 days"}, config)
 
-        rows = agenda("week", config)
+        rows, _ = agenda("week", config)
 
         assert [item.text for _, item in rows] == ["in range"]
 
@@ -1340,7 +1373,7 @@ class TestAgenda:
         add("work", ["in range"], {"due_date": "3 days"}, config)
         add("work", ["out of range"], {"due_date": "4 days"}, config)
 
-        rows = agenda("3", config)
+        rows, _ = agenda("3", config)
 
         assert [item.text for _, item in rows] == ["in range"]
 
@@ -1349,7 +1382,7 @@ class TestAgenda:
         add("work", ["late"], {"due_date": past}, config)
         add("work", ["due today"], {"due_date": "today"}, config)
 
-        rows = agenda("overdue", config)
+        rows, _ = agenda("overdue", config)
 
         assert [item.text for _, item in rows] == ["late"]
 
@@ -1358,7 +1391,7 @@ class TestAgenda:
         add("work", ["late"], {"due_date": past}, config)
         add("work", ["due today"], {"due_date": "today"}, config)
 
-        rows = agenda("today", config)
+        rows, _ = agenda("today", config)
 
         assert [item.text for _, item in rows] == ["late", "due today"]
 
@@ -1368,7 +1401,7 @@ class TestAgenda:
         add("work", ["late"], {"due_date": past}, config)
         add("work", ["due today"], {"due_date": "today"}, config)
 
-        rows = agenda("today", config)
+        rows, _ = agenda("today", config)
 
         assert [item.text for _, item in rows] == ["due today"]
 
@@ -1376,7 +1409,7 @@ class TestAgenda:
         config.agenda_window = "today"
         add("work", ["in range"], {"due_date": "3 days"}, config)
 
-        rows = agenda("3", config)
+        rows, _ = agenda("3", config)
 
         assert [item.text for _, item in rows] == ["in range"]
 
@@ -1385,20 +1418,20 @@ class TestAgenda:
         add("work", ["due today"], {"due_date": "today"}, config)
         add("work", ["due tomorrow"], {"due_date": "tomorrow"}, config)
 
-        rows = agenda(None, config)
+        rows, _ = agenda(None, config)
 
         assert [item.text for _, item in rows] == ["due today"]
 
     def test_empty_when_nothing_matches(self, taskli_env, config):
         add("work", ["far off"], {"due_date": "30 days"}, config)
 
-        assert agenda("today", config) == []
+        assert agenda("today", config) == ([], [])
 
     def test_orders_chronologically_across_lists(self, taskli_env, config):
         add("alpha", ["later"], {"due_date": "3 days"}, config)
         add("zebra", ["sooner"], {"due_date": "today"}, config)
 
-        rows = agenda("week", config)
+        rows, _ = agenda("week", config)
 
         assert [item.text for _, item in rows] == ["sooner", "later"]
 
@@ -1412,7 +1445,7 @@ class TestAgenda:
             parent_path="1",
         )
 
-        rows = agenda("today", config)
+        rows, _ = agenda("today", config)
 
         assert [item.text for _, item in rows] == ["child"]
 
@@ -1420,9 +1453,99 @@ class TestAgenda:
         add("work", ["due today"], {"due_date": "today"}, config)
         (taskli_env / "broken.json").write_text("not json")
 
-        rows = agenda("today", config)
+        rows, _ = agenda("today", config)
 
         assert [item.text for _, item in rows] == ["due today"]
+
+    def test_bad_window_raises(self, taskli_env, config):
+        with pytest.raises(InvalidModifierValueError):
+            agenda("someday", config)
+
+    def test_planned_item_is_not_due(self, taskli_env, config):
+        add(
+            "work",
+            ["parent"],
+            {"start_date": "2 days", "due_date": "3 days"},
+            config,
+        )
+        add("work", ["child"], {"due_date": "today"}, config, parent_path="1")
+
+        due, planned = agenda("week", config)
+
+        assert due == []
+        assert [(name, item.text) for name, item in planned] == [
+            ("work", "parent")
+        ]
+
+    def test_planned_orders_by_start_across_lists(self, taskli_env, config):
+        add("alpha", ["last day"], {"start_date": "7 days"}, config)
+        add("alpha", ["too late"], {"start_date": "8 days"}, config)
+        add("zebra", ["sooner"], {"start_date": "tomorrow"}, config)
+        add("zebra", ["now"], {"start_date": "today"}, config)
+
+        due, planned = agenda("week", config)
+
+        assert due == []
+        assert [item.text for _, item in planned] == [
+            "now",
+            "sooner",
+            "last day",
+        ]
+
+    def test_planned_excludes_started_and_done(self, taskli_env, config):
+        past = (date.today() - timedelta(days=1)).strftime("%m-%d-%Y")
+        add("work", ["started"], {"start_date": past}, config)
+        add("work", ["done"], {"start_date": "tomorrow"}, config)
+        mark_done("work", ["2"], config)
+
+        assert agenda("week", config) == ([], [])
+
+    def test_planned_skips_due_rows(self, taskli_env, config):
+        both = {"start_date": "today", "due_date": "today"}
+        add("home", ["both"], both, config)
+        # shares the id of the due row, but not its list.
+        add("work", ["starts only"], {"start_date": "today"}, config)
+
+        due, planned = agenda("today", config)
+
+        assert [item.text for _, item in due] == ["both"]
+        assert [item.text for _, item in planned] == ["starts only"]
+
+    def test_planned_includes_subtask(self, taskli_env, config):
+        add("work", ["parent"], {}, config)
+        add(
+            "work",
+            ["child"],
+            {"start_date": "tomorrow"},
+            config,
+            parent_path="1",
+        )
+
+        _, planned = agenda("week", config)
+
+        assert [item.id for _, item in planned] == ["1.1"]
+
+    def test_planned_skips_child_of_later_parent(self, taskli_env, config):
+        add("work", ["parent"], {"start_date": "10 days"}, config)
+        add(
+            "work",
+            ["child"],
+            {"start_date": "tomorrow"},
+            config,
+            parent_path="1",
+        )
+
+        assert agenda("week", config) == ([], [])
+
+    def test_overdue_window_has_no_planned(self, taskli_env, config):
+        past = (date.today() - timedelta(days=1)).strftime("%m-%d-%Y")
+        add("work", ["late"], {"due_date": past}, config)
+        add("work", ["starts today"], {"start_date": "today"}, config)
+
+        due, planned = agenda("overdue", config)
+
+        assert [item.text for _, item in due] == ["late"]
+        assert planned == []
 
 
 class TestItemDetails:
@@ -1458,7 +1581,7 @@ class TestListView:
         add("work", ["a"], {}, config)
         add("work.sub", ["b"], {}, config)
 
-        views = list_view("work", Filter(), False)
+        views, _ = list_view("work", Filter(), False)
 
         assert [v.name for v in views] == ["work"]
 
@@ -1466,7 +1589,7 @@ class TestListView:
         add("work", ["a"], {}, config)
         add("work.sub", ["b"], {}, config)
 
-        views = list_view("work", Filter(), True)
+        views, _ = list_view("work", Filter(), True)
 
         assert [v.name for v in views] == ["work", "work.sub"]
 
@@ -1474,7 +1597,7 @@ class TestListView:
         add("work", ["tagged"], {"tags": ["urgent"]}, config)
         add("work", ["plain"], {}, config)
 
-        views = list_view("work", Filter((tag_criterion("urgent"),)), False)
+        views, _ = list_view("work", Filter((tag_criterion("urgent"),)), False)
 
         assert [i.text for i in views[0].items] == ["tagged"]
 
@@ -1485,7 +1608,7 @@ class TestListView:
         add("work.a", ["hit"], {"tags": ["urgent"]}, config)
         add("work.b", ["miss"], {}, config)
 
-        views = list_view("work", Filter((tag_criterion("urgent"),)), True)
+        views, _ = list_view("work", Filter((tag_criterion("urgent"),)), True)
 
         assert [v.name for v in views] == ["work", "work.a"]
 
@@ -1496,7 +1619,7 @@ class TestListView:
         add("work.a", ["hit"], {"priority": "high"}, config)
         add("work.b", ["miss"], {}, config)
 
-        views = list_view(
+        views, _ = list_view(
             "work", Filter((priority_criterion(Priority.HIGH),)), True
         )
 
@@ -1508,7 +1631,7 @@ class TestListView:
         add("work", ["plain"], {}, config)
         add("work.sub", ["also plain"], {}, config)
 
-        views = list_view("work", Filter((tag_criterion("ghost"),)), True)
+        views, _ = list_view("work", Filter((tag_criterion("ghost"),)), True)
 
         assert views == []
 
@@ -1518,7 +1641,7 @@ class TestListView:
         add("work", ["plain"], {}, config)
         add("work.sub", ["also plain"], {}, config)
 
-        views = list_view(
+        views, _ = list_view(
             "work", Filter((priority_criterion(Priority.HIGH),)), True
         )
 
@@ -1529,7 +1652,7 @@ class TestListView:
     ):
         add("work", ["plain"], {}, config)
 
-        views = list_view("work", Filter((tag_criterion("ghost"),)), False)
+        views, _ = list_view("work", Filter((tag_criterion("ghost"),)), False)
 
         assert [v.name for v in views] == ["work"]
 
@@ -1538,11 +1661,80 @@ class TestListView:
     ):
         add("work", ["plain"], {}, config)
 
-        views = list_view(
+        views, _ = list_view(
             "work", Filter((priority_criterion(Priority.HIGH),)), False
         )
 
         assert [v.name for v in views] == ["work"]
+
+    def test_hides_planned_subtree_counted_once(self, taskli_env, config):
+        add("work", ["now"], {}, config)
+        add("work", ["later"], {"start_date": "tomorrow"}, config)
+        add(
+            "work",
+            ["later child"],
+            {"start_date": "2 days"},
+            config,
+            parent_path="2",
+        )
+
+        [view], hidden = list_view("work", Filter(), False)
+
+        assert [item.text for item in view.items] == ["now"]
+        assert hidden == 1
+
+    def test_hidden_counts_only_filter_matches(self, taskli_env, config):
+        tagged = {"tags": ["urgent"], "start_date": "tomorrow"}
+        add("work", ["tagged"], tagged, config)
+        add("work", ["plain"], {"start_date": "tomorrow"}, config)
+
+        [view], hidden = list_view(
+            "work", Filter((tag_criterion("urgent"),)), False
+        )
+
+        assert view.items == []
+        assert hidden == 1
+
+    def test_hidden_includes_dropped_lists(self, taskli_env, config):
+        tagged = {"tags": ["urgent"], "start_date": "tomorrow"}
+        add("work", ["plain"], {}, config)
+        add("work.sub", ["tagged"], tagged, config)
+
+        views, hidden = list_view(
+            "work", Filter((tag_criterion("urgent"),)), True
+        )
+
+        assert views == []
+        assert hidden == 1
+
+    def test_planned_shows_only_planned(self, taskli_env, config):
+        add("work", ["now"], {}, config)
+        add("work", ["later"], {"start_date": "tomorrow"}, config)
+
+        [view], hidden = list_view("work", Filter(), False, planned=True)
+
+        assert [(item.id, item.text) for item in view.items] == [
+            ("2", "later")
+        ]
+        assert hidden == 0
+
+    def test_planned_drops_empty_descendants(self, taskli_env, config):
+        add("work", ["now"], {}, config)
+        add("work.a", ["later"], {"start_date": "tomorrow"}, config)
+        add("work.b", ["now too"], {}, config)
+
+        views, hidden = list_view("work", Filter(), True, planned=True)
+
+        assert [v.name for v in views] == ["work", "work.a"]
+        assert hidden == 0
+
+    def test_planned_keeps_single_list(self, taskli_env, config):
+        add("work", ["now"], {}, config)
+
+        [view], _ = list_view("work", Filter(), False, planned=True)
+
+        assert view.name == "work"
+        assert view.items == []
 
 
 class TestAutoPrune:
@@ -1554,7 +1746,7 @@ class TestAutoPrune:
         mark_done("work", ["1"], config)
         mark_done("work.sub", ["1"], config)
 
-        views = list_view("work", Filter(), True)
+        views, _ = list_view("work", Filter(), True)
 
         assert [view.items for view in views] == [[], []]
         assert [(e.item.text, e.list_name) for e in trash_entries()] == [
@@ -1598,12 +1790,12 @@ class TestAllViews:
         add("work", ["a"], {}, config)
         add("home", ["b"], {}, config)
 
-        groups = all_views(Filter())
+        groups, _ = all_views(Filter())
 
         assert len(groups) == 2
 
     def test_empty_when_no_lists(self, taskli_env):
-        assert all_views(Filter()) == []
+        assert all_views(Filter()) == ([], 0)
 
     def test_tag_drops_root_with_no_matches(self, taskli_env, config):
         add("alpha", ["hit"], {"tags": ["urgent"]}, config)
@@ -1611,7 +1803,7 @@ class TestAllViews:
         add("beta", ["miss"], {}, config)
         add("beta.sub", ["miss too"], {}, config)
 
-        groups = all_views(Filter((tag_criterion("urgent"),)))
+        groups, _ = all_views(Filter((tag_criterion("urgent"),)))
 
         names = [tl.name for group in groups for tl in group]
         assert "alpha" in names
@@ -1624,7 +1816,7 @@ class TestAllViews:
         add("proj.mid", ["mid plain"], {}, config)
         add("proj.mid.leaf", ["deep hit"], {"tags": ["urgent"]}, config)
 
-        groups = all_views(Filter((tag_criterion("urgent"),)))
+        groups, _ = all_views(Filter((tag_criterion("urgent"),)))
 
         names = [tl.name for group in groups for tl in group]
         assert names == ["proj", "proj.mid", "proj.mid.leaf"]
@@ -1633,7 +1825,7 @@ class TestAllViews:
         add("alpha", ["hit"], {"priority": "high"}, config)
         add("beta", ["miss"], {}, config)
 
-        groups = all_views(Filter((priority_criterion(Priority.HIGH),)))
+        groups, _ = all_views(Filter((priority_criterion(Priority.HIGH),)))
 
         names = [tl.name for group in groups for tl in group]
         assert names == ["alpha"]
@@ -1642,10 +1834,39 @@ class TestAllViews:
         add("work", ["a"], {}, config)
         new_list("work.sub", None, config)
 
-        groups = all_views(Filter())
+        groups, _ = all_views(Filter())
 
         names = [tl.name for group in groups for tl in group]
         assert "work.sub" in names
+
+    def test_totals_hidden_across_lists(self, taskli_env, config):
+        add("home.sub", ["later"], {"start_date": "tomorrow"}, config)
+        add("work", ["later too"], {"start_date": "tomorrow"}, config)
+
+        groups, hidden = all_views(Filter())
+
+        names = [tl.name for group in groups for tl in group]
+        assert names == ["home", "home.sub", "work"]
+        assert hidden == 2
+
+    def test_hidden_includes_dropped_roots(self, taskli_env, config):
+        tagged = {"tags": ["urgent"], "start_date": "tomorrow"}
+        add("home", ["tagged"], tagged, config)
+        add("work", ["plain"], {"start_date": "tomorrow"}, config)
+
+        groups, hidden = all_views(Filter((tag_criterion("urgent"),)))
+
+        assert groups == []
+        assert hidden == 1
+
+    def test_planned_drops_root_without_planned(self, taskli_env, config):
+        add("home", ["now"], {}, config)
+        add("work", ["later"], {"start_date": "tomorrow"}, config)
+
+        groups, hidden = all_views(Filter(), planned=True)
+
+        assert [tl.name for group in groups for tl in group] == ["work"]
+        assert hidden == 0
 
 
 class TestMigrate:
@@ -1837,7 +2058,7 @@ class TestUndo:
             with pytest.raises(UndoInterruptedError):
                 undo()
 
-        [view] = list_view("inbox", Filter(), False)
+        [view], _ = list_view("inbox", Filter(), False)
         assert [item.text for item in view.items] == ["a"]
 
         undo()
@@ -1860,7 +2081,7 @@ class TestUndo:
 
         # the undo had restored both done items, so the view prunes more
         # than the move took out.
-        [view] = list_view("away", Filter(), False)
+        [view], _ = list_view("away", Filter(), False)
         assert view.items == []
 
         undo()
@@ -1872,7 +2093,7 @@ class TestUndo:
         add("work", ["a"], {}, config)
         before = file_contents(taskli_env)
         mark_done("work", ["1"], config)
-        [view] = list_view("work", Filter(), False)
+        [view], _ = list_view("work", Filter(), False)
         assert view.items == []
 
         result = undo()
@@ -1897,7 +2118,7 @@ class TestUndo:
         add("inbox", ["a"], {}, config)
         before = file_contents(taskli_env)
         delete_confirmed("inbox", config)
-        [view] = list_view("inbox", Filter(), False)
+        [view], _ = list_view("inbox", Filter(), False)
         assert view.items == []
 
         undo()
@@ -1939,7 +2160,7 @@ class TestUndo:
         add("work", ["a"], {}, config)
         before = file_contents(case_insensitive_env)
         mark_done("work", ["1"], config)
-        [view] = list_view("WORK", Filter(), False)
+        [view], _ = list_view("WORK", Filter(), False)
         assert view.items == []
 
         undo()
@@ -2124,7 +2345,7 @@ class TestLocking:
         monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
 
         with storage_lock(taskli_env):
-            [view] = list_view("work", Filter(), False)
+            [view], _ = list_view("work", Filter(), False)
 
         assert [item.text for item in view.items] == ["a"]
 
@@ -2136,7 +2357,7 @@ class TestLocking:
         monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
 
         with storage_lock(taskli_env):
-            [view] = list_view("work", Filter(), False)
+            [view], _ = list_view("work", Filter(), False)
 
         assert [item.text for item in view.items] == ["a"]
 
@@ -2175,7 +2396,7 @@ class TestLocking:
         mark_done("work", ["2"], config)
         monkeypatch.setattr("taskli.logic.storage_lock", add_then_lock)
 
-        [view] = list_view("work", Filter(), False)
+        [view], _ = list_view("work", Filter(), False)
 
         saved = load_list(taskli_env, "work")
         assert [item.text for item in view.items] == ["open", "late"]

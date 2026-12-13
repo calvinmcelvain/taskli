@@ -126,6 +126,14 @@ ATTRIBUTES: dict[str, Attribute] = {
         parse=parse_due_date,
         modifier_ops=frozenset({"add", "edit"}),
     ),
+    "start_date": Attribute(
+        name="start_date",
+        render_format=lambda item: (
+            item.start_date.date().isoformat() if item.start_date else ""
+        ),
+        parse=parse_due_date,
+        modifier_ops=frozenset({"add", "edit"}),
+    ),
     "created_at": Attribute(
         name="created_at",
         sort_key=lambda item: item.created_at,

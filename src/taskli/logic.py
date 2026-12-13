@@ -20,12 +20,15 @@ from .hierarchy import ancestor_chain, descendant_list_names
 from .models import registry
 from .models.attributes import Color, Operator
 from .models.config import Config
+from .models.dates import today
 from .models.query import (
     Criterion,
     Filter,
     Sort,
     agenda_criteria,
+    agenda_end,
     due_to_criteria,
+    planned_criteria,
 )
 from .models.tasks import TaskliItem, TaskliList, walk_items
 from .models.trash import Trash, TrashEntry
@@ -1296,22 +1299,23 @@ def has_any_lists() -> bool:
     return bool(list_all_lists(resolve_storage_dir()))
 
 
-def _all_items(storage_dir: Path) -> list[tuple[str, TaskliItem]]:
-    """Return every item on disk, paired with its list name."""
+def _all_lists(storage_dir: Path) -> list[tuple[str, TaskliList]]:
+    """Return every loadable list on disk, paired with its file's name."""
 
-    items: list[tuple[str, TaskliItem]] = []
+    lists: list[tuple[str, TaskliList]] = []
     for name in list_all_lists(storage_dir):
         try:
-            task_list = load_list(storage_dir, name)
+            lists.append((name, load_list(storage_dir, name)))
         except TaskliError:
             continue
-        items.extend((name, item) for item in walk_items(task_list.items))
 
-    return items
+    return lists
 
 
 def check_reminders() -> tuple[int, int]:
     """Count overdue and due-today items across every list on disk.
+
+    An item that starts after today isn't counted, nor is its subtree.
 
     Returns
     -------
@@ -1327,17 +1331,20 @@ def check_reminders() -> tuple[int, int]:
     )
 
     overdue = due_today = 0
-    for _, item in _all_items(storage_dir):
-        if overdue_filter.matches(item):
-            overdue += 1
-        elif today_filter.matches(item):
-            due_today += 1
+    for _, task_list in _all_lists(storage_dir):
+        for item in walk_items(task_list.started_items(today())):
+            if overdue_filter.matches(item):
+                overdue += 1
+            elif today_filter.matches(item):
+                due_today += 1
 
     return overdue, due_today
 
 
-def agenda(window: str | None, config: Config) -> list[tuple[str, TaskliItem]]:
-    """Return items due within a window, chronologically, across every list.
+def agenda(
+    window: str | None, config: Config
+) -> tuple[list[tuple[str, TaskliItem]], list[tuple[str, TaskliItem]]]:
+    """Return the items due and starting within a window, across every list.
 
     Parameters
     ----------
@@ -1349,28 +1356,48 @@ def agenda(window: str | None, config: Config) -> list[tuple[str, TaskliItem]]:
 
     Returns
     -------
-    list[tuple[str, TaskliItem]]
-        (list name, item) rows sorted chronologically by due date across
-        every list on disk, including nested subtasks. A list that fails
-        to load is skipped rather than raising.
+    tuple[list[tuple[str, TaskliItem]], list[tuple[str, TaskliItem]]]
+        (due, planned), each a list of (list name, item) rows including
+        nested subtasks. ``due`` holds the started items due within the
+        window, sorted by due date. ``planned`` holds the other items
+        starting from today through the window's last day, sorted by
+        start date, and is empty for ``overdue``. A list that fails to
+        load is skipped rather than raising.
     """
 
     storage_dir = resolve_storage_dir()
     token = window or config.agenda_window
-    item_filter = Filter(
+    due_filter = Filter(
         agenda_criteria(token, include_overdue=config.agenda_include_overdue)
     )
 
-    rows = [
+    lists = _all_lists(storage_dir)
+    due = [
         (name, item)
-        for name, item in _all_items(storage_dir)
-        if item_filter.matches(item)
+        for name, task_list in lists
+        for item in walk_items(task_list.started_items(today()))
+        if due_filter.matches(item)
     ]
     sort_key = registry.ATTRIBUTES["due_date"].sort_key
     assert sort_key is not None
-    rows.sort(key=lambda pair: sort_key(pair[1]))
+    due.sort(key=lambda pair: sort_key(pair[1]))
 
-    return rows
+    last_day = agenda_end(token)
+    if last_day is None:
+        return due, []
+
+    planned_filter = Filter(planned_criteria())
+    # keyed by id, since each `started_items` call returns fresh copies.
+    due_keys = {(name, item.id) for name, item in due}
+    planned = [
+        (name, item)
+        for name, task_list in lists
+        for item in walk_items(task_list.started_items(last_day))
+        if planned_filter.matches(item) and (name, item.id) not in due_keys
+    ]
+    planned.sort(key=lambda pair: pair[1].start_date or datetime.max)
+
+    return due, planned
 
 
 def item_details(
@@ -1434,32 +1461,29 @@ def _grouped_lists(
     all_names: list[str],
     item_filter: Filter,
     config: Config,
-) -> list[TaskliList]:
-    """Build filtered views of a list and (optionally) its descendants."""
+    planned: bool,
+) -> tuple[list[TaskliList], int]:
+    """Build filtered views of a list and its descendants in ``all_names``.
 
-    task_list = _load_pruned(storage_dir, list_name, config)
-    lists = [
-        TaskliList(
-            name=list_name,
-            color=task_list.color,
-            items=task_list.filtered_items(item_filter),
-            view_only=True,
-        )
-    ]
+    Also returns how many matching planned subtrees the views hide.
+    """
 
-    # filter each descendant list by the same criteria given to the parent.
-    for descendant_name in descendant_list_names(list_name, all_names):
-        descendant_list = _load_pruned(storage_dir, descendant_name, config)
+    lists: list[TaskliList] = []
+    hidden = 0
+    for name in [list_name, *descendant_list_names(list_name, all_names)]:
+        task_list = _load_pruned(storage_dir, name, config)
         lists.append(
             TaskliList(
-                name=descendant_name,
-                color=descendant_list.color,
-                items=descendant_list.filtered_items(item_filter),
+                name=name,
+                color=task_list.color,
+                items=task_list.filtered_items(item_filter, planned=planned),
                 view_only=True,
             )
         )
+        if not planned:
+            hidden += task_list.planned_count(item_filter)
 
-    return lists
+    return lists, hidden
 
 
 def _drop_unmatched_lists(lists: list[TaskliList]) -> list[TaskliList]:
@@ -1485,7 +1509,8 @@ def list_view(
     list_name: str,
     item_filter: Filter,
     include_descendants: bool,
-) -> list[TaskliList]:
+    planned: bool = False,
+) -> tuple[list[TaskliList], int]:
     """Return the filtered tree view for a single list.
 
     Parameters
@@ -1496,44 +1521,58 @@ def list_view(
         The criteria to filter items by; empty matches everything.
     include_descendants : bool
         Whether to include descendant lists in the view.
+    planned : bool, optional
+        Whether to show only the items starting after today, with their
+        subtrees and ancestors, instead of hiding them. By default
+        False.
 
     Returns
     -------
-    list[TaskliList]
+    tuple[list[TaskliList], int]
         The list, then any descendants, each filtered. When descendants
-        are included and a filter is active, lists left empty by the
-        filter are dropped (ancestors of a kept list are retained for
-        tree connectivity); an all-empty result is ``[]``.
+        are included and a filter is active or ``planned`` is set, lists
+        left empty are dropped (ancestors of a kept list are retained
+        for tree connectivity); an all-empty result is ``[]``. The
+        number is how many planned subtrees with a match were hidden, 0
+        when ``planned`` is set.
     """
 
     storage_dir = resolve_storage_dir()
     config = load_config(storage_dir)
     all_names = list_all_lists(storage_dir) if include_descendants else []
 
-    groups = _grouped_lists(
-        storage_dir, list_name, all_names, item_filter, config
+    lists, hidden = _grouped_lists(
+        storage_dir, list_name, all_names, item_filter, config, planned
     )
-    if include_descendants and item_filter.active:
-        return _drop_unmatched_lists(groups)
+    if include_descendants and (item_filter.active or planned):
+        lists = _drop_unmatched_lists(lists)
 
-    return groups
+    return lists, hidden
 
 
-def all_views(item_filter: Filter) -> list[list[TaskliList]]:
+def all_views(
+    item_filter: Filter, planned: bool = False
+) -> tuple[list[list[TaskliList]], int]:
     """Return one filtered tree view per root list on disk.
 
     Parameters
     ----------
     item_filter : Filter
         The criteria to filter items by; empty matches everything.
+    planned : bool, optional
+        Whether to show only the items starting after today, with their
+        subtrees and ancestors, instead of hiding them. By default
+        False.
 
     Returns
     -------
-    list[list[TaskliList]]
-        One group per root list. With a filter active, groups left with
-        no surviving lists are omitted, so the result may be shorter
-        than the number of roots (or empty); empty too when no lists
-        exist.
+    tuple[list[list[TaskliList]], int]
+        One group per root list. With a filter active or ``planned``
+        set, groups left with no surviving lists are omitted, so the
+        result may be shorter than the number of roots (or empty); empty
+        too when no lists exist. The number is how many planned subtrees
+        with a match were hidden across every list, 0 when ``planned``
+        is set.
     """
 
     storage_dir = resolve_storage_dir()
@@ -1542,17 +1581,16 @@ def all_views(item_filter: Filter) -> list[list[TaskliList]]:
 
     roots = [name for name in all_names if "." not in name]
 
-    groups = [
-        _grouped_lists(storage_dir, root, all_names, item_filter, config)
-        for root in roots
-    ]
-    if item_filter.active:
-        kept: list[list[TaskliList]] = []
-        for group in groups:
-            pruned = _drop_unmatched_lists(group)
-            if pruned:
-                kept.append(pruned)
+    groups: list[list[TaskliList]] = []
+    hidden = 0
+    for root in roots:
+        group, group_hidden = _grouped_lists(
+            storage_dir, root, all_names, item_filter, config, planned
+        )
+        hidden += group_hidden
+        if item_filter.active or planned:
+            group = _drop_unmatched_lists(group)
+        if group:
+            groups.append(group)
 
-        return kept
-
-    return groups
+    return groups, hidden

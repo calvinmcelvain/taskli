@@ -19,7 +19,7 @@ word, so a list can be named anything, including `add` or `config`.
 | `-i, --in-progress ID...` | Mark items in progress. | `tk work -i 3` |
 | `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk work -u 1` |
 | `-rm, --remove ID...` | Move items (and their subtasks) to the [trash](lists.md#trash). | `tk work -rm 4` |
-| `-e, --edit ID...` | Change the priority, tags, due date, or description of one or more items, or the text or parent of a single item. | `tk work -e 1 2 -p high` |
+| `-e, --edit ID...` | Change the priority, tags, due date, start date, or description of one or more items, or the text or parent of a single item. | `tk work -e 1 2 -p high` |
 | `-D, --details ID` | Show one item in full (description, timestamps, subtasks). | `tk work -D 1` |
 | `-mv, --move TARGET [ID...]` | Move items to another list (all items if no ID). | `tk work -mv later 2 3` |
 | `--copy TARGET [ID...]` | Copy items to another list, leaving the source alone. | `tk work --copy later 2` |
@@ -32,7 +32,7 @@ word, so a list can be named anything, including `add` or `config`.
 | `--rename NEW` | Rename a list and its sublists. | `tk work --rename job` |
 | `--delete` | Delete a list and its sublists (asks first). | `tk groceries --delete` |
 | `-l, --lists` | Show every list as a tree. | `tk --lists` |
-| `--agenda [WINDOW]` | Everything due across all lists, chronologically. | `tk --agenda 3` |
+| `--agenda [WINDOW]` | Everything due across all lists, chronologically, then items starting in the window. See [`--agenda`](#--agenda). | `tk --agenda 3` |
 | `--config [KEY [VALUE]]` | View or change [settings](config.md). | `tk --config default_sort priority` |
 | `--migrate` | Upgrade list and config files to the current schema. | `tk --migrate` |
 | `--version` | Print the installed version. | `tk --version` |
@@ -50,6 +50,8 @@ Modifiers layer on top of an action.
 | `--due WHEN` | Set on `-a`/`-e` (one value); filter on the default view (repeatable, OR-combined). On `-e`, `none`, `""`, or a bare `--due` clears the due date (a no-op on `-a`). A bare `--due` is an error on the default view. See [due dates](tasks.md#due-dates). |
 | `--today` | Default view only: shorthand for `--due today`. |
 | `--undated` | Default view only: shorthand for `--due none`. |
+| `--start WHEN` | Set a start date on `-a`/`-e`, with the same values as `--due`. The item is hidden until that day. On `-e`, `none`, `""`, or a bare `--start` clears it (a no-op on `-a`). See [start dates](tasks.md#start-dates). |
+| `--planned` | Default view only: show only not-done items that start after today, with their subtasks and parents. Combines with the other filters and `--all`. |
 | `-t, --text TEXT` | New text for `-e` (single id only). |
 | `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (a no-op on `-a`). |
 | `--under PATH` | With `-a`: nest the new item under `PATH`. With `-e` (single id only): re-nest the item; `--under ""` moves it to the top level. |
@@ -72,6 +74,12 @@ list, soonest first. `WINDOW` is one of:
 
 Overdue items are folded into the other windows by default; set
 [`agenda_include_overdue`](config.md) to `false` for window-only output.
+
+Not-done items with a [start date](tasks.md#start-dates) from today through the
+window's last day follow in a second table, headed `planned`, sorted by start
+date. An item already in the due table isn't repeated, and a subtask is left
+out if its parent starts after the window. `overdue` has no `planned` table.
+The due table leaves out items that haven't started yet, and their subtasks.
 
 ## Routing grammar
 

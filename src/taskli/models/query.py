@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from ..exceptions import InvalidConfigValueError, InvalidModifierValueError
@@ -22,7 +22,9 @@ __all__ = [
     "Filter",
     "Sort",
     "agenda_criteria",
+    "agenda_end",
     "due_to_criteria",
+    "planned_criteria",
 ]
 
 
@@ -206,6 +208,32 @@ def due_to_criteria(raw: str) -> tuple[Criterion, ...]:
     return (Criterion("due_date", Operator.EQ, due),)
 
 
+def agenda_end(window: str) -> date | None:
+    """Return the last calendar day an ``--agenda`` window includes.
+
+    Parameters
+    ----------
+    window : str
+        The user-supplied ``--agenda`` value.
+
+    Returns
+    -------
+    date | None
+        ``today + N`` days (``today`` is ``N=0``, ``week`` is ``N=7``),
+        or ``None`` for ``overdue``, which has no forward window.
+    """
+
+    keyword = parse_agenda_window(window)
+    if keyword == "overdue":
+        return None
+
+    days = (
+        0 if keyword == "today" else 7 if keyword == "week" else int(keyword)
+    )
+
+    return today() + timedelta(days=days)
+
+
 def agenda_criteria(
     window: str, *, include_overdue: bool
 ) -> tuple[Criterion, ...]:
@@ -232,23 +260,35 @@ def agenda_criteria(
         The criteria an agenda filter should AND together.
     """
 
-    keyword = parse_agenda_window(window)
-    if keyword == "overdue":
+    last = agenda_end(window)
+    if last is None:
         return due_to_criteria("overdue")
-
-    days = (
-        0 if keyword == "today" else 7 if keyword == "week" else int(keyword)
-    )
-    start = midnight(today())
-    end = start + timedelta(days=days + 1)
 
     lower = (
         ()
         if include_overdue
-        else (Criterion("due_date", Operator.GTE, start),)
+        else (Criterion("due_date", Operator.GTE, midnight(today())),)
     )
     return (
         *lower,
-        Criterion("due_date", Operator.LT, end),
+        Criterion("due_date", Operator.LT, midnight(last + timedelta(days=1))),
+        Criterion("done", Operator.EQ, False),
+    )
+
+
+def planned_criteria() -> tuple[Criterion, ...]:
+    """Build the criteria for items starting today or later.
+
+    Only the lower bound is applied; a caller bounds the far end by
+    dropping the subtrees that start after its window.
+
+    Returns
+    -------
+    tuple[Criterion, ...]
+        The criteria a planned-items filter should AND together.
+    """
+
+    return (
+        Criterion("start_date", Operator.GTE, midnight(today())),
         Criterion("done", Operator.EQ, False),
     )

@@ -131,6 +131,12 @@ cli → logic → {render, storage} → models/ → exceptions
 - **`models/`** — pydantic models + enums + pure value objects, no I/O / `rich` /
   `argparse`. `TaskliItem` is a recursive tree (`children: list[TaskliItem]`,
   `id` a dotted string). `TaskliList` owns **all** item-mutation logic as methods.
+  A not-done item whose `start_date` is after today is *planned*: views, the
+  reminder line, and the agenda's due rows leave it out with its whole subtree.
+  That is a tree operation (`filtered_items(..., planned=)`, `started_items`), not
+  a `Criterion`, since it depends on an item's ancestors. `logic.list_view` /
+  `all_views` also return how many planned subtrees they hid, and `logic.agenda`
+  returns `(due, planned)`.
   `trash.py` holds `Trash` / `TrashEntry` (a removed subtree plus where it came
   from; newest first, numbered by position).
   `undo.py` holds `UndoEntry` (a command's messages, plus each changed file's old
