@@ -50,15 +50,29 @@ Filters match one tag, exactly, case-insensitively.
 
 | Value | Meaning |
 |---|---|
-| `today`, `tomorrow`, `next-week` | Relative to today. |
-| `N days`, `N weeks` | e.g. `"3 days"`, `"2 weeks"`. |
+| `today`, `tomorrow`, `next-week` | Relative to today. `next-week` is 7 days out, and can also be typed `"next week"`. |
+| `N days`, `N weeks` | e.g. `"3 days"`, `"2 weeks"`. `"in 3 days"` means the same. |
 | `monday` ... `sunday` (or `mon` ... `sun`) | The closest upcoming one; naming today's weekday means next week. |
+| `next fri` (any weekday) | That day in the next Monday-to-Sunday week. |
+| `eow` | Friday: today if it is Friday, or the coming Friday on a weekend. |
+| `eom` | The last day of this month. |
+| `dec 20`, `december 20`, `12-20` | The next time that day comes around, today included. |
 | `MM-DD-YYYY` | An explicit date. |
 
 ```bash
 tk work -a "Submit timesheet" --due friday
 tk work -e 3 --due "3 days"
+tk work -e 3 --due "next fri"
+tk work -a "Book flights" --due 12-20
 ```
+
+Put quotes around a value with a space in it. Upper and lower case both work.
+
+`next fri` can be later than `fri`. On a Wednesday, `fri` is two days away and
+`next fri` is the Friday after that.
+
+Without a year, a date is never in the past: on December 21, `dec 20` means
+next year. For a past date, type the full `MM-DD-YYYY`.
 
 To **clear** a due date, edit the item with `--due none`, `--due ""`, or a
 bare `--due`:
@@ -89,6 +103,9 @@ tk work --undated                    # not-done items with no due date
 tk work --undated --due today        # undated, or due today
 tk --today --all                     # across every list
 ```
+
+A date matches that exact day. `--due eow` shows items due on Friday, not
+everything due by Friday.
 
 `--due overdue`, `--today`, and `--undated` are filter-only; `-a`/`-e` reject
 them. `--due none` filters for undated items on the default view, but on

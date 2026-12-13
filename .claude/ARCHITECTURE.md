@@ -28,7 +28,7 @@ that imports nothing from the package), the attribute enums (`Priority`,
 validated against the registry, not an enum), the query value objects
 (`Filter`, `Criterion`, `Sort`), the due-date value parser (`dates.py` —
 `parse_due_date` / `today` / `midnight`, a leaf beside `attributes.py`
-importing only `re`, `datetime`, `exceptions`, and `attributes`'
+importing only `calendar`, `re`, `datetime`, `exceptions`, and `attributes`'
 `is_clear_token`), the dotted item-path
 sort key (`paths.py` — `path_key`, a leaf that imports nothing), and the
 attribute
@@ -106,7 +106,7 @@ check a plan against.
    nothing imports `cli.py`.
 2. **`models/` is pure data + domain logic.** Pydantic models, enums, field
    validators, in-memory item lookup, pure value parsing (`dates.py`'s
-   `re`+`datetime` due-date parser) and criteria construction
+   `calendar`+`re`+`datetime` due-date parser) and criteria construction
    (`query.due_to_criteria`) only — no filesystem access, no `rich` or other
    console output, no `argparse`. The enumeration is descriptive, not
    exhaustive: op-name strings (`registry.Attribute.modifier_ops` holds

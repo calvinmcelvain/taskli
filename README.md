@@ -103,7 +103,8 @@ tk --agenda
 Working through the agenda? `tk --config after_change last-view` shows your
 last view (such as the agenda) again after each change.
 
-`--due` takes `today`, `tomorrow`, `3 days`, `2 weeks`, a weekday name, or
+`--due` takes `today`, `tomorrow`, `"3 days"`, `"in 2 weeks"`, a weekday name,
+`"next fri"`, `eow` (Friday), `eom` (end of the month), `"dec 20"`, `12-20`, or
 `MM-DD-YYYY`. More in [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#due-dates).
 
 ### Find what matters

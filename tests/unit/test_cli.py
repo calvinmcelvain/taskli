@@ -28,7 +28,7 @@ from taskli.storage import (
     save_list,
     storage_lock,
 )
-from utils import resource_text
+from utils import freeze_today, resource_text
 
 
 class TestColdImport:
@@ -880,6 +880,15 @@ class TestDue:
         item = load_list(taskli_env, "work").items[0]
         assert item.due_date == datetime(2026, 4, 15)
 
+    def test_add_sets_due_from_month_day(self, taskli_env, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+
+        exit_code = main(["work", "-a", "gifts", "--due", "12-20"])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.due_date == datetime(2026, 12, 20)
+
     def test_edit_sets_due(self, taskli_env, capsys):
         main(["work", "-a", "taxes"])
         capsys.readouterr()
@@ -892,6 +901,21 @@ class TestDue:
         assert "updated #1 in 'work'" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.due_date.date() == expected
+
+    def test_edit_sets_due_from_next_weekday(
+        self, taskli_env, monkeypatch, capsys
+    ):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+        main(["work", "-a", "taxes"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-e", "1", "--due", "next fri"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "updated #1 in 'work'" in captured.out
+        item = load_list(taskli_env, "work").items[0]
+        assert item.due_date == datetime(2026, 3, 20)
 
     def test_rejects_unparseable_value(self, taskli_env, capsys):
         exit_code = main(["work", "-a", "x", "--due", "someday"])
@@ -943,6 +967,21 @@ class TestDue:
         assert "bravo" in captured.out
         assert "alpha" not in captured.out
         assert "charlie" not in captured.out
+
+    def test_filter_eom_matches_only_month_end(
+        self, taskli_env, monkeypatch, capsys
+    ):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+        main(["work", "-a", "alpha", "--due", "03-31-2026"])
+        main(["work", "-a", "bravo", "--due", "03-30-2026"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--due", "eom"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "bravo" not in captured.out
 
     def test_today_flag_matches_only_today(self, taskli_env, capsys):
         past = (date.today() - timedelta(days=1)).strftime("%m-%d-%Y")
@@ -3754,6 +3793,8 @@ class TestCompletion:
 
         assert "today" in keywords
         assert "next-week" in keywords
+        assert "eow" in keywords
+        assert "eom" in keywords
         assert "monday" in keywords
         assert "none" in keywords
         assert ("overdue" in keywords) is expects_overdue
