@@ -25,6 +25,7 @@ class TestAttributes:
             "priority",
             "tags",
             "due_date",
+            "start_date",
             "created_at",
             "color",
         }
@@ -44,7 +45,15 @@ class TestAttributes:
 
     @pytest.mark.parametrize(
         "name",
-        ["id", "status", "text", "description", "created_at", "color"],
+        [
+            "id",
+            "status",
+            "text",
+            "description",
+            "start_date",
+            "created_at",
+            "color",
+        ],
     )
     def test_filter_operators_absent(self, name):
         attr = ATTRIBUTES[name]
@@ -177,9 +186,28 @@ class TestRenderFacets:
 
         assert style(item) is None
 
+    def test_start_date_render_format(self):
+        todo = TaskliList(name="t")
+        dated = add_item(todo, "x", start_date=datetime(2020, 2, 1))
+        undated = add_item(todo, "y")
+        fmt = ATTRIBUTES["start_date"].render_format
+        assert fmt
+
+        assert fmt(dated) == "2020-02-01"
+        assert fmt(undated) == ""
+
     @pytest.mark.parametrize(
         "name",
-        ["id", "status", "text", "description", "tags", "created_at", "color"],
+        [
+            "id",
+            "status",
+            "text",
+            "description",
+            "tags",
+            "start_date",
+            "created_at",
+            "color",
+        ],
     )
     def test_render_style_absent(self, name):
         assert ATTRIBUTES[name].render_style is None
@@ -226,6 +254,7 @@ class TestModifiers:
             "priority",
             "tags",
             "due_date",
+            "start_date",
         ]
 
     def test_edit_includes_text_but_add_does_not(self):
@@ -242,6 +271,13 @@ class TestModifiers:
 
     def test_due_date_parse_is_parse_due_date(self):
         assert ATTRIBUTES["due_date"].parse is parse_due_date
+
+    def test_start_date_is_add_and_edit_modifier(self):
+        assert "start_date" in modifiable("add")
+        assert "start_date" in modifiable("edit")
+
+    def test_start_date_parse_is_parse_due_date(self):
+        assert ATTRIBUTES["start_date"].parse is parse_due_date
 
     def test_color_is_not_an_item_modifier(self):
         assert ATTRIBUTES["color"].modifier_ops == frozenset()

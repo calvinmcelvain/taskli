@@ -26,7 +26,7 @@ which import only `tasks.py` from the package, and `undo.py`'s `UndoEntry` /
 that imports nothing from the package), the attribute enums (`Priority`,
 `Status`, `Color`, `Operator`), the `SortBy` alias (now a plain `str`
 validated against the registry, not an enum), the query value objects
-(`Filter`, `Criterion`, `Sort`), the due-date value parser (`dates.py` —
+(`Filter`, `Criterion`, `Sort`), the due- and start-date value parser (`dates.py` —
 `parse_due_date` / `today` / `midnight`, a leaf beside `attributes.py`
 importing only `calendar`, `re`, `datetime`, `exceptions`, and `attributes`'
 `is_clear_token`), the dotted item-path
@@ -35,7 +35,8 @@ attribute
 registry (`registry.py`'s `Attribute` / `ATTRIBUTES` table of
 per-attribute domain + render + modifier metadata — filter operators,
 sort keys, render column facets (now only on `priority` / `tags` /
-`due_date`), plus the `parse` callable and the `modifier_ops` op-name
+`due_date`; `start_date` has a `render_format` but no column, sort, or
+filter facet), plus the `parse` callable and the `modifier_ops` op-name
 set — that `query.Sort`, `Config.default_sort`, `render._items_table`,
 and the `logic` / `cli` modifier path iterate via `sortable()` /
 `renderable()` / `filterable()` / `modifiable(op)`). `_items_table`

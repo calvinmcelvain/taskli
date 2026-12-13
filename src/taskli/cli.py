@@ -164,14 +164,22 @@ class ModifierSpec(NamedTuple):
     to_criteria: Callable[[str], tuple[Criterion, ...]] | None = None
 
 
+def _complete_start_keywords(
+    prefix: str, parsed_args: argparse.Namespace, **kwargs: object
+) -> list[str]:
+    """argcomplete callback: keyword tokens accepted by --start."""
+
+    from .models.dates import DUE_DATE_KEYWORDS, WEEKDAY_INDEX
+
+    return [*DUE_DATE_KEYWORDS, *WEEKDAY_INDEX, "none"]
+
+
 def _complete_due_keywords(
     prefix: str, parsed_args: argparse.Namespace, **kwargs: object
 ) -> list[str]:
     """argcomplete callback: keyword tokens accepted by --due."""
 
-    from .models.dates import DUE_DATE_KEYWORDS, WEEKDAY_INDEX
-
-    keywords = [*DUE_DATE_KEYWORDS, *WEEKDAY_INDEX, "none"]
+    keywords = _complete_start_keywords(prefix, parsed_args)
     if not (
         getattr(parsed_args, "add", None) or getattr(parsed_args, "edit", None)
     ):
@@ -290,6 +298,41 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
         multi=True,
         to_criteria=due_to_criteria,
     ),
+    "start_date": ModifierSpec(
+        args=(
+            # first, since `_modifier_values` reads the first arg's dest.
+            ModifierArg(
+                flags=("--start",),
+                dest="start",
+                kwargs={
+                    "type": str,
+                    "nargs": "?",
+                    "const": "",
+                    "default": None,
+                    "metavar": "WHEN",
+                    "help": (
+                        "Set an item's start date. -a/-e only. Until that"
+                        " day the item is planned: hidden, with its"
+                        " subtasks, from the default view and reminders."
+                        " Accepts the same dates as --due. With -e,"
+                        " 'none', \"\" or a bare --start clears it."
+                    ),
+                },
+                completer=_complete_start_keywords,
+            ),
+            ModifierArg(
+                flags=("--planned",),
+                dest="planned",
+                kwargs={
+                    "action": "store_true",
+                    "help": (
+                        "On the default view, show only planned items"
+                        " (start date after today)."
+                    ),
+                },
+            ),
+        ),
+    ),
     "text": ModifierSpec(
         args=(
             ModifierArg(
@@ -403,9 +446,10 @@ def _register_list_args(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="WINDOW",
         help=(
-            "Show items due across every list, chronologically. WINDOW:"
-            " today, week, overdue, or N (days from today, inclusive);"
-            " defaults to the configured agenda_window."
+            "Show items due across every list, chronologically, then"
+            " planned items starting in WINDOW. WINDOW: today, week,"
+            " overdue, or N (days from today, inclusive); defaults to the"
+            " configured agenda_window."
         ),
     )
     ops.add_argument(
@@ -515,7 +559,7 @@ def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
         metavar="ID",
         help=(
             "Edit an item, or items: text (single ID only), priority,"
-            " tags, due date, or description."
+            " tags, due date, start date, or description."
         ),
     )
     ops.add_argument(
@@ -811,7 +855,7 @@ def _validate(
                 namespace,
                 parser,
                 "-a/--add",
-                {"priority", "tag", "due", "desc", "under"},
+                {"priority", "tag", "due", "start", "desc", "under"},
             )
             _reject_multi_values(
                 namespace, parser, ItemActionCommands.ADD, "-a/--add"
@@ -829,7 +873,16 @@ def _validate(
                 namespace,
                 parser,
                 "-e/--edit",
-                {"priority", "tag", "add_tag", "text", "due", "desc", "under"},
+                {
+                    "priority",
+                    "tag",
+                    "add_tag",
+                    "text",
+                    "due",
+                    "start",
+                    "desc",
+                    "under",
+                },
             )
             if len(namespace.edit) > 1:
                 # not truthiness checks: --under "" (un-nest) is a value.
@@ -897,7 +950,15 @@ def _validate(
                 namespace,
                 parser,
                 "the default view",
-                {"priority", "tag", "all", "due", "today", "undated"},
+                {
+                    "priority",
+                    "tag",
+                    "all",
+                    "due",
+                    "today",
+                    "undated",
+                    "planned",
+                },
             )
 
     return None
@@ -990,10 +1051,8 @@ def _list_name(namespace: argparse.Namespace, config: "Config") -> str:
 def _render_agenda(namespace: argparse.Namespace, config: "Config") -> None:
     from . import logic, render
 
-    render.render_agenda(
-        logic.agenda(namespace.agenda or None, config),
-        config.sublist_delimiter,
-    )
+    due, planned = logic.agenda(namespace.agenda or None, config)
+    render.render_agenda(due, planned, config.sublist_delimiter)
 
     return None
 
@@ -1036,37 +1095,35 @@ def _render_view(namespace: argparse.Namespace, config: "Config") -> None:
     item_filter = Filter(tuple(criteria), any_of=any_of)
 
     if not namespace.list and namespace.all:
-        groups = logic.all_views(item_filter)
+        groups, hidden = logic.all_views(item_filter, namespace.planned)
+        for group in groups:
+            render.render_list_tree(group, config.sublist_delimiter)
         if not groups:
-            # all_views returns [] either for a filter that matched
+            # all_views returns no groups either for a filter that matched
             # nothing or for genuinely-empty storage; has_any_lists
             # tells the two apart.
             if logic.has_any_lists():
                 render.render_message("no items match the given filter.")
             else:
                 render.render_list_names([])
+    else:
+        views, hidden = logic.list_view(
+            _list_name(namespace, config),
+            item_filter,
+            namespace.all,
+            namespace.planned,
+        )
+        if views:
+            render.render_list_tree(views, config.sublist_delimiter)
+        else:
+            # no empty-storage case to disambiguate here (unlike the --all
+            # branch): a missing target raises before list_view can return
+            # no lists, so that always means the filter pruned every list
+            # from a --all view.
+            render.render_message("no items match the given filter.")
 
-            return None
-        for group in groups:
-            render.render_list_tree(group, config.sublist_delimiter)
-
-        return None
-
-    views = logic.list_view(
-        _list_name(namespace, config),
-        item_filter,
-        namespace.all,
-    )
-    if not views:
-        # no empty-storage case to disambiguate here (unlike the --all
-        # branch): a missing target raises before list_view can return
-        # [], so [] always means the filter pruned every list from a
-        # --all view.
-        render.render_message("no items match the given filter.")
-
-        return None
-
-    render.render_list_tree(views, config.sublist_delimiter)
+    if hidden:
+        render.render_hidden(hidden)
 
     return None
 
@@ -1074,7 +1131,7 @@ def _render_view(namespace: argparse.Namespace, config: "Config") -> None:
 def _view_dests() -> list[str]:
     # the namespace slice a default view or --agenda render reads: the
     # scope flags plus every filter dest and filter-word flag.
-    dests = ["list", "all", "agenda"]
+    dests = ["list", "all", "planned", "agenda"]
     for spec in MODIFIER_FLAGS.values():
         if spec.filter_dest:
             dests.append(spec.filter_dest)

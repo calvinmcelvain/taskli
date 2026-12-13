@@ -56,7 +56,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
 
 - **`models/`** package (`attributes.py` for `Priority`/`Color`/`Status`
   plus the `Operator` enum (`EQ`/`CONTAINS`/`LT`/`GTE`) and its `compare()`,
-  `dates.py` for the due-date value parser, `paths.py` for the dotted
+  `dates.py` for the due- and start-date value parser, `paths.py` for the dotted
   item-path sort key, `config.py` for
   `Config`/`SortBy` (whose `inherit_sublist_color: bool = True` field,
   alongside `auto_prune` / `silent_prune` / `show_reminders` /
@@ -84,18 +84,24 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   models and enums, plus the plain frozen dataclasses in `query.py` and
   `registry.py`. The `Operator.LT`/`Operator.GTE` `compare()` branches are
   generic (not date-named) and short-circuit to `False` when either side
-  is `None`; `GTE` (`value >= operand`) exists solely for
+  is `None`; `GTE` (`value >= operand`) exists for
   `query.agenda_criteria`'s window lower bound (omitted when
-  `agenda_include_overdue` is true) and, like `LT`, carries no
-  `registry.filter_operators` entry — both are built into `Criterion`s
-  directly by `due_to_criteria`/`agenda_criteria`, bypassing that facet.
+  `agenda_include_overdue` is true) and `query.planned_criteria`, and
+  carries no `registry.filter_operators` entry — it is built into
+  `Criterion`s directly by those two, bypassing that facet.
+  `agenda_end(window) -> date | None` is the window's last day (`None` for
+  `overdue`), shared by `agenda_criteria` and `logic.agenda`.
+  `planned_criteria()` is `start_date GTE` today plus `done EQ False`; it
+  has no upper bound, since `logic.agenda` applies that with
+  `started_items(agenda_end(token))`, which also drops the children of an
+  item starting after the window.
   `Priority._missing_` / `Status._missing_` accept only a
   case-insensitive label string now — the old container-form (`dict` with
   a `"label"` key) branch is gone, since unwrapping that shape is a
   `migrations.py` step. `attributes.py` also holds `is_clear_token(raw:
   str) -> bool` — `raw.strip().casefold()` is blank or `"none"` — the
-  one shared "clear this attribute" test behind `--due` / `--desc`
-  clearing and `trash_retention_days none`. `dates.py` sits beside `attributes.py`
+  one shared "clear this attribute" test behind `--due` / `--start` /
+  `--desc` clearing and `trash_retention_days none`. `dates.py` sits beside `attributes.py`
   (imports only `calendar`, `re`, `datetime`, `..exceptions`, and
   `.attributes` for `is_clear_token` — nothing else from `models/`):
   `parse_due_date(str) -> datetime | None` returns `None` for a clear
@@ -122,7 +128,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `"today"`/`"week"`/`"overdue"` or a positive-integer digit string,
   raising `InvalidModifierValueError` otherwise; it's the one source of
   truth both `Config.agenda_window`'s validator and
-  `query.agenda_criteria` call, kept in `dates.py` rather than `query.py`
+  `query.agenda_end` call, kept in `dates.py` rather than `query.py`
   specifically so `config.py` (which only imports leaves) doesn't gain a
   new `-> query.py` edge. `paths.py` is a third leaf beside
   `attributes.py` / `dates.py` (imports nothing): `path_key(path: str) ->
@@ -135,7 +141,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `registry.py` layers on `attributes.py` +
   `dates.py` (runtime imports `.attributes` and `.dates`): `ATTRIBUTES`
   is keyed by field name
-  (`id`/`status`/`text`/`description`/`priority`/`tags`/`due_date`/`created_at`,
+  (`id`/`status`/`text`/`description`/`priority`/`tags`/`due_date`/`start_date`/`created_at`,
   plus the list `color`), insertion order = render column order, and each
   entry carries **domain + render + modifier facets** — `filter_operators`
   / `filter_default_operator`, `sort_key` / `sort_descending`,
@@ -144,10 +150,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   facets — `id` / `status` / `text` / `description` lost theirs, and
   `text` its `render_style`, when the items table folded its `ID` /
   `State` / `Text` / `""` columns into one `Task` column, #104;
+  `start_date` has a `render_format` but no `column_header`, so it adds no
+  column, and no sort or filter facets;
   `render_style` returns a rich colour *name* string, never imports
   rich), plus `parse` (the `str -> value` callable — `priority`'s
   `Priority[...]` lookup, moved here from `cli.MODIFIER_FLAGS`,
-  `due_date`'s `parse_due_date`, and `description`'s `None if
+  `due_date`'s and `start_date`'s `parse_due_date`, and `description`'s `None if
   is_clear_token(s) else s`, so a blank or `none` description clears
   rather than stores) and `modifier_ops` (a frozenset of
   op-name strings, `"add"`/`"edit"`, marking which item actions may set
@@ -180,7 +188,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `TaskliList` owns all item-mutation
   logic (`add_item`, `edit_item`, `add_tags`, `mark_done`, `mark_undone`,
   `mark_in_progress`, `remove_item`, `reindex`, `sort_by`, `resort`,
-  `sort_by_index`, `filtered_items`, `prune`, `done_subtrees`,
+  `sort_by_index`, `filtered_items`, `started_items`, `planned_count`,
+  `prune`, `done_subtrees`,
   `copy_item`, `move_item`, `attach_item_ref`, ...) as methods, not free
   functions — storage and CLI code call into these rather than
   manipulating `items` directly. `TaskliItem.status` is a tri-state `Status` (`TODO`/`IN_PROGRESS`/`DONE`, default `TODO`);
@@ -197,13 +206,17 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   dict) are no longer translated at construction time — that logic moved
   to `migrations.py`, and a file on an older schema now raises on load
   rather than self-healing (see `storage.py` / `migrations.py` below).
-  `due_date: datetime | None` and `description: str | None` (both after
-  `completed_at`, both default `None`) were added with **no
+  `due_date: datetime | None`, `start_date: datetime | None` (#156), and
+  `description: str | None` (all after
+  `completed_at`, all default `None`) were added with **no
   `CURRENT_LIST_VERSION` bump and no migration step** — additive,
   nullable, defaulted fields that pydantic fills on `model_validate` of
   an old file, exactly as `completed_at` was added (a bump would raise
   `OutdatedListFileError` on every existing file until `tk --migrate`).
-  `due_date` values are normalised to midnight on input; `description`
+  `due_date` and `start_date` values are normalised to midnight on input.
+  `starts_after(day)` is true for a not-done item whose `start_date` is later
+  than `day`. An item is **planned** when `starts_after(today())`, so an
+  in-progress item can be planned and a done one never is. `description`
   lost its dedicated `*` marker column with the `Task`-column collapse
   (#104) and full display still only returns with `--details` (#96), but
   `render._task_cell` now appends a dim `¶` after the task text whenever
@@ -296,7 +309,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   edit, then recurses each child into the new item's `children` via
   `_copy_subtree` (fresh items, `status` reset to the `TaskliItem`
   default since it isn't an add-modifier).
-  `filtered_items(item_filter)` takes a single `Filter` (`query.py`) and
+  `filtered_items(item_filter, *, planned=None)` takes a single `Filter` (`query.py`) and
   returns **deep-copied** narrowed subtrees — an item is kept when it or
   any descendant matches, `children` pruned to the kept copies and the
   originals left untouched (so a filtered forest can never reach
@@ -305,7 +318,16 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   AND-combined (tag + priority), and `Filter.any_of` (a tuple of
   AND-groups, used for repeated `--due` / `--today`) is OR-combined
   across groups, with an item needing to fully match at least one.
-  `Filter.active` counts either. `prune()` works bottom-up: it drops a done item
+  `Filter.active` counts either. `planned` (#156) is `None` to ignore start
+  dates, `False` to drop every planned item with its subtree, or `True` to
+  keep only those subtrees plus their ancestors (an ancestor's own match
+  doesn't count, since it isn't planned). It is a tree operation, not a
+  `Criterion` or `Operator`, because whether an item is hidden depends on its
+  ancestors, which a per-item criterion can't see.
+  `started_items(day)` returns copies without the subtrees that start after
+  `day`, and `planned_count(item_filter)` counts the topmost planned items
+  with a match in their subtree, i.e. what `planned=False` hid.
+  `prune()` works bottom-up: it drops a done item
   only when its *entire* subtree is done (a done leaf always goes, a done
   parent with a surviving un-done descendant stays), returns every
   removed item as one flat list, and `reindex()`es. `done_subtrees()`
@@ -397,7 +419,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   change rides this existing step with **no `CURRENT_LIST_VERSION` bump**
   (still `1`) — v1 is redefined to be the subtasks shape because no real
   data is on v1 yet. It needs a migration step at all — unlike the
-  purely-additive `due_date` / `description`, which pydantic just
+  purely-additive `due_date` / `start_date` / `description`, which pydantic just
   back-fills on `model_validate` — because `id` changing type (`int ->
   str`) fails `model_validate` on an int-id file. `migrate_list` / `migrate_config` deep-copy
   their input, apply every step above the file's version, stamp
@@ -596,7 +618,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `_task_cell` assembles that prefix, the `status.marker` glyph (painted
   `status.marker_style` — a `Status` property returning `"dim"` for a done
   item, else the status color), the trailing-dot id (built inline,
-  `"2.1" -> "2.1."`), and the item text (`"dim strike"` when done) as one
+  `"2.1" -> "2.1."`), the item text (`"dim strike"` when done), the `¶`
+  marker, and, for a planned item, a dim ` (starts 2026-12-20)` (#156;
+  `show_start=False` leaves it off) as one
   `Text` of independently-styled `.append` spans. The
   remaining columns — `Priority` / `Tags` / `Due` — still come from
   `registry.renderable()` (`column_header` / `column_justify` per column,
@@ -626,7 +650,10 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   prints to `_console` (stdout); `render_reminder` only borrows its
   bold-yellow styling, not its stream. It joins whichever of "N
   overdue" / "M due today" are nonzero into one line; `cli._dispatch`
-  only calls it when at least one count is nonzero.
+  only calls it when at least one count is nonzero. `render_hidden(count)`
+  (#156) prints the dim `2 planned tasks hidden (--planned shows them).`
+  hint to `_console`, with a singular form; `cli._render_view` only calls it
+  for a nonzero count.
   `render_change(action, path, text, list_name)` (#150) prints the
   `after_change` `line`-mode confirmation to `_console` (stdout) as one
   `Text.assemble` — `("✓", "bold green")`, the action (`"bold"`), the
@@ -635,11 +662,17 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   strings rather than a `logic.Change` because `render` can't import
   `logic` (Rule 1); `cli._emit` splats each `Change` into it. Being all
   `Text`, a `[`-containing item text survives unmangled.
-  `render_agenda(rows: list[tuple[str, TaskliItem]], delimiter=".")`
-  (#94) is `render_reminder`'s detailed companion — a flat `List` /
+  `render_agenda(due, planned, delimiter=".")`
+  (#94) is `render_reminder`'s detailed companion. `due` and `planned` are
+  the two `list[tuple[str, TaskliItem]]` halves of `logic.agenda`, already
+  sorted, and each non-empty one prints as its own table, built by
+  `_agenda_table(rows, delimiter, *, planned=False)`. The bold `due` /
+  `planned` headings appear only when `planned` is non-empty, so a due-only
+  agenda is just the table. `_agenda_table` is a flat `List` /
   `Task` / `Priority` / `Due` table across every list, one row per
-  `(list_name, item)` pair from `logic.agenda`, already sorted
-  chronologically. It's a deliberate bespoke table, **not** routed
+  `(list_name, item)` pair; with `planned=True` it adds a `Start` column
+  before `Due` and passes `show_start=False` to `_task_cell`, so the date
+  isn't shown twice. It's a deliberate bespoke table, **not** routed
   through `registry.renderable()`/`_items_table` — those are shaped for
   one list's items, not cross-list `(name, item)` pairs — but it does
   build its `Task` cell via the shared `_task_cell(item, "")` (#116, same
@@ -655,7 +688,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   same red-overdue/yellow-due-today logic `_items_table`'s `Due` column
   uses — and `TaskliList(name=name).display_name(delimiter)`
   (same pattern `logic.delete_prompt` uses) to turn each row's raw list
-  name into a display name. Empty `rows` prints a dim "nothing on the
+  name into a display name. With both halves empty, it prints a dim "nothing on the
   agenda." line, matching `render_list_names`'s empty-state style.
   `render_trash(entries: list[TrashEntry], delimiter=".")` (#153) is the
   same kind of bespoke table: `#` / `Task` / `From` / `Removed`, numbering
@@ -668,12 +701,13 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `render_item_details(task_list, item, delimiter=".")` (#96) prints one
   task's full detail as a `rich.Panel` (title `"<list> / <id>"`,
   `border_style="dim"`): a bold (bold-strike when done) header line, a
-  `Table.grid` of `status`/`priority`/`tags`/`due`/`created`/`modified`
+  `Table.grid` of `status`/`priority`/`tags`/`start`/`due`/`created`/`modified`
   rows (empty rows skipped, `priority` via `_span`), then an optional
   dim-headed `description` block and an optional `subtasks` block that
   reuses `_task_rows`/`_task_cell` for the child tree. The `due` row calls
-  `_due_display(item)` (shared with `render_agenda`) and appends a
-  relative-day hint from module-local `_relative_due`, which reads the
+  `_due_display(item)` (shared with `_agenda_table`), and both it and the
+  `start` row append a relative-day hint from module-local
+  `_relative_day(value)`, which reads the
   `today()` seam (`from .models.dates import today`).
   `render_list_names` picks each node's style with a `bold` bool
   (`i == default_name`) fed to `_label`, not the old
@@ -696,7 +730,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `storage.save_last_view` / `load_last_view` at `resolve_storage_dir()`,
   backing `cli`'s `after_change last-view` replay);
   plus private `_mutate` / `_grouped_lists` /
-  `_resolve_modifiers` / `_per_item` / `_all_items` / `_send_to_trash` /
+  `_resolve_modifiers` / `_per_item` / `_all_lists` / `_send_to_trash` /
   `_purge_and_save_trash` / `_prune_list` / `_load_pruned` / `_undo_depth` /
   `_record_changes`, and the `_locked` and `_undoable` decorators). `_mutate` (load,
   apply a `mutate_fn` returning the message, save, echo the list) now has
@@ -706,12 +740,18 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `storage`, mutates via `TaskliList` methods, saves, and returns either
   a `CommandResult` (`messages`/`warnings`/`changes`/`undo_messages`/`exit_code` + at
   most one of `item_view` / `tree_view`) or plain data (`list_view` →
-  `list[TaskliList]`, `all_views` → `list[list[TaskliList]]`,
+  `(list[TaskliList], hidden)`, `all_views` →
+  `(list[list[TaskliList]], hidden)`,
   `list_entries` → `[(name, color)]`, `trash_entries` →
-  `list[TrashEntry]`, `agenda` →
+  `list[TrashEntry]`, `agenda` → `(due, planned)`, each a
   `list[tuple[str, TaskliItem]]`, `item_details` →
   `tuple[TaskliList, TaskliItem]`). `logic.py` imports no `render` and
   prints nothing.
+  `list_view` and `all_views` take `planned: bool = False` (#156), and
+  `_grouped_lists` passes it to `filtered_items` for each list. `hidden` sums
+  `planned_count(item_filter)` over the same lists, before empty ones are
+  dropped, so a hint isn't lost with its list; it is `0` when `planned` is
+  set. `planned` drops empty lists just as an active filter does.
   **Locking (#173):** `_undoable` runs a whole function, load to save, inside
   `storage_lock(resolve_storage_dir())` and records an undo entry for it (see
   **Undo** below). It decorates `add`,
@@ -882,27 +922,35 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   lists still on disk as `tree_view`. It isn't recorded itself, so there is
   no redo and repeating it steps further back. `migrate` can't be undone, and
   calls `clear_undo` only when some file's outcome was `"migrated"`.
-  `_all_items(storage_dir) -> list[tuple[str, TaskliItem]]` is the
-  shared, filter-free walk both `check_reminders` and `agenda` build on:
-  one pass over every list via `walk_items`, skipping one that fails to
+  `_all_lists(storage_dir) -> list[tuple[str, TaskliList]]` is the
+  shared, filter-free load both `check_reminders` and `agenda` build on:
+  every list once, skipping one that fails to
   load (`TaskliError`, same pattern as `list_entries`/`resort_all_lists`).
   Deliberately filter-free rather than filter-taking, so a caller needing
-  two filters (`check_reminders`) doesn't reparse every list file twice —
-  it loads once and applies both filters per item in the same loop.
-  `check_reminders() -> tuple[int, int]` counts, over one
-  `_all_items` pass, items matching `due_to_criteria("overdue")` against
+  two filters, or two `started_items` cutoffs (`agenda`), doesn't reparse
+  every list file twice.
+  `check_reminders() -> tuple[int, int]` counts, over each list's
+  `walk_items(started_items(today()))` (so planned items and their subtrees
+  are left out), items matching `due_to_criteria("overdue")` against
   those matching `due_to_criteria("today")` plus a `done EQ False`
   criterion — reusing `due_to_criteria` rather than rebuilding its LT/EQ
   formula by hand (`due_to_criteria("none")` is `due_date EQ None` plus
   `done EQ False`, backing `--due none` / `--undated`). It backs the `cli._dispatch` reminder banner
   (`Config.show_reminders` below).
-  `agenda(window: str | None, config) -> list[tuple[str, TaskliItem]]`
+  `agenda(window: str | None, config)` returns `(due, planned)`, two lists of
+  `(list name, item)` rows, and
   is `check_reminders`'s detailed companion (`tk --agenda`, #94): resolves
-  `window or config.agenda_window`, builds one
+  `window or config.agenda_window` and builds both lists from one
+  `_all_lists` load, cross-list, with subtasks flattened by `walk_items`.
+  `due` applies
   `Filter(agenda_criteria(token, include_overdue=config.agenda_include_overdue))`
-  (`query.py`), filters an `_all_items` pass, and sorts the result by
-  `registry.ATTRIBUTES["due_date"].sort_key` — chronological, cross-list,
-  subtasks included via the same `walk_items` flatten. Returns plain
+  (`query.py`) to each list's `started_items(today())`, sorted by
+  `registry.ATTRIBUTES["due_date"].sort_key`. `planned` (#156) applies
+  `planned_criteria()` to `started_items(agenda_end(token))`, sorted by
+  `start_date`, so it holds items starting from today, not only planned ones.
+  One already in `due` is skipped, matched on `(list name, item.id)` since
+  each `started_items` call returns fresh copies. `overdue` has no `planned`
+  rows. Returns plain
   data, same precedent as `list_entries`, not a `CommandResult`; `cli.py`
   calls `render.render_agenda` on the result directly.
 - **`cli.py`** — argparse routing and command dispatch built from four
@@ -935,7 +983,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     and the default view
     (`ListCommands.VIEW`, when nothing from the other three is given).
     Modifiers (`-p/--priority`, `--tag`, `--add-tag`, `--all`, `--under`,
-    `-t/--text`, `--due`, `--today`, `--desc`, `--color`) are a separate,
+    `-t/--text`, `--due`, `--today`, `--undated`, `--start`, `--planned`,
+    `--desc`, `--color`) are a separate,
     non-mutually-exclusive group layered on top of whichever op is
     resolved. Every modifier except `--all` and `--under` (both scope
     flags, not attributes — `--under PATH` works with `-a`, naming the
@@ -944,7 +993,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     the top level) is declared in one module-level
     `MODIFIER_FLAGS` table
     keyed by the same field-name strings the registry uses
-    (`priority`/`tags`/`due_date`/`text`/`description`/`color`);
+    (`priority`/`tags`/`due_date`/`start_date`/`text`/`description`/`color`);
     `_register_modifier_args` iterates it to emit the `add_argument`
     calls. Each value is a `ModifierSpec` carrying the argparse args plus
     an optional `filter_dest` (filterable ones), `multi` (a repeatable,
@@ -954,12 +1003,17 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     a blank token rather than treating it as a clear); the `--due`
     argcomplete completer `_complete_due_keywords` always offers `none`
     (a clear on `-a`/`-e`, the undated filter on the view) and adds
-    `overdue` only off `-a`/`-e`; a `ModifierArg` may carry a `filter_word`
+    `overdue` only off `-a`/`-e`, on top of the words from `--start`'s
+    `_complete_start_keywords`; a `ModifierArg` may carry a `filter_word`
     that it contributes as one more token to a `multi` filter (`--today`
     → `"today"`, `--undated` → `"none"`). A `multi` spec must set `filter_dest`, which is where
     its repeated values are read from (never `spec.args[0]`). `due_date`'s `--due` values and `--today` become the
-    `Filter.any_of` OR-groups. It no longer carries `parse` — that
-    moved onto the registry entry. This table is the deliberate,
+    `Filter.any_of` OR-groups. `start_date` (#156) has two args, `--start`
+    then `--planned`. `--start` must stay first, since `_modifier_values`
+    reads `args[0].dest` for a spec that isn't `multi`. It has no
+    `filter_dest` or `filter_word`: `--planned` is a `planned` flag passed to
+    the `logic` view functions, not a filter. The table no longer carries
+    `parse` — that moved onto the registry entry. This table is the deliberate,
     developer-approved exception to the "no new `cli.py` module
     constants" rule — the registry can't carry argparse vocabulary
     (Rule 2), so the flag spec lives here. Consequence: adding a
@@ -973,13 +1027,14 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     including a key whenever its namespace value `is not None` — so
     `--desc ""` is included (and `description`'s `parse`, `None if
     is_clear_token(s) else s`, then turns it into a clear) while an
-    omitted `--desc` (namespace default `None`) is left untouched. Both
-    `--desc` and `--due` are declared `nargs="?"`, `const=""`, so a bare
-    `--desc` / `--due` arrives as `""` and clears too (Windows shells can
+    omitted `--desc` (namespace default `None`) is left untouched.
+    `--desc`, `--start`, and `--due` are declared `nargs="?"`, `const=""`, so a bare
+    one arrives as `""` and clears too (Windows shells can
     drop an explicit `""` argument); `--due` stays `action="append"`
     (`default=[]`), so `_modifier_values` takes the first value, and
     `parse_due_date` maps `none` / blank to `None` — on `-e` that clears
-    `due_date`, on `-a` it is a no-op (the item is added undated).
+    `due_date` / `start_date`, on `-a` it is a no-op (the item is added
+    without the date).
     The VIEW filter loop in `_dispatch` iterates `registry.filterable()`
     with no name-based skip, reading `MODIFIER_FLAGS[name].filter_dest`
     off the namespace. For a `multi` spec it collects the `filter_dest`
@@ -1040,10 +1095,10 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     silent (`_resolve_items` collapses it); `--prune` allows only `--all`;
     `--new` and bare
     `--color` allow only `--color`; `-a` allows
-    `-p`/`--tag`/`--due`/`--desc`/`--under` and `-e` those plus
+    `-p`/`--tag`/`--due`/`--start`/`--desc`/`--under` and `-e` those plus
     `-t`/`--add-tag`,
     both rejecting `--all`; the default VIEW allows
-    `-p`/`--tag`/`--all`/`--due`/`--today`/`--undated` but rejects a
+    `-p`/`--tag`/`--all`/`--due`/`--today`/`--undated`/`--planned` but rejects a
     bare or blank `--due` (`"--due needs a value on the default view."`,
     exit 2 — `--due none` stays the undated filter); `-e`
     additionally rejects giving both `--tag` (replaces) and `--add-tag`
@@ -1127,7 +1182,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     recurses through every descendant via `logic._grouped_lists`, or
     (without a target) every root list via `logic.all_views`. Whether a
     filter is set is `Filter.active` (the old `logic._filter_active`
-    helper is gone).
+    helper is gone). `--planned` goes to both view functions as a separate
+    `planned` flag, and the hidden count they return goes to `render_hidden`
+    after the view, "no items match" included.
   - `_dispatch` (not each handler) is wrapped in `_handle_errors`, which
     catches `TaskliError` subclasses, renders them via `render_error`,
     and returns exit code 1 — the moved `logic.*` functions carry no
@@ -1169,7 +1226,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     explicitly gated off for `--agenda` (`op is not ListCommands.AGENDA`)
     since the agenda table it would sit above already shows the same
     overdue/due-today items in full detail; skipping it also avoids a
-    second, redundant `_all_items` walk of every list file in the same
+    second, redundant `_all_lists` load of every list file in the same
     invocation. It is also gated off by a local `replays` flag —
     `config.after_change == "last-view"` and the op is
     `ListCommands.PRUNE`, `ListCommands.RESTORE`, `ListCommands.UNDO`, or an
@@ -1189,14 +1246,15 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     `namespace.config is not None` — `const=""` for "flag given, no
     override" is falsy). It ignores `LIST`/`list_name` entirely, same as
     `--lists`: `_dispatch`'s case calls `_render_agenda(namespace,
-    config)` — `render_agenda(logic.agenda(namespace.agenda or None,
-    config), config.sublist_delimiter)`, extracted so the `last-view`
-    replay can reuse it — then records the view, and returns 0 — plain
+    config)` — `logic.agenda(namespace.agenda or None, config)` unpacked
+    into `render_agenda(due, planned, config.sublist_delimiter)`, extracted
+    so the `last-view` replay can reuse it — then records the view, and returns 0 — plain
     data in, a `render_*` call, no `CommandResult`/`_emit`, same shape as
     `ListCommands.LISTS`. `_validate` rejects every modifier for it (same
     grouped case as `--delete`/`--lists`/`--rename`/`--migrate`). A bad
     window token surfaces as `InvalidModifierValueError` from
-    `logic.agenda` → `query.agenda_criteria` → `dates.parse_agenda_window`,
+    `logic.agenda` → `query.agenda_criteria` → `query.agenda_end` →
+    `dates.parse_agenda_window`,
     caught by the existing `@_handle_errors` on `_dispatch` — same path
     a bad `--due` value already takes, no special handling needed.
     `Config.agenda_window: str = "week"` (validated by
@@ -1253,7 +1311,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     counts), `_dispatch` calls `_record_view(op, namespace, config)`,
     which hands `logic.record_view` `{"op": op.value, **{dest:
     getattr(namespace, dest)}}` over `_view_dests()` — `list` / `all` /
-    `agenda` plus every `MODIFIER_FLAGS` `filter_dest` and every
+    `planned` / `agenda` plus every `MODIFIER_FLAGS` `filter_dest` and every
     `ModifierArg.dest` carrying a `filter_word`, derived from the table
     rather than hard-coded, so a new filter is recorded for free — with
     `list` overridden to the normalised dotted name (`_list_name`), or

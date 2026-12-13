@@ -31,6 +31,7 @@ __all__ = [
     "render_error",
     "render_warning",
     "render_reminder",
+    "render_hidden",
 ]
 
 _console = Console()
@@ -78,8 +79,14 @@ def _task_rows(
         yield from _task_rows(item.children, prefix + ext, top=False)
 
 
-def _task_cell(item: TaskliItem, prefix: str, *, show_id: bool = True) -> Text:
-    """Build the Task cell: prefix, state marker, optional id, text, and ¶."""
+def _task_cell(
+    item: TaskliItem,
+    prefix: str,
+    *,
+    show_id: bool = True,
+    show_start: bool = True,
+) -> Text:
+    """Build the Task cell: prefix, marker, id, text, ¶, and start date."""
 
     result = Text()
     result.append(prefix, style="dim")
@@ -90,6 +97,9 @@ def _task_cell(item: TaskliItem, prefix: str, *, show_id: bool = True) -> Text:
     result.append(item.text, style="dim strike" if item.done else "")
     if item.description:
         result.append(" ¶", style="dim strike" if item.done else "dim")
+    if show_start and item.starts_after(today()):
+        start, _ = _attr_display("start_date", item)
+        result.append(f" (starts {start})", style="dim")
 
     return result
 
@@ -303,23 +313,13 @@ def _due_display(item: TaskliItem) -> tuple[str, str | None]:
     return _attr_display("due_date", item)
 
 
-def render_agenda(
-    rows: list[tuple[str, TaskliItem]], delimiter: str = "."
-) -> None:
-    """Print a chronological, cross-list table of due items.
-
-    Parameters
-    ----------
-    rows : list[tuple[str, TaskliItem]]
-        (list_name, item) pairs, in the order they should render.
-    delimiter : str, optional
-        Display delimiter for each row's list name, by default ".".
-    """
-
-    if not rows:
-        _console.print(Text("nothing on the agenda.", style="dim"))
-
-        return None
+def _agenda_table(
+    rows: list[tuple[str, TaskliItem]],
+    delimiter: str,
+    *,
+    planned: bool = False,
+) -> Table:
+    """Build one agenda section's table, with a Start column if planned."""
 
     priority_attr = registry.ATTRIBUTES["priority"]
     assert priority_attr.column_header is not None
@@ -330,6 +330,8 @@ def render_agenda(
     table.add_column(
         priority_attr.column_header, justify=priority_attr.column_justify
     )
+    if planned:
+        table.add_column("Start")
     table.add_column("Due")
 
     display_names: dict[str, str] = {}
@@ -338,12 +340,51 @@ def render_agenda(
             display_names[name] = TaskliList(name=name).display_name(delimiter)
 
         label, label_style = _attr_display("priority", item)
-        priority = _span(label, label_style) if label_style else label
+        cells: list[str | Text] = [
+            display_names[name],
+            _task_cell(item, "", show_start=not planned),
+            _span(label, label_style) if label_style else label,
+        ]
+        if planned:
+            start, _ = _attr_display("start_date", item)
+            cells.append(start)
         formatted, style = _due_display(item)
-        due = _span(formatted, style) if style else formatted
-        table.add_row(display_names[name], _task_cell(item, ""), priority, due)
+        cells.append(_span(formatted, style) if style else formatted)
+        table.add_row(*cells)
 
-    _console.print(table)
+    return table
+
+
+def render_agenda(
+    due: list[tuple[str, TaskliItem]],
+    planned: list[tuple[str, TaskliItem]],
+    delimiter: str = ".",
+) -> None:
+    """Print cross-list tables of due items and of items about to start.
+
+    Parameters
+    ----------
+    due : list[tuple[str, TaskliItem]]
+        (list_name, item) pairs, in the order they should render.
+    planned : list[tuple[str, TaskliItem]]
+        (list_name, item) pairs for the planned section, in order. The
+        sections are labeled only when this is non-empty.
+    delimiter : str, optional
+        Display delimiter for each row's list name, by default ".".
+    """
+
+    if not due and not planned:
+        _console.print(Text("nothing on the agenda.", style="dim"))
+
+        return None
+
+    if due:
+        if planned:
+            _console.print(_span("due", "bold"))
+        _console.print(_agenda_table(due, delimiter))
+    if planned:
+        _console.print(_span("planned", "bold"))
+        _console.print(_agenda_table(planned, delimiter, planned=True))
 
     return None
 
@@ -389,10 +430,10 @@ def render_trash(entries: list[TrashEntry], delimiter: str = ".") -> None:
     return None
 
 
-def _relative_due(due: datetime) -> str:
-    """Return a human phrase for a due date relative to today."""
+def _relative_day(value: datetime) -> str:
+    """Return a human phrase for a date relative to today."""
 
-    delta = (due.date() - today()).days
+    delta = (value.date() - today()).days
     if delta == 0:
         return "today"
     if delta == 1:
@@ -434,9 +475,14 @@ def render_item_details(
     ]
     if item.tags:
         meta_rows.append(("tags", ", ".join(item.tags)))
+    if item.start_date is not None:
+        start, _ = _attr_display("start_date", item)
+        meta_rows.append(
+            ("start", f"{start} ({_relative_day(item.start_date)})")
+        )
     if item.due_date is not None:
         formatted, due_style = _due_display(item)
-        due_value = f"{formatted} ({_relative_due(item.due_date)})"
+        due_value = f"{formatted} ({_relative_day(item.due_date)})"
         meta_rows.append(
             ("due", _span(due_value, due_style) if due_style else due_value)
         )
@@ -606,5 +652,25 @@ def render_reminder(overdue: int, due_today: int) -> None:
     message = ", ".join(parts)
 
     _err_console.print(Text.assemble(("⚠", "bold yellow"), f"  {message}"))
+
+    return None
+
+
+def render_hidden(count: int) -> None:
+    """Print a dim hint that a view left planned tasks out.
+
+    Parameters
+    ----------
+    count : int
+        The number of hidden planned tasks.
+    """
+
+    noun, pronoun = ("task", "it") if count == 1 else ("tasks", "them")
+    _console.print(
+        Text(
+            f"{count} planned {noun} hidden (--planned shows {pronoun}).",
+            style="dim",
+        )
+    )
 
     return None

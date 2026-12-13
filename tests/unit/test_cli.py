@@ -10,6 +10,7 @@ from taskli.cli import (
     MODIFIER_FLAGS,
     _complete_due_keywords,
     _complete_list_names,
+    _complete_start_keywords,
     _register_modifier_args,
     main,
 )
@@ -1192,6 +1193,321 @@ class TestDue:
         assert texts == ["soon", "later", "whenever"]
 
 
+class TestStart:
+    def test_add_sets_start(self, taskli_env):
+        expected = date.today() + timedelta(days=3)
+
+        exit_code = main(["work", "-a", "alpha", "--start", "3 days"])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.start_date.date() == expected
+        assert item.due_date is None
+
+    def test_edit_sets_start(self, taskli_env):
+        main(["work", "-a", "alpha", "--due", "tomorrow"])
+        expected = date.today() + timedelta(days=1)
+
+        exit_code = main(["work", "-e", "1", "--start", "tomorrow"])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.start_date.date() == expected
+        assert item.due_date.date() == expected
+
+    @pytest.mark.parametrize(
+        "start_args",
+        [["--start", "none"], ["--start", ""], ["--start"]],
+        ids=["none", "empty", "bare"],
+    )
+    def test_add_clear_token_leaves_start_unset(self, taskli_env, start_args):
+        exit_code = main(["work", "-a", "alpha", *start_args])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.text == "alpha"
+        assert item.start_date is None
+
+    @pytest.mark.parametrize(
+        "start_args",
+        [["--start", "none"], ["--start", ""], ["--start"]],
+        ids=["none", "empty", "bare"],
+    )
+    def test_edit_clear_token_clears_start(self, taskli_env, start_args):
+        main(["work", "-a", "alpha", "--start", "3 days"])
+
+        exit_code = main(["work", "-e", "1", *start_args])
+
+        assert exit_code == 0
+        assert load_list(taskli_env, "work").items[0].start_date is None
+
+    def test_rejects_unparseable_value(self, taskli_env, capsys):
+        exit_code = main(["work", "-a", "alpha", "--start", "someday"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "MM-DD-YYYY" in captured.err
+        assert not list_file_path(taskli_env, "work").exists()
+
+    def test_view_hides_planned(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--start", "3 days"])
+        main(["work", "-a", "charlie", "--start", "tomorrow"])
+        capsys.readouterr()
+
+        exit_code = main(["work"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "bravo" not in captured.out
+        assert "charlie" not in captured.out
+        assert captured.out.endswith(
+            "2 planned tasks hidden (--planned shows them).\n"
+        )
+
+    def test_view_shows_item_starting_today(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--start", "today"])
+        capsys.readouterr()
+
+        exit_code = main(["work"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "hidden" not in captured.out
+
+    def test_view_hides_planned_subtask_alone(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--under", "1", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "bravo" not in captured.out
+        assert "1 planned task hidden (--planned shows it)." in captured.out
+
+    def test_hint_counts_only_filter_matches(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--tag", "x"])
+        main(["work", "-a", "bravo", "--tag", "x", "--start", "3 days"])
+        main(["work", "-a", "charlie", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--tag", "x"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "1 planned task hidden (--planned shows it)." in captured.out
+
+    def test_hint_spans_all_lists(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--start", "3 days"])
+        main(["home", "-a", "bravo", "--start", "3 days"])
+        main(["home", "-a", "charlie"])
+        capsys.readouterr()
+
+        exit_code = main(["--all"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "charlie" in captured.out
+        assert captured.out.endswith(
+            "2 planned tasks hidden (--planned shows them).\n"
+        )
+
+    def test_hint_follows_no_match_message(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--tag", "x", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--all", "--tag", "x"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "no items match the given filter.",
+            "1 planned task hidden (--planned shows it).",
+        ]
+
+    def test_hint_follows_no_match_message_across_lists(
+        self, taskli_env, capsys
+    ):
+        main(["work", "-a", "alpha", "--tag", "x", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["--all", "--tag", "x"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "no items match the given filter.",
+            "1 planned task hidden (--planned shows it).",
+        ]
+
+    def test_planned_shows_only_planned(self, taskli_env, capsys):
+        start = date.today() + timedelta(days=3)
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--planned"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert f"bravo (starts {start.isoformat()})" in captured.out
+        assert "alpha" not in captured.out
+        assert "hidden" not in captured.out
+
+    def test_planned_keeps_ancestors(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--under", "1", "--start", "3 days"])
+        main(["work", "-a", "charlie", "--under", "1"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--planned"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "bravo" in captured.out
+        assert "charlie" not in captured.out
+
+    def test_planned_combines_with_tag(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--tag", "x"])
+        main(["work", "-a", "bravo", "--tag", "x", "--start", "3 days"])
+        main(["work", "-a", "charlie", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--planned", "--tag", "x"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "bravo" in captured.out
+        assert "alpha" not in captured.out
+        assert "charlie" not in captured.out
+
+    def test_planned_all_spans_lists(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--start", "3 days"])
+        main(["home", "-a", "bravo", "--start", "3 days"])
+        main(["errands", "-a", "charlie"])
+        capsys.readouterr()
+
+        exit_code = main(["--planned", "--all"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "bravo" in captured.out
+        assert "errands" not in captured.out
+
+    def test_planned_all_without_match(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+
+        exit_code = main(["--planned", "--all"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "no items match the given filter."
+        ]
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            (
+                ["work", "-a", "x", "--planned"],
+                "--planned is not valid with -a/--add.",
+            ),
+            (
+                ["work", "-e", "1", "--planned"],
+                "--planned is not valid with -e/--edit.",
+            ),
+            (
+                ["--agenda", "--planned"],
+                "--planned is not valid with --agenda.",
+            ),
+            (
+                ["work", "--start", "today"],
+                "--start is not valid with the default view.",
+            ),
+            (
+                ["work", "--start"],
+                "--start is not valid with the default view.",
+            ),
+            (
+                ["work", "-d", "1", "--start", "today"],
+                "--start is not valid with -d/-i/-u/-rm.",
+            ),
+        ],
+        ids=[
+            "add-planned",
+            "edit-planned",
+            "agenda-planned",
+            "view-start",
+            "view-bare-start",
+            "done-start",
+        ],
+    )
+    def test_rejected_where_not_valid(
+        self, taskli_env, capsys, argv, expected
+    ):
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert expected in captured.err
+
+    def test_details_show_start(self, taskli_env, capsys):
+        start = date.today() + timedelta(days=3)
+        main(["work", "-a", "alpha", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-D", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert f"{start.isoformat()} (in 3 days)" in captured.out
+
+    def test_agenda_lists_planned_after_due(self, taskli_env, capsys):
+        start = date.today() + timedelta(days=3)
+        main(["work", "-a", "alpha", "--start", "3 days"])
+        main(["home", "-a", "bravo", "--due", "today"])
+        main(["home", "-a", "charlie", "--start", "30 days"])
+        capsys.readouterr()
+
+        exit_code = main(["--agenda", "week"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        lines = [line.rstrip() for line in captured.out.splitlines()]
+        assert lines.index("due") < lines.index("planned")
+        assert captured.out.index("bravo") < captured.out.index("alpha")
+        assert start.isoformat() in captured.out
+        assert "charlie" not in captured.out
+
+    def test_reminder_skips_planned(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "--due", "today", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.err == ""
+
+    def test_list_mode_shows_added_planned(self, after_change_list, capsys):
+        exit_code = main(["work", "-a", "alpha", "--start", "3 days"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "added #1 to 'work'" in captured.out
+        assert "alpha (starts" in captured.out
+        assert "hidden" not in captured.out
+
+
 class TestReminders:
     def test_banner_on_view_with_overdue_item(self, taskli_env, capsys):
         past = (date.today() - timedelta(days=1)).strftime("%m-%d-%Y")
@@ -1973,6 +2289,36 @@ class TestAfterChange:
         assert "Priority" in captured.out
         assert "bravo" not in captured.out
 
+    def test_last_view_replays_planned_view(self, taskli_env, capsys):
+        main(["--config", "after_change", "last-view"])
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--start", "3 days"])
+        main(["work", "--planned"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-d", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.startswith("✓ done 1 alpha (work)\n")
+        assert "bravo (starts" in captured.out
+        assert captured.out.count("alpha") == 1
+
+    def test_last_view_record_without_planned_key(self, taskli_env, capsys):
+        main(["--config", "after_change", "last-view"])
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--start", "3 days"])
+        save_last_view(taskli_env, {"op": "view", "list": "work"})
+        capsys.readouterr()
+
+        exit_code = main(["work", "-d", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.count("alpha") == 2
+        assert "bravo" not in captured.out
+        assert "1 planned task hidden" in captured.out
+
     def test_last_view_without_record_prints_line(self, taskli_env, capsys):
         main(["--config", "after_change", "last-view"])
         main(["work", "-a", "alpha"])
@@ -2196,6 +2542,8 @@ class TestTrash:
             ["--due", "today"],
             ["--today"],
             ["--undated"],
+            ["--start", "today"],
+            ["--planned"],
             ["--text", "x"],
             ["--desc", "x"],
             ["--color", "teal"],
@@ -2209,6 +2557,8 @@ class TestTrash:
             "due",
             "today",
             "undated",
+            "start",
+            "planned",
             "text",
             "desc",
             "color",
@@ -3798,3 +4148,12 @@ class TestCompletion:
         assert "monday" in keywords
         assert "none" in keywords
         assert ("overdue" in keywords) is expects_overdue
+
+    def test_complete_start_keywords(self):
+        keywords = _complete_start_keywords("", argparse.Namespace())
+
+        assert "today" in keywords
+        assert "next-week" in keywords
+        assert "monday" in keywords
+        assert "none" in keywords
+        assert "overdue" not in keywords

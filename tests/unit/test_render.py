@@ -11,6 +11,7 @@ from taskli.render import (
     render_agenda,
     render_change,
     render_error,
+    render_hidden,
     render_item_details,
     render_items,
     render_list_names,
@@ -145,6 +146,49 @@ class TestRenderItems:
         row = next(line for line in out.splitlines() if "wash up" in line)
         assert "¶" not in row
 
+    def test_planned_item_shows_start_after_pilcrow(self, capsys, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        todo = TaskliList(name="chores")
+        add_item(
+            todo,
+            "wash up",
+            description="scrub the tub",
+            start_date=datetime(2026, 12, 20),
+        )
+
+        render_items("chores", todo.items)
+
+        assert "wash up ¶ (starts 2026-12-20)" in capsys.readouterr().out
+
+    def test_start_suffix_dim(self, recording_console, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up", start_date=datetime(2026, 12, 20))
+
+        render_items("chores", todo.items)
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[2m (starts 2026-12-20)" in out
+
+    def test_started_item_omits_start(self, capsys, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up", start_date=datetime(2026, 12, 13))
+
+        render_items("chores", todo.items)
+
+        assert "starts" not in capsys.readouterr().out
+
+    def test_done_item_omits_start(self, capsys, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up", start_date=datetime(2026, 12, 20))
+        todo.mark_done("1")
+
+        render_items("chores", todo.items)
+
+        assert "starts" not in capsys.readouterr().out
+
 
 class TestRenderListTree:
     def test_unrelated_lists_get_own_trees(self, capsys):
@@ -217,6 +261,26 @@ class TestRenderReminder:
         assert "\x1b[1;33m" in out
 
 
+class TestRenderHidden:
+    def test_singular(self, capsys):
+        render_hidden(1)
+
+        out = capsys.readouterr().out
+        assert out == "1 planned task hidden (--planned shows it).\n"
+
+    def test_plural(self, capsys):
+        render_hidden(2)
+
+        out = capsys.readouterr().out
+        assert out == "2 planned tasks hidden (--planned shows them).\n"
+
+    def test_dim(self, recording_console):
+        render_hidden(1)
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[2m1 planned task hidden" in out
+
+
 class TestRenderError:
     def test_bold_red_prefix(self, recording_err_console):
         render_error("boom")
@@ -247,7 +311,7 @@ class TestRenderValue:
 
 class TestRenderAgenda:
     def test_empty_rows_prints_dim_message(self, capsys):
-        render_agenda([])
+        render_agenda([], [])
 
         out = capsys.readouterr().out
         assert "nothing on the agenda." in out
@@ -257,7 +321,7 @@ class TestRenderAgenda:
         work.add_item("chores")
         item = add_subtask(work, "1", "ship", due_date=datetime(2026, 9, 10))
 
-        render_agenda([("work", item)])
+        render_agenda([("work", item)], [])
 
         out = capsys.readouterr().out
         assert "work" in out
@@ -269,7 +333,7 @@ class TestRenderAgenda:
         work = TaskliList(name="work.meetings")
         item = add_item(work, "sync", due_date=datetime(2026, 9, 10))
 
-        render_agenda([("work.meetings", item)], delimiter="/")
+        render_agenda([("work.meetings", item)], [], delimiter="/")
 
         out = capsys.readouterr().out
         assert "work/meetings" in out
@@ -283,7 +347,7 @@ class TestRenderAgenda:
             description="agenda notes",
         )
 
-        render_agenda([("work", item)])
+        render_agenda([("work", item)], [])
 
         out = capsys.readouterr().out
         row = next(line for line in out.splitlines() if "sync" in line)
@@ -297,7 +361,7 @@ class TestRenderAgenda:
         overdue = add_item(work, "late", due_date=datetime(2026, 9, 6))
         due_today = add_item(work, "today", due_date=datetime(2026, 9, 7))
 
-        render_agenda([("work", overdue), ("work", due_today)])
+        render_agenda([("work", overdue), ("work", due_today)], [])
 
         lines = recording_console.export_text(styles=True).splitlines()
         overdue_line = next(line for line in lines if "2026-09-06" in line)
@@ -309,7 +373,7 @@ class TestRenderAgenda:
         work = TaskliList(name="work")
         item = add_item(work, "sync", due_date=datetime(2026, 9, 10))
 
-        render_agenda([("work", item)])
+        render_agenda([("work", item)], [])
 
         header = next(
             line
@@ -334,7 +398,7 @@ class TestRenderAgenda:
             due_date=datetime(2026, 9, 11),
         )
 
-        render_agenda([("work", urgent), ("work", chill)])
+        render_agenda([("work", urgent), ("work", chill)], [])
 
         lines = capsys.readouterr().out.splitlines()
         assert "high" in next(line for line in lines if "urgent" in line)
@@ -355,13 +419,84 @@ class TestRenderAgenda:
             due_date=datetime(2026, 9, 11),
         )
 
-        render_agenda([("work", urgent), ("work", chill)])
+        render_agenda([("work", urgent), ("work", chill)], [])
 
         lines = recording_console.export_text(styles=True).splitlines()
         urgent_line = next(line for line in lines if "urgent" in line)
         chill_line = next(line for line in lines if "chill" in line)
         assert "\x1b[31mhigh\x1b[0m" in urgent_line
         assert "\x1b[32mlow\x1b[0m" in chill_line
+
+    def test_due_only_prints_bare_table(self, capsys):
+        work = TaskliList(name="work")
+        item = add_item(
+            work,
+            "ship",
+            priority=Priority.HIGH,
+            due_date=datetime(2026, 9, 10),
+        )
+
+        render_agenda([("work", item)], [])
+
+        assert capsys.readouterr().out.splitlines() == [
+            "┏━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┓",
+            "┃ List ┃ Task      ┃ Priority ┃ Due        ┃",
+            "┡━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━┩",
+            "│ work │ ☐ 1. ship │ high     │ 2026-09-10 │",
+            "└──────┴───────────┴──────────┴────────────┘",
+        ]
+
+    def test_planned_only_prints_one_section(self, capsys, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 9, 7))
+        work = TaskliList(name="work")
+        item = add_item(
+            work,
+            "ship",
+            priority=Priority.HIGH,
+            start_date=datetime(2026, 9, 10),
+        )
+
+        render_agenda([], [("work", item)])
+
+        assert capsys.readouterr().out.splitlines() == [
+            "planned",
+            "┏━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━┓",
+            "┃ List ┃ Task      ┃ Priority ┃ Start      ┃ Due ┃",
+            "┡━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━┩",
+            "│ work │ ☐ 1. ship │ high     │ 2026-09-10 │     │",
+            "└──────┴───────────┴──────────┴────────────┴─────┘",
+        ]
+
+    def test_both_sections_labeled_bold(self, recording_console, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 9, 7))
+        work = TaskliList(name="work")
+        due = add_item(work, "ship", due_date=datetime(2026, 9, 8))
+        planned = add_item(work, "later", start_date=datetime(2026, 9, 9))
+
+        render_agenda([("work", due)], [("work", planned)])
+
+        lines = recording_console.export_text(styles=True).splitlines()
+        ship = next(i for i, line in enumerate(lines) if "ship" in line)
+        later = next(i for i, line in enumerate(lines) if "later" in line)
+        assert lines.index("\x1b[1mdue\x1b[0m") < ship
+        assert ship < lines.index("\x1b[1mplanned\x1b[0m") < later
+
+    def test_planned_due_date_keeps_style(
+        self, recording_console, monkeypatch
+    ):
+        freeze_today(monkeypatch, date(2026, 9, 7))
+        work = TaskliList(name="work")
+        item = add_item(
+            work,
+            "ship",
+            start_date=datetime(2026, 9, 8),
+            due_date=datetime(2026, 9, 7),
+        )
+
+        render_agenda([], [("work", item)])
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[33m2026-09-07\x1b[0m" in out
 
 
 class TestRenderTrash:
@@ -534,6 +669,40 @@ class TestRenderItemDetails:
         out = recording_console.export_text()
         assert due.date().isoformat() in out
         assert hint in out
+
+    def test_start_row_before_due(self, recording_console, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        work = TaskliList(name="work")
+        add_item(
+            work,
+            "ship",
+            start_date=datetime(2026, 12, 20),
+            due_date=datetime(2026, 12, 23),
+        )
+
+        render_item_details(work, work.items[0])
+
+        out = recording_console.export_text()
+        assert "2026-12-20 (in 7 days)" in out
+        assert out.index("start ") < out.index("due ")
+
+    def test_start_row_shown_when_done(self, recording_console, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        work = TaskliList(name="work")
+        add_item(work, "ship", start_date=datetime(2026, 12, 12))
+        work.mark_done("1")
+
+        render_item_details(work, work.items[0])
+
+        assert "2026-12-12 (yesterday)" in recording_console.export_text()
+
+    def test_start_row_absent_without_start_date(self, recording_console):
+        work = TaskliList(name="work")
+        add_item(work, "ship")
+
+        render_item_details(work, work.items[0])
+
+        assert "start" not in recording_console.export_text()
 
     def test_done_item_header_struck(self, recording_console):
         work = TaskliList(name="work")

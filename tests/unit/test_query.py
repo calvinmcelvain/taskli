@@ -12,7 +12,9 @@ from taskli.models.query import (
     Filter,
     Sort,
     agenda_criteria,
+    agenda_end,
     due_to_criteria,
+    planned_criteria,
 )
 from taskli.models.tasks import TaskliList
 from utils import add_item, freeze_today
@@ -438,3 +440,40 @@ class TestAgendaCriteria:
 
         with pytest.raises(InvalidModifierValueError):
             agenda_criteria("someday", include_overdue=False)
+
+
+class TestAgendaEnd:
+    @pytest.mark.parametrize(
+        ("window", "expected"),
+        [
+            ("today", date(2026, 3, 10)),
+            ("week", date(2026, 3, 17)),
+            ("3", date(2026, 3, 13)),
+            ("overdue", None),
+        ],
+        ids=["today", "week", "n-days", "overdue"],
+    )
+    def test_returns_last_included_day(self, monkeypatch, window, expected):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+
+        assert agenda_end(window) == expected
+
+    def test_rejects_unparseable_token(self):
+        with pytest.raises(InvalidModifierValueError):
+            agenda_end("someday")
+
+
+class TestPlannedCriteria:
+    def test_keeps_not_done_items_starting_today_or_later(self, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+        todo = TaskliList(name="t")
+        add_item(todo, "past", start_date=datetime(2026, 3, 9))
+        add_item(todo, "now", start_date=datetime(2026, 3, 10))
+        add_item(todo, "soon", start_date=datetime(2026, 3, 11))
+        add_item(todo, "none")
+        done = add_item(todo, "done", start_date=datetime(2026, 3, 11))
+        todo.mark_done(done.id)
+
+        result = Filter(planned_criteria()).apply(todo.items)
+
+        assert [i.text for i in result] == ["now", "soon"]

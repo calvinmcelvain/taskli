@@ -1,6 +1,6 @@
 """Tasks & task list models."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, field_serializer, field_validator
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_serializer, field_validator
 from ..exceptions import InvalidReparentError, ItemNotFoundError
 from . import registry
 from .attributes import Color, Priority, Status
+from .dates import today
 from .paths import path_key
 from .query import Filter, Sort
 
@@ -24,6 +25,7 @@ class TaskliItem(BaseModel):
     modified_at: datetime | None = None
     completed_at: datetime | None = None
     due_date: datetime | None = None
+    start_date: datetime | None = None
     description: str | None = None
     children: list["TaskliItem"] = Field(default_factory=list)
 
@@ -53,6 +55,27 @@ class TaskliItem(BaseModel):
         """
 
         return self.status == Status.DONE
+
+    def starts_after(self, day: date) -> bool:
+        """Whether the item is not done and starts later than ``day``.
+
+        Parameters
+        ----------
+        day : date
+            The calendar day to compare against.
+
+        Returns
+        -------
+        bool
+            True if the item is still planned as of ``day``; an item
+            with no start date never is.
+        """
+
+        return (
+            not self.done
+            and self.start_date is not None
+            and self.start_date.date() > day
+        )
 
 
 TaskliItem.model_rebuild()
@@ -156,6 +179,14 @@ def _done_roots(items: list[TaskliItem]) -> list[TaskliItem]:
     return roots
 
 
+def _narrowed(item: TaskliItem, children: list[TaskliItem]) -> TaskliItem:
+    """Copy ``item`` with ``children`` and its own ``tags`` list."""
+
+    return item.model_copy(
+        update={"children": children, "tags": list(item.tags)}
+    )
+
+
 def _filter_tree(
     items: list[TaskliItem], item_filter: Filter
 ) -> list[TaskliItem]:
@@ -170,10 +201,49 @@ def _filter_tree(
     for item in items:
         kept_children = _filter_tree(item.children, item_filter)
         if item_filter.matches(item) or kept_children:
-            narrowed = item.model_copy(
-                update={"children": kept_children, "tags": list(item.tags)}
-            )
-            kept.append(narrowed)
+            kept.append(_narrowed(item, kept_children))
+
+    return kept
+
+
+def _started_tree(items: list[TaskliItem], day: date) -> list[TaskliItem]:
+    """Copy items, dropping every subtree whose root starts after ``day``."""
+
+    return [
+        _narrowed(item, _started_tree(item.children, day))
+        for item in items
+        if not item.starts_after(day)
+    ]
+
+
+def _planned_roots(items: list[TaskliItem], day: date) -> list[TaskliItem]:
+    """Return the topmost items starting after ``day``, in pre-order."""
+
+    roots: list[TaskliItem] = []
+    for item in items:
+        if item.starts_after(day):
+            roots.append(item)
+        else:
+            roots.extend(_planned_roots(item.children, day))
+
+    return roots
+
+
+def _planned_tree(
+    items: list[TaskliItem], item_filter: Filter, day: date
+) -> list[TaskliItem]:
+    """Copy the filtered planned subtrees along with their ancestors."""
+
+    kept: list[TaskliItem] = []
+    for item in items:
+        if item.starts_after(day):
+            kept.extend(_filter_tree([item], item_filter))
+            continue
+
+        # an ancestor's own match doesn't count, since it isn't planned.
+        kept_children = _planned_tree(item.children, item_filter, day)
+        if kept_children:
+            kept.append(_narrowed(item, kept_children))
 
     return kept
 
@@ -570,7 +640,27 @@ class TaskliList(BaseModel):
 
         return item
 
-    def filtered_items(self, item_filter: Filter) -> list[TaskliItem]:
+    def started_items(self, day: date) -> list[TaskliItem]:
+        """Return fresh copies of the items that have started by ``day``.
+
+        An item starting after ``day`` is dropped with its whole subtree.
+
+        Parameters
+        ----------
+        day : date
+            The last calendar day a start date may fall on.
+
+        Returns
+        -------
+        list[TaskliItem]
+            The remaining items as independent copies.
+        """
+
+        return _started_tree(self.items, day)
+
+    def filtered_items(
+        self, item_filter: Filter, *, planned: bool | None = None
+    ) -> list[TaskliItem]:
         """Return a forest of fresh copies narrowed to matching subtrees.
 
         An item is kept when it matches ``item_filter`` or any of its
@@ -582,6 +672,10 @@ class TaskliList(BaseModel):
         ----------
         item_filter : Filter
             The filter to apply; an empty filter keeps every item.
+        planned : bool | None, optional
+            ``False`` drops the subtrees of items starting after today,
+            and ``True`` keeps only those subtrees, along with their
+            ancestors. By default ``None``, ignoring start dates.
 
         Returns
         -------
@@ -589,7 +683,33 @@ class TaskliList(BaseModel):
             The matching items as independent copies.
         """
 
-        return _filter_tree(self.items, item_filter)
+        if planned is None:
+            return _filter_tree(self.items, item_filter)
+        if planned:
+            return _planned_tree(self.items, item_filter, today())
+
+        return _filter_tree(self.started_items(today()), item_filter)
+
+    def planned_count(self, item_filter: Filter) -> int:
+        """Count the planned subtrees with an item matching a filter.
+
+        Parameters
+        ----------
+        item_filter : Filter
+            The filter to apply; an empty filter counts every planned
+            subtree.
+
+        Returns
+        -------
+        int
+            The number of topmost items starting after today whose
+            subtree has a match.
+        """
+
+        return sum(
+            any(item_filter.matches(node) for node in walk_items([root]))
+            for root in _planned_roots(self.items, today())
+        )
 
     def add_tags(self, item_id: str | int, tags: list[str]) -> TaskliItem:
         """Append new tags to an item's existing tags, deduplicated.
