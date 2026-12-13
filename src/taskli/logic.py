@@ -7,11 +7,14 @@ from functools import wraps
 from pathlib import Path
 from typing import NamedTuple, cast
 
-from .env import resolve_storage_dir
+from .env import TRASH_FILE_NAME, resolve_storage_dir
 from .exceptions import (
     InvalidModifierValueError,
     ItemNotFoundError,
+    NothingToUndoError,
     TaskliError,
+    UndoConflictError,
+    UndoInterruptedError,
 )
 from .hierarchy import ancestor_chain, descendant_list_names
 from .models import registry
@@ -26,16 +29,23 @@ from .models.query import (
 )
 from .models.tasks import TaskliItem, TaskliList, walk_items
 from .models.trash import Trash, TrashEntry
+from .models.undo import FileState
 from .storage import (
+    apply_undo,
+    clear_undo,
     create_list,
     delete_list,
+    extend_undo,
     list_all_lists,
     load_config,
     load_last_view,
     load_list,
     load_or_create_list,
     load_trash,
+    load_undo,
     migrate_all,
+    read_file_states,
+    record_undo,
     rename_list,
     resort_all_lists,
     save_config,
@@ -59,6 +69,8 @@ class CommandResult:
     messages: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     changes: list[Change] = field(default_factory=list)
+    # what undoing the command reports, when that isn't ``messages``.
+    undo_messages: list[str] = field(default_factory=list)
     exit_code: int = 0
     item_view: TaskliList | None = None
     tree_view: list[TaskliList] | None = None
@@ -68,7 +80,8 @@ def _locked[**P, R](func: Callable[P, R]) -> Callable[P, R]:
     """Run the whole of ``func`` while holding the storage lock.
 
     The lock is not re-entrant, so a locked function must not call
-    another one.
+    another one. A command that ``undo`` should revert uses ``_undoable``
+    instead.
     """
 
     @wraps(func)
@@ -77,6 +90,63 @@ def _locked[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             return func(*args, **kwargs)
 
     return wrapper
+
+
+def _undoable[**P](
+    func: Callable[P, CommandResult],
+) -> Callable[P, CommandResult]:
+    """Run ``func`` like ``_locked``, and record its changes for ``undo``."""
+
+    @wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> CommandResult:
+        storage_dir = resolve_storage_dir()
+        with storage_lock(storage_dir):
+            # create a missing config now, so it isn't recorded as a file
+            # the command created.
+            _undo_depth(storage_dir)
+            before = read_file_states(storage_dir)
+
+            try:
+                result = func(*args, **kwargs)
+            except BaseException:
+                # a failed or interrupted command can leave changes behind.
+                _record_changes(storage_dir, before, [])
+                raise
+
+            messages = result.undo_messages or result.messages
+            if not _record_changes(storage_dir, before, messages):
+                result.warnings.append(
+                    "could not save the full undo history; 'tk --undo' may "
+                    "revert only part of this command, or an earlier one."
+                )
+
+            return result
+
+    return wrapper
+
+
+def _undo_depth(storage_dir: Path) -> int | None:
+    """Return the configured undo depth, or None if the config won't load."""
+
+    try:
+        return load_config(storage_dir).undo_depth
+    except (OSError, TaskliError):
+        return None
+
+
+def _record_changes(
+    storage_dir: Path,
+    before: dict[str, FileState | None],
+    messages: list[str],
+) -> bool:
+    """Record the changes since ``before``, returning whether it worked."""
+
+    # read after the command, so a new depth applies at once.
+    depth = _undo_depth(storage_dir)
+    if depth is None:
+        return False
+
+    return record_undo(storage_dir, before, messages, depth)
 
 
 def storage_path() -> Path:
@@ -166,7 +236,7 @@ def _per_item(typed: dict[str, object]) -> dict[str, object]:
     }
 
 
-@_locked
+@_undoable
 def add(
     list_name: str,
     texts: list[str],
@@ -230,7 +300,7 @@ def add(
     return result
 
 
-@_locked
+@_undoable
 def set_list_color(name: str, color: str, config: Config) -> CommandResult:
     """Recolor an existing list.
 
@@ -258,7 +328,7 @@ def set_list_color(name: str, color: str, config: Config) -> CommandResult:
     return _mutate(name, mutate_fn)
 
 
-@_locked
+@_undoable
 def edit(
     list_name: str,
     item_ids: list[str],
@@ -478,7 +548,7 @@ def _send_to_trash(
     return None
 
 
-@_locked
+@_undoable
 def batch_actions(
     list_name: str,
     config: Config,
@@ -607,7 +677,7 @@ def trash_entries() -> list[TrashEntry]:
     return load_trash(resolve_storage_dir()).entries
 
 
-@_locked
+@_undoable
 def restore(numbers: list[str], config: Config) -> CommandResult:
     """Put items from the trash back in the lists they came from.
 
@@ -682,7 +752,7 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
     return result
 
 
-@_locked
+@_undoable
 def move(
     list_name: str,
     target_name: str,
@@ -746,7 +816,7 @@ def move(
     return result
 
 
-@_locked
+@_undoable
 def copy(
     list_name: str,
     target_name: str,
@@ -825,7 +895,7 @@ def _prune_list(
     return task_list.prune()
 
 
-@_locked
+@_undoable
 def prune(
     list_name: str,
     prune_all: bool,
@@ -875,9 +945,10 @@ def prune(
         save_list(storage_dir, task_list)
 
         display_name = task_list.display_name(config.sublist_delimiter)
-        result.messages.append(
-            f"pruned {len(removed)} item(s) from '{display_name}'."
-        )
+        message = f"pruned {len(removed)} item(s) from '{display_name}'."
+        result.messages.append(message)
+        if removed:
+            result.undo_messages.append(message)
         result.changes.extend(
             Change("pruned", item.id, item.text, display_name)
             for item in removed
@@ -886,7 +957,7 @@ def prune(
     return result
 
 
-@_locked
+@_undoable
 def new_list(name: str, color: str | None, config: Config) -> CommandResult:
     """Create and persist a new, empty list.
 
@@ -917,7 +988,7 @@ def new_list(name: str, color: str | None, config: Config) -> CommandResult:
     )
 
 
-@_locked
+@_undoable
 def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
     """Rename a list and its descendants, updating references to them.
 
@@ -1031,7 +1102,7 @@ def delete_prompt(name: str, config: Config) -> str:
     )
 
 
-@_locked
+@_undoable
 def delete_confirmed(name: str, config: Config) -> CommandResult:
     """Delete a list and its descendants after confirmation.
 
@@ -1064,7 +1135,7 @@ def delete_confirmed(name: str, config: Config) -> CommandResult:
     return CommandResult(messages=[message])
 
 
-@_locked
+@_undoable
 def set_config(key: str, value: str) -> CommandResult:
     """Set a config value, resorting every list if the sort changed.
 
@@ -1096,6 +1167,66 @@ def set_config(key: str, value: str) -> CommandResult:
 
 
 @_locked
+def undo() -> CommandResult:
+    """Revert the file changes of the last recorded command.
+
+    Returns
+    -------
+    CommandResult
+        One message per message recorded for the reverted command, or a
+        single generic one when there were none, plus every changed list that
+        still exists as the tree view.
+
+    Notes
+    -----
+    Undoing is not recorded itself, so calling this again steps back
+    further. Nothing is changed when a file has changed since the command
+    was recorded. An undo that fails partway can be run again.
+    """
+
+    storage_dir = resolve_storage_dir()
+    entry = load_undo(storage_dir)
+    if entry is None:
+        raise NothingToUndoError("nothing to undo.")
+
+    # the entry's own names rather than a folder scan's, which can differ
+    # in case from the file they reach.
+    conflicts = entry.conflicts(read_file_states(storage_dir, entry.files))
+    if conflicts:
+        names = ", ".join(f"'{name}'" for name in conflicts)
+        raise UndoConflictError(
+            f"changed since the last recorded command: {names}; "
+            "nothing was undone."
+        )
+
+    try:
+        apply_undo(storage_dir, entry)
+    except OSError as e:
+        raise UndoInterruptedError(
+            f"could not finish undoing ({e}); some files may already be "
+            "restored. Run 'tk --undo' again."
+        ) from e
+
+    result = CommandResult(
+        messages=[f"undid: {message}" for message in entry.messages]
+        or ["undid the last change."]
+    )
+
+    # only names still on disk: loading a missing default list creates it.
+    lists: list[TaskliList] = []
+    for name in list_all_lists(storage_dir):
+        if f"{name}.json" not in entry.files:
+            continue
+        try:
+            lists.append(load_list(storage_dir, name))
+        except TaskliError:
+            continue
+    result.tree_view = lists or None
+
+    return result
+
+
+@_locked
 def migrate() -> CommandResult:
     """Bring every on-disk list and config file up to the current schema.
 
@@ -1105,10 +1236,20 @@ def migrate() -> CommandResult:
         One message per migrated or already-current file, one warning per
         file whose JSON could not be read; ``exit_code`` is 1 when any
         file was unreadable.
+
+    Notes
+    -----
+    Migrating can't be undone. The undo history is cleared when any file
+    was migrated, since it holds copies on the old schema.
     """
 
+    storage_dir = resolve_storage_dir()
+    outcomes = migrate_all(storage_dir)
+    if any(outcome == "migrated" for _, outcome in outcomes):
+        clear_undo(storage_dir)
+
     result = CommandResult()
-    for name, outcome in migrate_all(resolve_storage_dir()):
+    for name, outcome in outcomes:
         if outcome == "migrated":
             result.messages.append(f"migrated '{name}'.")
         elif outcome == "current":
@@ -1264,12 +1405,25 @@ def _load_pruned(storage_dir: Path, name: str, config: Config) -> TaskliList:
     if not config.auto_prune or not task_list.done_subtrees():
         return task_list
 
+    # the list's own name, since that is the file `save_list` writes: on a
+    # case-insensitive filesystem `name` can reach it in another case.
+    file_names = (f"{task_list.name}.json", TRASH_FILE_NAME)
+
     with storage_lock(storage_dir):
-        # reload, since another command may have changed the list before
-        # this one got the lock, and saving the first copy would undo that.
-        task_list = load_list(storage_dir, name)
-        if _prune_list(storage_dir, task_list, config):
-            save_list(storage_dir, task_list)
+        before = read_file_states(storage_dir, file_names)
+
+        try:
+            # reload, since another command may have changed the list before
+            # this one got the lock, and saving the first copy would undo
+            # that.
+            task_list = load_list(storage_dir, name)
+            if _prune_list(storage_dir, task_list, config):
+                save_list(storage_dir, task_list)
+        finally:
+            # a view isn't undoable by itself, so its prune is undone
+            # together with the last command. a prune that failed partway
+            # counts too: left out, it would block undoing that command.
+            extend_undo(storage_dir, before, file_names)
 
     return task_list
 

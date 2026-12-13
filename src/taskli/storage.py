@@ -2,10 +2,10 @@
 
 import json
 import os
-import shutil
+import stat
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,12 +19,14 @@ from .env import (
     LAST_VIEW_FILE_NAME,
     LOCK_FILE_NAME,
     TRASH_FILE_NAME,
+    UNDO_DIR_NAME,
     scan_list_names,
 )
 from .exceptions import (
     CorruptedConfigFileError,
     CorruptedListFileError,
     CorruptedTrashFileError,
+    CorruptedUndoFileError,
     InvalidListNameError,
     ListAlreadyExistsError,
     ListNotFoundError,
@@ -40,6 +42,7 @@ from .models.config import Config
 from .models.query import Sort
 from .models.tasks import TaskliList
 from .models.trash import Trash
+from .models.undo import FileState, UndoEntry, diff_states
 
 # seconds to wait for another command to release the storage lock.
 LOCK_TIMEOUT = 10.0
@@ -214,7 +217,7 @@ def save_config(storage_dir: Path, config: Config) -> None:
     path = config_file_path(storage_dir)
     raw = config.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_CONFIG_VERSION
-    _atomic_write(path, json.dumps(raw, indent=2))
+    _atomic_write(path, json.dumps(raw, indent=2).encode())
 
     return None
 
@@ -257,7 +260,7 @@ def save_last_view(storage_dir: Path, view: dict[str, object]) -> None:
 
     path = last_view_file_path(storage_dir)
     try:
-        _atomic_write(path, json.dumps(view, indent=2))
+        _atomic_write(path, json.dumps(view, indent=2).encode())
     except OSError:
         return None
 
@@ -354,9 +357,291 @@ def save_trash(storage_dir: Path, trash: Trash) -> None:
 
     raw = trash.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_TRASH_VERSION
-    _atomic_write(trash_file_path(storage_dir), json.dumps(raw, indent=2))
+    _atomic_write(
+        trash_file_path(storage_dir), json.dumps(raw, indent=2).encode()
+    )
 
     return None
+
+
+def read_file_states(
+    storage_dir: Path, names: Iterable[str] | None = None
+) -> dict[str, FileState | None]:
+    """Read the raw contents of the config, trash, and list files.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    names : Iterable[str] | None, optional
+        The only file names to read, by default all of them.
+
+    Returns
+    -------
+    dict[str, FileState | None]
+        The existing files keyed by file name, with ``None`` for one that
+        could not be read.
+
+    Notes
+    -----
+    A file is keyed by the name asked for, even when a case-insensitive
+    filesystem stores it as another: `Work.json` finds `work.json`.
+    """
+
+    if names is None:
+        names = [
+            CONFIG_FILE_NAME,
+            TRASH_FILE_NAME,
+            *(f"{name}.json" for name in scan_list_names(storage_dir)),
+        ]
+    states: dict[str, FileState | None] = {}
+    for name in names:
+        path = storage_dir / name
+        try:
+            if not path.is_file():
+                continue
+
+            # latin-1 maps every byte to one character and back, so even a
+            # corrupted file can be restored exactly.
+            states[name] = FileState(
+                text=path.read_bytes().decode("latin-1"),
+                mode=stat.S_IMODE(path.stat().st_mode),
+            )
+        except OSError:
+            states[name] = None
+
+    return states
+
+
+def record_undo(
+    storage_dir: Path,
+    before: dict[str, FileState | None],
+    messages: list[str],
+    depth: int,
+) -> bool:
+    """Save an undo entry for the files changed since a snapshot.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    before : dict[str, FileState | None]
+        The files as `read_file_states` returned them before the change.
+    messages : list[str]
+        The messages describing the change.
+    depth : int
+        The number of entries to keep; ``0`` deletes them all.
+
+    Returns
+    -------
+    bool
+        False when the entry could not be written, old ones could not be
+        deleted, or a file could be read only before or only after the
+        change, so the entry may be missing it.
+
+    Notes
+    -----
+    Nothing is saved when no file changed. None of the undo functions
+    take the storage lock: the caller must already hold it.
+    """
+
+    try:
+        if depth == 0:
+            clear_undo(storage_dir)
+
+            return True
+
+        after = read_file_states(storage_dir)
+        changes = diff_states(before, after)
+        paths = _undo_entry_paths(storage_dir)
+        if changes:
+            number = int(paths[-1].stem) + 1 if paths else 1
+            path = storage_dir / UNDO_DIR_NAME / f"{number:08d}.json"
+
+            # private, since entries hold copies of possibly private lists.
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            _save_undo_entry(path, UndoEntry(messages=messages, files=changes))
+            paths.append(path)
+        for old_path in paths[:-depth]:
+            old_path.unlink(missing_ok=True)
+    except OSError:
+        return False
+
+    # a file unreadable both before and after is most likely untouched, and
+    # counting it would return False for every command until it is fixed.
+    return _unreadable_names(before) == _unreadable_names(after)
+
+
+def extend_undo(
+    storage_dir: Path,
+    before: dict[str, FileState | None],
+    names: Iterable[str],
+) -> None:
+    """Add the files changed since a snapshot to the newest undo entry.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    before : dict[str, FileState | None]
+        The files as `read_file_states` returned them for ``names``
+        before the change.
+    names : Iterable[str]
+        The names of the files that may have changed.
+
+    Notes
+    -----
+    This never raises, since it runs while a list is being viewed. When
+    the entry can't be updated, the next undo finds changes it doesn't
+    know and refuses to overwrite them.
+    """
+
+    try:
+        entry = load_undo(storage_dir)
+        if entry is None:
+            return None
+
+        changes = diff_states(before, read_file_states(storage_dir, names))
+        if not changes:
+            return None
+
+        entry.absorb(changes)
+        _save_undo_entry(_undo_entry_paths(storage_dir)[-1], entry)
+    except (OSError, CorruptedUndoFileError):
+        return None
+
+    return None
+
+
+def load_undo(storage_dir: Path) -> UndoEntry | None:
+    """Load the newest undo entry.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    UndoEntry | None
+        The newest entry, or ``None`` when there is none.
+    """
+
+    paths = _undo_entry_paths(storage_dir)
+    if not paths:
+        return None
+
+    message = f"undo file '{paths[-1]}' is corrupted and could not be read."
+    try:
+        entry = UndoEntry.model_validate(
+            json.loads(paths[-1].read_text(encoding="utf-8"))
+        )
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as e:
+        raise CorruptedUndoFileError(message) from e
+
+    # restoring must never reach outside the storage directory.
+    if not all(_is_bare_name(name) for name in entry.files):
+        raise CorruptedUndoFileError(message)
+
+    return entry
+
+
+def apply_undo(storage_dir: Path, entry: UndoEntry) -> None:
+    """Restore the files of the newest undo entry, then delete the entry.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    entry : UndoEntry
+        The newest entry, as `load_undo` returned it.
+
+    Notes
+    -----
+    The entry is deleted last, so an undo that fails partway can be run
+    again. Files the command created are deleted only once the others are
+    restored, so stopping in between leaves an item that was moved to a
+    new list in both lists rather than in neither. Files are overwritten
+    without checking `UndoEntry.conflicts`.
+    """
+
+    created_paths = []
+    for name, change in entry.files.items():
+        path = storage_dir / name
+        if change.before is None:
+            created_paths.append(path)
+            continue
+
+        # a file the command only edited keeps its current mode, which may
+        # have been changed since. one in place of a deleted file was
+        # recreated with the default mode, so it gets the saved one.
+        keep_mode = change.after is not None and path.exists()
+        _atomic_write(
+            path,
+            change.before.text.encode("latin-1"),
+            None if keep_mode else change.before.mode,
+        )
+
+    for path in created_paths:
+        path.unlink(missing_ok=True)
+
+    for newest_path in _undo_entry_paths(storage_dir)[-1:]:
+        newest_path.unlink(missing_ok=True)
+
+    return None
+
+
+def clear_undo(storage_dir: Path) -> None:
+    """Delete every undo entry.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    """
+
+    for path in _undo_entry_paths(storage_dir):
+        path.unlink(missing_ok=True)
+
+    return None
+
+
+def _undo_entry_paths(storage_dir: Path) -> list[Path]:
+    """Return the undo entry files, oldest first."""
+
+    return sorted(
+        (
+            path
+            for path in (storage_dir / UNDO_DIR_NAME).glob("*.json")
+            if path.stem.isdecimal()
+        ),
+        key=lambda path: int(path.stem),
+    )
+
+
+def _save_undo_entry(path: Path, entry: UndoEntry) -> None:
+    """Write an undo entry to ``path``, stamped with its version."""
+
+    raw = entry.model_dump(mode="json")
+    raw["version"] = migrations.CURRENT_UNDO_VERSION
+    _atomic_write(path, json.dumps(raw, indent=2).encode())
+
+    return None
+
+
+def _unreadable_names(states: dict[str, FileState | None]) -> set[str]:
+    """Return the names of the files a snapshot could not read."""
+
+    return {name for name, state in states.items() if state is None}
+
+
+def _is_bare_name(name: str) -> bool:
+    """Return whether ``name`` is a plain file name, not a path."""
+
+    # `Path.name` also drops a windows drive, as in "c:work.json".
+    return (
+        Path(name).name == name and name not in {"", ".."} and "\\" not in name
+    )
 
 
 def list_file_path(storage_dir: Path, name: str) -> Path:
@@ -789,7 +1074,7 @@ def save_list(storage_dir: Path, task_list: TaskliList) -> None:
     path = list_file_path(storage_dir, task_list.name)
     raw = task_list.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_LIST_VERSION
-    _atomic_write(path, json.dumps(raw, indent=2))
+    _atomic_write(path, json.dumps(raw, indent=2).encode())
 
     return None
 
@@ -817,20 +1102,23 @@ def resort_all_lists(storage_dir: Path, sort: Sort) -> None:
     return None
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    """Write ``text`` to ``path`` via a sibling temp file and rename."""
+def _atomic_write(path: Path, data: bytes, mode: int | None = None) -> None:
+    """Write ``data`` to ``path``, keeping its mode unless one is given."""
 
     # replacing a symlink would drop the link, so replace what it points to.
     target = Path(os.path.realpath(path))
     tmp = target.with_name(f".taskli-{uuid4().hex}.tmp")
     try:
-        with tmp.open("x") as file:
+        with tmp.open("xb") as file:
+            if mode is None and target.exists():
+                mode = stat.S_IMODE(target.stat().st_mode)
+
             # before writing, so a private list's contents never sit in a
             # file others can read. skipped when the modes already match,
             # since some network drives refuse every chmod.
-            if target.exists() and target.stat().st_mode != tmp.stat().st_mode:
-                shutil.copymode(target, tmp)
-            file.write(text)
+            if mode is not None and mode != stat.S_IMODE(tmp.stat().st_mode):
+                os.chmod(tmp, mode)
+            file.write(data)
             file.flush()
             os.fsync(file.fileno())
         os.replace(tmp, target)
@@ -879,7 +1167,7 @@ def _migrate_file(
             return "current"
         migrated = migrate(raw)
         validate(migrated)
-        _atomic_write(path, json.dumps(migrated, indent=2))
+        _atomic_write(path, json.dumps(migrated, indent=2).encode())
     except Exception:
         # any failure on one file is reported and skipped rather than
         # aborting the whole --migrate walk.

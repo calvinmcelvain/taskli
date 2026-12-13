@@ -130,6 +130,7 @@ class ListCommands(StrEnum):
     AGENDA = "agenda"
     TRASH = "trash"
     RESTORE = "restore"
+    UNDO = "undo"
 
 
 class ConfigCommands(StrEnum):
@@ -371,7 +372,7 @@ def _register_list_args(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "Remove all done items from LIST. Combine with --all to prune"
-            " all lists. Pruned items are deleted for good unless the"
+            " all lists. Pruned items skip the trash unless the"
             " prune_to_trash setting is on."
         ),
     )
@@ -416,6 +417,15 @@ def _register_list_args(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         metavar="N",
         help="Put item(s) back from the trash by the number --trash shows.",
+    )
+    ops.add_argument(
+        "--undo",
+        dest="undo",
+        action="store_true",
+        help=(
+            "Revert the last command that changed anything. Repeat to step"
+            " back further (see the undo_depth setting)."
+        ),
     )
 
     return None
@@ -650,6 +660,8 @@ def _resolve_list_op(namespace: argparse.Namespace) -> ListCommands | None:
         return ListCommands.TRASH
     if namespace.restore:
         return ListCommands.RESTORE
+    if namespace.undo:
+        return ListCommands.UNDO
     # bare --color with no other list flag means "recolor this list."
     if namespace.color:
         return ListCommands.COLOR
@@ -777,8 +789,14 @@ def _validate(
             | ListCommands.AGENDA
             | ListCommands.TRASH
             | ListCommands.RESTORE
+            | ListCommands.UNDO
         ):
             _reject_modifiers(namespace, parser, f"--{op.value}", set())
+
+            # `--undo 3` used to parse as an abbreviation of `--undone 3`;
+            # don't let it silently undo the last command instead.
+            if op is ListCommands.UNDO and namespace.list:
+                parser.error("--undo does not take a LIST.")
         case ListCommands.NEW | ListCommands.COLOR:
             # --color is the only modifier that means anything for either:
             # the initial color on creation, or the new color on recolor.
@@ -1115,6 +1133,15 @@ def _replay_last_view(config: "Config") -> None:
     return None
 
 
+def _bring_back_mode(config: "Config") -> "AfterChange":
+    # for --restore and --undo: the replayed view would prune a done item
+    # that was just brought back.
+    if config.after_change == "last-view" and config.auto_prune:
+        return "line"
+
+    return config.after_change
+
+
 @_handle_errors
 def _dispatch(
     namespace: argparse.Namespace,
@@ -1134,7 +1161,7 @@ def _dispatch(
     # a last-view replay already shows the changed items, and the
     # banner's counts would predate the change.
     replays = config.after_change == "last-view" and (
-        op in (ListCommands.PRUNE, ListCommands.RESTORE)
+        op in (ListCommands.PRUNE, ListCommands.RESTORE, ListCommands.UNDO)
         or (
             isinstance(op, ItemActionCommands)
             and op is not ItemActionCommands.DETAILS
@@ -1167,16 +1194,18 @@ def _dispatch(
 
             return 0
         case ListCommands.RESTORE:
-            mode = config.after_change
-
-            # the replayed view would prune a done item that was just
-            # restored, deleting it.
-            if mode == "last-view" and config.auto_prune:
-                mode = "line"
-
             return _emit(
-                logic.restore(namespace.restore, config), config, mode
+                logic.restore(namespace.restore, config),
+                config,
+                _bring_back_mode(config),
             )
+        case ListCommands.UNDO:
+            result = logic.undo()
+
+            # reload, since undoing can change the config itself.
+            config = load_config(resolve_storage_dir())
+
+            return _emit(result, config, _bring_back_mode(config))
         case ConfigCommands.CONFIG:
             key = namespace.config[0] if namespace.config else None
             value = namespace.config[1] if len(namespace.config) > 1 else None

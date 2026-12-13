@@ -19,6 +19,7 @@ tk --config default_priority high    # change one
 | `silent_prune` | `true` `false` | `false` | With `--prune` and `after_change list`, print only the per-list summary and skip re-rendering the tree. Doesn't affect `auto_prune`. |
 | `prune_to_trash` | `true` `false` | `false` | Send pruned items to the [trash](lists.md#trash) instead of deleting them. Covers `--prune` and `auto_prune`. |
 | `trash_retention_days` | `0` to `36500` | `30` | Days to keep items in the trash. `0` or `none` keeps them forever. Expired items are dropped the next time the trash is written. |
+| `undo_depth` | `0` to `100` | `10` | How many commands [`tk --undo`](lists.md#undo) can step back through. `0` turns undo off and deletes its history. |
 | `after_change` | `quiet` `line` `list` `last-view` | `line` | What prints after a command changes items. See [Output after a change](#output-after-a-change). |
 | `show_reminders` | `true` `false` | `true` | Print an "N overdue, M due today" line above commands. Skipped for `--agenda` and for changes under `after_change last-view`. |
 | `agenda_window` | `today` `week` `overdue` or `N` | `week` | Default window for `tk --agenda`. |
@@ -54,14 +55,14 @@ error: 'sortof' is not a valid value for 'auto_prune'.
 ## Output after a change
 
 `after_change` picks what `-a`, `-e`, `-d`/`-i`/`-u`/`-rm`, `-mv`, `--copy`,
-`--prune`, and `--restore` print. `--new`, `--color`, `--rename`, `--delete`,
-and `--config` keep their own output.
+`--prune`, `--restore`, and `--undo` print. `--new`, `--color`, `--rename`,
+`--delete`, and `--config` keep their own output.
 
 | Mode | Prints |
 |---|---|
 | `quiet` | Warnings only. |
 | `line` | One line per changed item, then warnings. |
-| `list` | Status messages, warnings, then the changed list (every pruned or restored list for `--prune` and `--restore`). |
+| `list` | Status messages, warnings, then the changed list (every pruned or restored list for `--prune` and `--restore`, every changed list that still exists for `--undo`). |
 | `last-view` | The `line` output, then your last default view or `--agenda` again. |
 
 Warnings and exit codes are the same in every mode. A `line` reads action,
@@ -76,13 +77,15 @@ $ tk work -d 2.1
 `--restore` show where the item is now (for `-mv`/`--copy`, its path and list
 in the target). `--prune` shows each removed item's path before the prune. When
 nothing changed (a `--prune` with no done items), the summary line prints
-instead.
+instead. `--undo` prints an `undid:` line for each message of the command it
+reverted, such as `undid: removed #3 from 'work'.`
 
 `last-view` replays the last default view (with its `LIST`, `--all`, and
 filters) or `--agenda` (with its window) you ran. With no recorded view, or
 one that can no longer be shown (its list was deleted), you get the `line`
-output alone. `--restore` also prints only the `line` output when `auto_prune`
-is on, because replaying the view would prune a done item you just restored.
+output alone. `--restore` and `--undo` also print only the `line` output when
+`auto_prune` is on, because replaying the view could prune a done item you just
+brought back.
 
 ## Upgrading files
 

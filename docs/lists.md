@@ -97,8 +97,9 @@ they land by that time rather than always last.
 every list when you give no `LIST`. Set `tk --config auto_prune true` to
 prune whenever you view a list.
 
-Pruned items are deleted for good. To send them to the [trash](#trash)
-instead, set `tk --config prune_to_trash true`.
+Pruned items skip the trash, so only [`--undo`](#undo) can bring them back, and
+only while its history lasts. To send them to the [trash](#trash) instead, set
+`tk --config prune_to_trash true`.
 
 ## Trash
 
@@ -132,6 +133,44 @@ $ tk --restore 1
 - Items stay in the trash for 30 days. Change that with
   [`trash_retention_days`](config.md); expired items are dropped the next time
   the trash is written.
-- `--delete` doesn't use the trash: the list and its items are gone for good.
+- `--delete` doesn't use the trash. Only [`--undo`](#undo) can bring the list and
+  its items back, and only while its history lasts.
 - With `auto_prune` on, a restored item that is done is pruned again the next
   time you view its list.
+
+## Undo
+
+`tk --undo` reverts the last command that changed a list, the trash, or the
+[config](config.md):
+
+```console
+$ tk work -rm 3
+✓ removed 3 Ship v2 (work)
+
+$ tk --undo
+undid: removed #3 from 'work'.
+```
+
+It puts back every file that command changed and deletes any list it created.
+Run it again to step back further. There is no redo.
+
+- The last 10 commands can be undone. Change that with
+  [`undo_depth`](config.md).
+- Viewing a list isn't a step of its own. If `auto_prune` removes items while
+  you view a list, the next `--undo` brings them back together with the last
+  command's changes.
+- If a file has changed since the last recorded command, e.g. edited by hand or
+  by a sync tool, `--undo` names it and changes nothing, rather than overwrite
+  it. Commands you run after that can still be undone.
+- If a command warns that it couldn't save the undo history, or is killed before
+  it finishes, its changes may be missing from the history. `--undo` would then
+  revert an earlier command, or refuse if both changed the same file.
+- If an undo is interrupted, say by a full disk, run `tk --undo` again to finish
+  it.
+- If the command deleted a list that was a symlink, the list comes back as a
+  regular file.
+- `--migrate` can't be undone, and it clears the history when it upgrades a
+  file.
+- The history is kept in `.undo/` in the storage directory. It holds copies of
+  changed files, including deleted items. `tk --config undo_depth 0` erases it
+  and turns undo off.

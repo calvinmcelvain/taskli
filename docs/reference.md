@@ -23,9 +23,10 @@ word, so a list can be named anything, including `add` or `config`.
 | `-D, --details ID` | Show one item in full (description, timestamps, subtasks). | `tk work -D 1` |
 | `-mv, --move TARGET [ID...]` | Move items to another list (all items if no ID). | `tk work -mv later 2 3` |
 | `--copy TARGET [ID...]` | Copy items to another list, leaving the source alone. | `tk work --copy later 2` |
-| `--prune` | Remove done items from `LIST` (`--all`: and its sublists, or every list when no `LIST`). Deletes them for good unless [`prune_to_trash`](config.md) is on. | `tk work --prune` |
+| `--prune` | Remove done items from `LIST` (`--all`: and its sublists, or every list when no `LIST`). They skip the [trash](lists.md#trash) unless [`prune_to_trash`](config.md) is on. | `tk work --prune` |
 | `--trash` | Show removed items, newest first, numbered for `--restore`. Ignores `LIST`. | `tk --trash` |
 | `--restore N...` | Put items back from the [trash](lists.md#trash) by the number `--trash` shows. Ignores `LIST`. | `tk --restore 1` |
+| `--undo` | [Revert](lists.md#undo) the last command that changed a list, the trash, or the config. Run it again to step back further. Takes no `LIST`. | `tk --undo` |
 | `-n, --new` | Create an empty list. | `tk groceries --new --color green` |
 | `--color [COLOR]` | Set the color at `--new`, or recolor an existing list. | `tk work --color coral` |
 | `--rename NEW` | Rename a list and its sublists. | `tk work --rename job` |
@@ -89,7 +90,7 @@ Overdue items are folded into the other windows by default; set
 Every command falls into exactly one group:
 
 1. **List management**: `-n`, `--delete`, `--rename`, `-l`, `--prune`,
-   `--migrate`, `--agenda`, `--trash`, `--restore`
+   `--migrate`, `--agenda`, `--trash`, `--restore`, `--undo`
 2. **Item action**: `-a`, `-rm`, `-d`, `-u`, `-i`, `-e`, `-D`, `-mv`, `--copy`
 3. **Config**: `--config`
 4. **Default view**: nothing from the groups above
@@ -151,7 +152,7 @@ reuse an id across a sequence of commands that removes items.
 
 A restored item gets a new path, which may differ from the one it had. The
 numbers in `--trash` are positions too: they shift whenever something is
-removed or restored, so check `--trash` before each `--restore`.
+removed, restored, or undone, so check `--trash` before each `--restore`.
 
 `-mv` and `--copy` carry an item's whole subtree to the target list (state
 reset to not started) and keep the item's original creation time.
@@ -161,5 +162,5 @@ reset to not started) and keep the item's original creation time.
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `1` | A domain error (missing list or item, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, or any id or trash number in a batch failed. |
-| `2` | Invalid command line (unknown flag, modifier not valid for the action). |
+| `1` | A domain error (missing list or item, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, any id or trash number in a batch failed, or `--undo` had nothing to undo, refused to overwrite a later change, or couldn't finish. |
+| `2` | Invalid command line (unknown flag, modifier not valid for the action, `LIST` given with `--undo`). |

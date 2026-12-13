@@ -15,11 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (default 30; `0` or `none` keeps them forever).
 - `prune_to_trash` config setting: send items removed by `--prune` and
   `auto_prune` to the trash instead of deleting them (off by default).
+- `tk --undo` reverts the last command that changed a list, the trash, or the
+  config, including `--delete` and `--prune`. Run it again to step back further.
+- `undo_depth` config setting: how many commands can be undone (default 10).
+  Copies of changed files, including deleted items, are kept in `.undo/` in the
+  storage directory. `tk --config undo_depth 0` erases them and turns undo off.
 
 ### Changed
 
 - `-rm` now moves items to the trash instead of deleting them. By default they
   stay on disk, in `.trash.json` in the storage directory, for 30 days.
+- `--undo` is now its own command. It used to be read as an abbreviation of
+  `--undone`. `-u` and `--undone` are unchanged.
 
 ### Fixed
 

@@ -17,6 +17,10 @@ __all__ = [
     "OutdatedConfigFileError",
     "CorruptedTrashFileError",
     "StorageLockedError",
+    "CorruptedUndoFileError",
+    "NothingToUndoError",
+    "UndoConflictError",
+    "UndoInterruptedError",
 ]
 
 
@@ -82,3 +86,19 @@ class CorruptedTrashFileError(TaskliError):
 
 class StorageLockedError(TaskliError):
     """Raised when another command holds the storage lock for too long."""
+
+
+class CorruptedUndoFileError(TaskliError):
+    """Raised when an undo entry exists but cannot be parsed."""
+
+
+class NothingToUndoError(TaskliError):
+    """Raised when undoing with no recorded change."""
+
+
+class UndoConflictError(TaskliError):
+    """Raised when undoing would overwrite changes made since."""
+
+
+class UndoInterruptedError(TaskliError):
+    """Raised when undoing fails partway and can be run again."""
