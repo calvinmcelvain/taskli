@@ -6,6 +6,11 @@ on:
       - main
     paths:
       - "src/taskli/__version__.py"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/taskli/__version__.py"
   workflow_dispatch:
     inputs:
       target:
@@ -18,7 +23,7 @@ on:
         default: testpypi
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -183,9 +188,15 @@ jobs:
         with:
           skip-existing: true
 
+  # Runs on release PRs from this repository (forks can't get an OIDC token)
+  # and by hand. TestPyPI never replaces an uploaded version and skip-existing
+  # hides that, so later pushes to the PR don't update the build there.
   testpypi:
     needs: build
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     environment:
       name: testpypi
