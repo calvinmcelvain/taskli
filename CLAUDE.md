@@ -96,17 +96,26 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   str) -> bool` — `raw.strip().casefold()` is blank or `"none"` — the
   one shared "clear this attribute" test behind `--due` / `--desc`
   clearing and `trash_retention_days none`. `dates.py` sits beside `attributes.py`
-  (imports only `re`, `datetime`, `..exceptions`, and `.attributes` for
-  `is_clear_token` — nothing else from `models/`):
+  (imports only `calendar`, `re`, `datetime`, `..exceptions`, and
+  `.attributes` for `is_clear_token` — nothing else from `models/`):
   `parse_due_date(str) -> datetime | None` returns `None` for a clear
-  token (blank or `none`, via `is_clear_token`) and otherwise accepts the keywords
-  `today`/`tomorrow`/`next-week`/`N days`/`N weeks`, a bare weekday name
-  (full or 3-letter, via the module-level `WEEKDAY_INDEX` map — resolves
-  to the closest upcoming occurrence, today-is-that-weekday means +7),
-  and explicit
-  `MM-DD-YYYY`, all normalised to midnight, and raises
-  `InvalidModifierValueError` (listing the accepted forms) on anything
-  else; `today() -> date` and `midnight(value) -> datetime` are the
+  token (blank or `none`, via `is_clear_token`), then tries the private
+  `_resolve_day(keyword) -> date | None`, then explicit `MM-DD-YYYY`, all
+  normalised to midnight, and raises `InvalidModifierValueError` (listing
+  the accepted forms) on anything else, including a count too large for a
+  date. `_resolve_day` accepts `today`/`tomorrow`; `N days`/`N weeks`, with
+  an optional leading `in`; a bare weekday name (full or 3-letter, via the
+  module-level `WEEKDAY_INDEX` map — resolves to the closest upcoming
+  occurrence, today-is-that-weekday means +7); `eow` (Friday, today
+  included, so on a weekend the coming one); `eom` (last day of the current
+  month); `next` plus a space or hyphen, then `week` (+7) or a weekday (that
+  day in the next Monday-to-Sunday week, so `next fri` can be later than
+  `fri`); and a month and day with no year (`dec 20`, via the hand-written,
+  locale-independent `MONTH_INDEX` map, or `12-20`). The last goes through
+  the private `_next_occurrence(month, day) -> date | None`, which infers
+  the year forward: the first such day on or after today, looking eight
+  years ahead so `feb 29` always finds a leap year. A past date therefore
+  needs the full `MM-DD-YYYY`. `today() -> date` and `midnight(value) -> datetime` are the
   mockable / normalising seams. `parse_agenda_window(raw: str) -> str`
   lives in this same leaf (same shape: stdlib + `..exceptions` + `.attributes`) —
   it validates/normalises a `--agenda`/`agenda_window` token to

@@ -248,8 +248,11 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                     "help": (
                         "Set (with -a/-e) or filter (default view) an"
                         " item's due date. Accepts: today, tomorrow,"
-                        " 'N days', 'next-week', 'N weeks', weekday"
-                        " names, MM-DD-YYYY. With -e, 'none', \"\" or a"
+                        " eow (Friday), eom (last day of the month),"
+                        " '[in] N days', '[in] N weeks', 'next-week',"
+                        " weekday names, 'next fri' (Friday of next"
+                        " week), 'dec 20' or 12-20 (next occurrence),"
+                        " MM-DD-YYYY. With -e, 'none', \"\" or a"
                         " bare --due clears the due date (no-op with"
                         " -a). Filtering also accepts 'overdue' and"
                         " 'none' (items with no due date), and may"

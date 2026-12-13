@@ -286,8 +286,11 @@ class TestDueToCriteria:
         [
             ("today", datetime(2026, 3, 10)),
             ("03-15-2026", datetime(2026, 3, 15)),
+            ("eow", datetime(2026, 3, 13)),
+            ("next fri", datetime(2026, 3, 20)),
+            ("12-20", datetime(2026, 12, 20)),
         ],
-        ids=["today", "explicit-date"],
+        ids=["today", "explicit-date", "eow", "next-weekday", "month-day"],
     )
     def test_builds_single_day_criterion(self, monkeypatch, raw, operand):
         freeze_today(monkeypatch, date(2026, 3, 10))

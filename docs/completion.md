@@ -2,7 +2,8 @@
 
 Taskli ships [`argcomplete`](https://github.com/kislyuk/argcomplete)-based
 tab-completion for flags, flag values (`--color`, `--priority`), and the
-names of lists you've already created. Free-form flags (`--due`, `--desc`,
+names of lists you've already created. `--due` completes its one-word values,
+such as `tomorrow`, `eow`, and weekday names. Free-form flags (`--desc`,
 `-t/--text`) take no completion.
 
 The shim scripts are pre-generated, checked into `completions/`, and

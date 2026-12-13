@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `undo_depth` config setting: how many commands can be undone (default 10).
   Copies of changed files, including deleted items, are kept in `.undo/` in the
   storage directory. `tk --config undo_depth 0` erases them and turns undo off.
+- More ways to write a `--due` date: `in 3 days`, `in 2 weeks`, `eow` (Friday),
+  `eom` (the last day of the month), `next fri` (Friday of next week),
+  `next week`, and a month and day without the year (`dec 20` or `12-20`),
+  which means the next time that day comes around.
 
 ### Changed
 
@@ -37,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   config file truncated. The old contents stay in place.
 - Commands run at the same time no longer overwrite each other's changes. They
   wait their turn, and give up with an error after 10 seconds.
+- A very large count, such as `--due "9999999 days"`, no longer crashes. It is
+  now a normal error.
 
 ## [1.1.0] - 2026-12-12
 

@@ -35,6 +35,28 @@ class TestParseDueDate:
             ("Wed", datetime(2026, 3, 11)),
             ("sunday", datetime(2026, 3, 15)),
             ("tuesday", datetime(2026, 3, 17)),
+            ("in 1 day", datetime(2026, 3, 11)),
+            ("In 3 Days", datetime(2026, 3, 13)),
+            ("in 2 weeks", datetime(2026, 3, 24)),
+            ("eow", datetime(2026, 3, 13)),
+            ("  EOW ", datetime(2026, 3, 13)),
+            ("eom", datetime(2026, 3, 31)),
+            ("next week", datetime(2026, 3, 17)),
+            ("next fri", datetime(2026, 3, 20)),
+            ("Next Friday", datetime(2026, 3, 20)),
+            ("next-fri", datetime(2026, 3, 20)),
+            ("next mon", datetime(2026, 3, 16)),
+            ("next tue", datetime(2026, 3, 17)),
+            ("next sunday", datetime(2026, 3, 22)),
+            ("dec 20", datetime(2026, 12, 20)),
+            ("DEC 20", datetime(2026, 12, 20)),
+            ("december 20", datetime(2026, 12, 20)),
+            ("may 5", datetime(2026, 5, 5)),
+            ("12-20", datetime(2026, 12, 20)),
+            ("mar 10", datetime(2026, 3, 10)),
+            ("3-10", datetime(2026, 3, 10)),
+            ("3-9", datetime(2027, 3, 9)),
+            ("feb 29", datetime(2028, 2, 29)),
         ],
         ids=[
             "today",
@@ -52,9 +74,77 @@ class TestParseDueDate:
             "weekday-caps",
             "weekday-later-this-week",
             "weekday-today-rolls-to-next-week",
+            "in-one-day",
+            "in-n-days-caps",
+            "in-n-weeks",
+            "eow",
+            "eow-padded-caps",
+            "eom",
+            "next-week-spaced",
+            "next-weekday-abbrev",
+            "next-weekday-full-caps",
+            "next-weekday-hyphen",
+            "next-weekday-week-start",
+            "next-weekday-same-as-today",
+            "next-weekday-week-end",
+            "month-abbrev",
+            "month-caps",
+            "month-full",
+            "month-may",
+            "month-day-numeric",
+            "month-day-today",
+            "month-day-numeric-today",
+            "month-day-past-rolls-to-next-year",
+            "leap-day",
         ],
     )
     def test_accepts(self, raw, expected):
+        assert parse_due_date(raw) == expected
+
+    @pytest.mark.parametrize(
+        ("current", "raw", "expected"),
+        [
+            (date(2026, 3, 13), "eow", datetime(2026, 3, 13)),
+            (date(2026, 3, 14), "eow", datetime(2026, 3, 20)),
+            (date(2026, 3, 15), "eow", datetime(2026, 3, 20)),
+            (date(2026, 12, 31), "eom", datetime(2026, 12, 31)),
+            (date(2026, 2, 10), "eom", datetime(2026, 2, 28)),
+            (date(2028, 2, 10), "eom", datetime(2028, 2, 29)),
+            (date(2026, 12, 13), "next fri", datetime(2026, 12, 18)),
+            (date(2026, 12, 16), "next fri", datetime(2026, 12, 25)),
+            (date(2026, 12, 18), "next fri", datetime(2026, 12, 25)),
+            (date(2026, 12, 28), "next fri", datetime(2027, 1, 8)),
+            (date(2026, 12, 28), "in 5 days", datetime(2027, 1, 2)),
+            (date(2026, 12, 28), "jan 5", datetime(2027, 1, 5)),
+            (date(2026, 12, 21), "dec 20", datetime(2027, 12, 20)),
+            (date(2028, 2, 29), "02-29", datetime(2028, 2, 29)),
+            (date(2028, 3, 1), "02-29", datetime(2032, 2, 29)),
+            (date(2096, 3, 1), "02-29", datetime(2104, 2, 29)),
+        ],
+        ids=[
+            "eow-on-friday",
+            "eow-on-saturday",
+            "eow-on-sunday",
+            "eom-on-last-day",
+            "eom-short-february",
+            "eom-leap-february",
+            "next-fri-on-sunday",
+            "next-fri-on-wednesday",
+            "next-fri-on-friday",
+            "next-fri-across-year-end",
+            "in-n-days-across-year-end",
+            "month-day-across-year-end",
+            "month-day-just-passed",
+            "leap-day-today",
+            "leap-day-just-passed",
+            "leap-day-skips-2100",
+        ],
+    )
+    def test_resolves_from_current_day(
+        self, monkeypatch, current, raw, expected
+    ):
+        freeze_today(monkeypatch, current)
+
         assert parse_due_date(raw) == expected
 
     @pytest.mark.parametrize(
@@ -76,6 +166,20 @@ class TestParseDueDate:
             "13-40-2026",
             "tues",
             "mondays",
+            "in 0 days",
+            "in 3",
+            "in tomorrow",
+            "next",
+            "next month",
+            "dec",
+            "sat 5",
+            "feb 30",
+            "4-31",
+            "13-01",
+            "00-10",
+            "9999999 days",
+            "99999999999 days",
+            "9" * 5000 + " days",
         ],
         ids=[
             "overdue",
@@ -86,6 +190,20 @@ class TestParseDueDate:
             "out-of-range-date",
             "weekday-wrong-abbrev",
             "weekday-plural",
+            "in-zero-days",
+            "in-without-unit",
+            "in-keyword",
+            "next-alone",
+            "next-month",
+            "month-alone",
+            "weekday-with-day",
+            "month-day-nonexistent",
+            "numeric-day-nonexistent",
+            "month-too-large",
+            "month-zero",
+            "days-past-max-date",
+            "days-past-max-timedelta",
+            "days-past-int-digit-limit",
         ],
     )
     def test_rejects(self, raw):
@@ -104,6 +222,11 @@ class TestParseDueDate:
         assert "N days" in message
         assert "N weeks" in message
         assert "weekday" in message
+        assert "eow" in message
+        assert "eom" in message
+        assert "next fri" in message
+        assert "dec 20" in message
+        assert "12-20" in message
         assert "MM-DD-YYYY" in message
 
     @pytest.mark.parametrize("keyword", DUE_DATE_KEYWORDS)
