@@ -113,9 +113,8 @@ def storage(setup: list[list[str]]) -> Iterator[None]:
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory())
         stack.enter_context(patch.dict(os.environ, {"TASKLI_PATH": tmp}))
-        stack.enter_context(
-            patch("taskli.models.tasks.datetime", FrozenDatetime)
-        )
+        for module in ("taskli.logic", "taskli.models.tasks"):
+            stack.enter_context(patch(f"{module}.datetime", FrozenDatetime))
         for module in (
             "taskli.models.dates",
             "taskli.models.query",
@@ -175,6 +174,9 @@ def generate() -> None:
     ]
     with storage(states_setup):
         shot("states", [["work", "-i", "2"], ["work", "-d", "3"], ["work"]])
+
+    with storage(states_setup):
+        shot("undo", [["work", "-rm", "2"], ["--trash"], ["--undo"]])
 
     with storage(DEMO_SETUP):
         shot("hero", [["work", "--all"]])

@@ -40,7 +40,8 @@ gate** (`--cov-fail-under=95`) on Python 3.12, and a separate matrix job runs
 `pytest` on 3.12–3.14; a `build` job also smoke-tests the wheel via `uv tool install`. Line
 length is 79 everywhere. `.github/workflows/release.yml` builds, tags and releases on a
 `__version__.py` bump on main, then publishes to PyPI (trusted publishing, `prod`
-environment); a manual `workflow_dispatch` dry-runs to TestPyPI.
+environment). A PR that bumps `__version__.py` publishes to TestPyPI first;
+`workflow_dispatch` does the same by hand.
 
 ## Architecture
 

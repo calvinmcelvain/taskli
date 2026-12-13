@@ -131,6 +131,28 @@ tk work -D 1                 # full detail: description, timestamps, subtasks
 
 <img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/details.svg" alt="The detail view of one task, listing its description and subtasks" width="560">
 
+### Undo mistakes
+
+`tk --undo` reverts the last change. Run it again to step back further, through
+the last 10 commands by default. More in
+[Undo](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md#undo).
+
+```bash
+tk work -rm 2                # oops, wrong one
+tk --undo                    # puts it back
+```
+
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/undo.svg" alt="Removing an item from work, the trash table listing it, then --undo reporting that the removal was undone" width="640">
+
+Removed items also stay in the
+[trash](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md#trash)
+for 30 days by default, so you can bring back an older removal by its number.
+
+```bash
+tk --trash                   # removed items, newest first
+tk --restore 1               # bring back number 1
+```
+
 ### Organize your lists
 
 ```bash
