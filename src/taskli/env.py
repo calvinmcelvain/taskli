@@ -7,6 +7,7 @@ CONFIG_FILE_NAME = ".taskli.json"
 LAST_VIEW_FILE_NAME = ".taskli-last-view.json"
 LOCK_FILE_NAME = ".taskli.lock"
 TRASH_FILE_NAME = ".trash.json"
+UNDO_DIR_NAME = ".undo"
 
 
 def resolve_storage_dir() -> Path:

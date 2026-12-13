@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from taskli.env import resolve_storage_dir, scan_list_names
+from taskli.env import UNDO_DIR_NAME, resolve_storage_dir, scan_list_names
 
 
 class TestResolveStorageDir:
@@ -49,6 +49,13 @@ class TestScanListNames:
     def test_excludes_trash_file(self, tmp_path):
         (tmp_path / "work.json").write_text("{}")
         (tmp_path / ".trash.json").write_text("{}")
+
+        assert scan_list_names(tmp_path) == ["work"]
+
+    def test_excludes_undo_entries(self, tmp_path):
+        (tmp_path / "work.json").write_text("{}")
+        (tmp_path / UNDO_DIR_NAME).mkdir()
+        (tmp_path / UNDO_DIR_NAME / "00000001.json").write_text("{}")
 
         assert scan_list_names(tmp_path) == ["work"]
 

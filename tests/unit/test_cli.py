@@ -2377,6 +2377,253 @@ class TestTrash:
         assert load_config(taskli_env).trash_retention_days == expected_days
 
 
+def undo_files(storage_dir):
+    return {
+        path.name: path.read_text()
+        for path in (storage_dir / ".undo").iterdir()
+    }
+
+
+class TestUndo:
+    def test_steps_back_through_commands(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "-a", "bravo", "-a", "charlie"])
+        main(["work", "-a", "report"])
+        added = load_list(taskli_env, "work")
+        main(["work", "-a", "draft", "--under", "4"])
+        nested = load_list(taskli_env, "work")
+        main(["work", "-rm", "3", "4.1"])
+        assert len(load_trash(taskli_env).entries) == 2
+
+        first_exit_code = main(["--undo"])
+
+        assert first_exit_code == 0
+        assert load_list(taskli_env, "work") == nested
+        assert load_trash(taskli_env).entries == []
+
+        second_exit_code = main(["--undo"])
+
+        assert second_exit_code == 0
+        assert load_list(taskli_env, "work") == added
+
+    def test_nothing_to_undo_errors(self, taskli_env, capsys):
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "nothing to undo." in captured.err
+
+    def test_line_mode(self, taskli_env, capsys):
+        main(["work", "-a", "alpha", "-a", "bravo"])
+        main(["work", "-rm", "1", "2"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "undid: removed #1 from 'work'.",
+            "undid: removed #2 from 'work'.",
+        ]
+
+    def test_quiet_mode(self, taskli_env, capsys):
+        main(["--config", "after_change", "quiet"])
+        main(["work", "-a", "alpha"])
+        main(["work", "-rm", "1"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == ""
+        assert len(load_list(taskli_env, "work").items) == 1
+
+    @pytest.mark.usefixtures("after_change_list")
+    def test_list_mode(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        main(["work", "-rm", "1"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "undid: removed #1 from 'work'." in captured.out
+        assert "Priority" in captured.out
+        assert "alpha" in captured.out
+
+    def test_last_view_mode(self, taskli_env, capsys):
+        main(["--config", "after_change", "last-view"])
+        main(["work", "-a", "alpha", "--due", "today"])
+        main(["work", "-a", "bravo", "--due", "today"])
+        main(["work"])
+        main(["work", "-rm", "1"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.startswith("undid: removed #1 from 'work'.\n")
+        assert "Priority" in captured.out
+        assert "alpha" in captured.out
+        assert "bravo" in captured.out
+        assert "due today" not in captured.err
+
+    def test_keeps_done_item_under_auto_prune(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        main(["work"])
+        main(["work", "-a", "bravo"])
+        main(["work", "-d", "2"])
+        before = load_list(taskli_env, "work")
+        main(["--config", "auto_prune", "true"])
+        main(["--config", "after_change", "last-view"])
+        main(["work", "-rm", "2"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == ["undid: removed #2 from 'work'."]
+        assert load_list(taskli_env, "work") == before
+
+    def test_uses_restored_after_change(self, taskli_env, capsys):
+        main(["--config", "after_change", "quiet"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "undid: set 'after_change' to 'quiet'."
+        ]
+        assert load_config(taskli_env).after_change == "line"
+
+    def test_uses_restored_delimiter(self, taskli_env, capsys):
+        main(["work.sub", "-a", "alpha"])
+        main(["work.sub"])
+        main(["--config", "after_change", "last-view"])
+        main(["--config", "sublist_delimiter", "/"])
+        capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "work.sub" in captured.out
+        assert "work/sub" not in captured.out
+
+    def test_brings_back_deleted_list(self, taskli_env, monkeypatch, capsys):
+        monkeypatch.setattr("builtins.input", lambda _: "y")
+        main(["work", "-a", "alpha"])
+        before = load_list(taskli_env, "work")
+        main(["work", "--delete"])
+        assert not list_file_path(taskli_env, "work").exists()
+
+        exit_code = main(["--undo"])
+
+        assert exit_code == 0
+        assert load_list(taskli_env, "work") == before
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            (["--undo", "--all"], "--all is not valid with --undo."),
+            (["work", "--undo"], "--undo does not take a LIST."),
+            (["--undo", "3"], "--undo does not take a LIST."),
+        ],
+        ids=["modifier", "list-before", "list-after"],
+    )
+    def test_rejects_arguments(self, taskli_env, capsys, argv, expected):
+        main(["work", "-a", "alpha"])
+        before = load_list(taskli_env, "work")
+        history = undo_files(taskli_env)
+        capsys.readouterr()
+
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert expected in captured.err
+        assert load_list(taskli_env, "work") == before
+        assert undo_files(taskli_env) == history
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["work"],
+            ["--all"],
+            ["--agenda"],
+            ["work", "-D", "1"],
+            ["--lists"],
+            ["--trash"],
+            ["--config"],
+            ["--config", "default_list"],
+        ],
+        ids=[
+            "view",
+            "all",
+            "agenda",
+            "details",
+            "lists",
+            "trash",
+            "config",
+            "config-key",
+        ],
+    )
+    def test_read_only_command_keeps_history(self, taskli_env, capsys, argv):
+        main(["work", "-a", "alpha"])
+        history = undo_files(taskli_env)
+
+        exit_code = main(argv)
+
+        assert exit_code == 0
+        assert len(history) == 1
+        assert undo_files(taskli_env) == history
+
+    def test_declined_delete_keeps_history(
+        self, taskli_env, monkeypatch, capsys
+    ):
+        monkeypatch.setattr("builtins.input", lambda _: "n")
+        main(["work", "-a", "alpha"])
+        history = undo_files(taskli_env)
+
+        exit_code = main(["work", "--delete"])
+
+        assert exit_code == 1
+        assert undo_files(taskli_env) == history
+
+    def test_history_is_not_a_list(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+
+        main(["--lists"])
+        names = _complete_list_names("", argparse.Namespace())
+
+        captured = capsys.readouterr()
+        assert (taskli_env / ".undo").exists()
+        assert "undo" not in captured.out
+        assert names == ["work"]
+
+    @pytest.mark.parametrize(
+        "flag",
+        ["-u", "--undone", "--undon"],
+        ids=["short", "long", "abbreviated"],
+    )
+    def test_undone_still_marks_not_done(self, taskli_env, capsys, flag):
+        main(["work", "-a", "alpha"])
+        main(["work", "-d", "1"])
+
+        exit_code = main(["work", flag, "1"])
+
+        assert exit_code == 0
+        [item] = load_list(taskli_env, "work").items
+        assert item.status is Status.TODO
+
+
 def run_together(commands):
     script = (
         "import sys; from taskli.cli import main;"

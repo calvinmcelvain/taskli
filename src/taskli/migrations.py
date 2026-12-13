@@ -14,6 +14,8 @@ CURRENT_LIST_VERSION = 1
 CURRENT_CONFIG_VERSION = 1
 # v1 is the trash file's first shape, so it has no migration chain.
 CURRENT_TRASH_VERSION = 1
+# only a stamp: undo entries are cleared, never migrated.
+CURRENT_UNDO_VERSION = 1
 
 
 def file_version(raw: dict[str, Any]) -> int:

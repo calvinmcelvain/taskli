@@ -38,6 +38,8 @@ class Config(BaseModel):
     prune_to_trash: bool = False
     # 0 keeps entries forever; the cap keeps date math from overflowing.
     trash_retention_days: int = Field(default=30, ge=0, le=36500)
+    # 0 turns undo off.
+    undo_depth: int = Field(default=10, ge=0, le=100)
     after_change: AfterChange = "line"
     show_reminders: bool = True
     inherit_sublist_color: bool = True

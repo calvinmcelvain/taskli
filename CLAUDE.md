@@ -43,11 +43,11 @@ any layer may import — and `migrations` a third (stdlib-only, operating
 on raw parsed file dicts before model validation; imported by `storage`).
 `env` is a fourth (`os` + `pathlib` only — `resolve_storage_dir` /
 `scan_list_names` / `CONFIG_FILE_NAME` / `LAST_VIEW_FILE_NAME` /
-`TRASH_FILE_NAME` / `LOCK_FILE_NAME`; the one leaf that touches the
-filesystem, imported by `storage`, `logic`, and `cli`).
+`TRASH_FILE_NAME` / `LOCK_FILE_NAME` / `UNDO_DIR_NAME`; the one leaf that
+touches the filesystem, imported by `storage`, `logic`, and `cli`).
 `models` is itself a small sub-package rather than one file (with
-`attributes.py`, `dates.py`, and `paths.py` the leaves inside it and
-`registry.py` layered on `attributes.py` + `dates.py`, `dates.py`
+`attributes.py`, `dates.py`, `paths.py`, and `undo.py` the leaves inside it
+and `registry.py` layered on `attributes.py` + `dates.py`, `dates.py`
 importing `attributes.py` for `is_clear_token`, and `trash.py` on top,
 importing only `tasks.py`) — see below.
 `models/__init__.py` is empty: every symbol is imported from its owning
@@ -72,8 +72,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `trash_retention_days: int = Field(default=30, ge=0, le=36500)`, read by
   `logic._purge_and_save_trash`, where `0` keeps entries forever, the cap
   keeps date math from overflowing, and a `mode="before"` validator maps an
-  `is_clear_token` string to `0`), `tasks.py`
+  `is_clear_token` string to `0`, and
+  `undo_depth: int = Field(default=10, ge=0, le=100)`, read by
+  `logic._undo_depth`, where `0` turns undo off and deletes its history),
+  `tasks.py`
   for `TaskliItem`/`TaskliList`, `trash.py` for `Trash`/`TrashEntry`,
+  `undo.py` for `UndoEntry`/`FileChange`/`FileState`,
   `query.py`
   for the `Filter`/`Criterion`/`Sort` value objects, `registry.py` for the
   per-attribute `Attribute` dataclass + `ATTRIBUTES` table) — Pydantic
@@ -341,6 +345,28 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   earlier), `purge(days, now)` drops entries older than the window (`0`
   is a no-op), and `rename_lists(renames)` returns whether anything
   changed. Numbers are strings throughout, ready for #149's ids.
+  `undo.py` (#154; imports nothing from the package) models one undo entry,
+  working on raw file contents rather than parsed lists. `FileState` is a
+  file's `text` (its bytes decoded as latin-1, which maps every byte to one
+  character and back, so even a corrupted file round-trips exactly) and
+  permission `mode`, with a `digest` property (SHA-256 of the bytes).
+  `FileChange` is `before: FileState | None` (`None` when the command created
+  the file) and `after: str | None`, the digest of the new contents (`None`
+  when it deleted the file). `UndoEntry` holds the command's `messages` and
+  `files: dict[str, FileChange]`, keyed by file name.
+  `diff_states(before, after)` compares two snapshots by contents, not mode;
+  in a snapshot a missing key means no such file and a `None` value means it
+  couldn't be read, and a file unreadable in either one is skipped.
+  `UndoEntry.conflicts(current)` names the files undoing must not overwrite:
+  those that exist now but are unreadable or match neither `after` nor
+  `before`. Matching `before` is allowed so an interrupted undo can be rerun,
+  and so is an empty list in place of one the command deleted or created, since
+  viewing a deleted default list recreates it and replacing an empty list loses
+  nothing. `UndoEntry.absorb(changes)` folds later changes
+  in: a file already in the entry keeps its original `before` and takes the
+  new digest, but only if the later change started from the recorded `after`,
+  or from `before` (a half-finished undo had already restored the file). Any
+  other change in between therefore still shows as a conflict.
 - **`hierarchy.py`** — pure list-name hierarchy helpers (`ancestor_chain`,
   `parent_list_name`, `child_list_names`, `descendant_list_names`): dotted-name
   string splitting only, no filesystem, imports nothing from the package.
@@ -378,20 +404,25 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   has no chain, `load_trash` doesn't check its version, and `--migrate`
   doesn't touch it. But trash entries embed the list item shape, so a
   future `CURRENT_LIST_VERSION` bump that changes items **must also
-  migrate `.trash.json`**.
+  migrate `.trash.json`**. `CURRENT_UNDO_VERSION` (`1`) is only a stamp too,
+  and undo entries never need a migration: they hold copies of files on the
+  old schema, so `logic.migrate` deletes them all whenever it migrated a
+  file. It decides that from `migrate_all`'s outcomes, so if the trash ever
+  gets a migration, migrating it **must trigger that clear too**.
 - **`env.py`** — stdlib-only leaf beside `hierarchy.py` / `migrations.py` /
   `exceptions.py` (imports only `os` / `pathlib`, nothing from the package),
   and the one leaf that touches the filesystem: `CONFIG_FILE_NAME`
   (`.taskli.json`), `LAST_VIEW_FILE_NAME` (`.taskli-last-view.json`, the
   `after_change last-view` state file), `TRASH_FILE_NAME` (`.trash.json`),
   `LOCK_FILE_NAME` (`.taskli.lock`, the file `storage.storage_lock` locks),
+  `UNDO_DIR_NAME` (`.undo`, the folder of undo entries),
   `resolve_storage_dir() -> Path`
   (expands `TASKLI_PATH` or `~/.taskli` and `mkdir`s it), and
   `scan_list_names(storage_dir) -> list[str]` (a sorted `glob("*.json")`
   stem scan excluding the config, last-view, and trash files — so
   `list_all_lists`, `tk -l`, tab completion, and `migrate_all` never see
-  them as lists; the lock file needs no exclusion, since it doesn't match
-  `*.json`). It exists so `cli.py`'s parser / tab-completion path
+  them as lists; the lock file and the undo folder need no exclusion, since
+  neither name matches `*.json` and the glob doesn't look inside folders). It exists so `cli.py`'s parser / tab-completion path
   (`import taskli.cli`) can resolve the storage dir and enumerate list
   names without importing `storage.py` — and therefore pydantic.
   `storage.config_file_path` / `storage.list_all_lists` delegate to it, and
@@ -434,15 +465,18 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   why the field stays `Optional` on the model despite always being set
   going forward). `save_list` / `save_config` inject a top-level `version`
   key (`migrations.CURRENT_LIST_VERSION` / `CURRENT_CONFIG_VERSION`) into
-  the dumped JSON. **Every write goes through `_atomic_write(path, text)`**
-  (#174) — `save_list`, `save_config`, `save_last_view`, `save_trash`, and
-  `migrate_all` — so a file holds either its old or its new contents, never
+  the dumped JSON. **Every write goes through
+  `_atomic_write(path, data: bytes, mode=None)`**
+  (#174) — `save_list`, `save_config`, `save_last_view`, `save_trash`,
+  `migrate_all`, and the undo functions — so a file holds either its old or
+  its new contents, never
   part of one. It resolves symlinks first (`os.path.realpath`), so a linked
   file stays a link and its target is replaced; writes a sibling
-  `.taskli-<uuid4 hex>.tmp` opened with mode `"x"` (unique per write, its
+  `.taskli-<uuid4 hex>.tmp` opened with `"xb"` (unique per write, its
   length doesn't depend on the list name, never matches `*.json`, and gets
-  normal umask permissions where `mkstemp` would force `0600`); copies an
-  existing file's mode (`shutil.copymode`) before writing, so a private
+  normal umask permissions where `mkstemp` would force `0600`); gives it the
+  `mode` argument if one is passed (only `apply_undo` does), else an existing
+  target's mode, with `os.chmod` before writing, so a private
   list's contents never sit in a readable temp file, but only when the modes
   differ, since some network drives refuse every `chmod`; flushes and
   `os.fsync`s it; then `os.replace`s it into place. A `finally` removes the temp file, so a
@@ -472,8 +506,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `"current"` (already up to date), or `"unreadable"` (JSON parse
   failure); it is idempotent and is the only thing that rewrites an
   outdated file — load never auto-heals. It backs `tk --migrate` via
-  `logic.migrate`. It skips the last-view state file and the trash
-  file only because `scan_list_names` excludes them.
+  `logic.migrate`. It skips the last-view state file, the trash
+  file, and the undo entries only because `scan_list_names` never returns
+  them.
   `last_view_file_path(storage_dir)` / `save_last_view(storage_dir, view:
   dict[str, object])` / `load_last_view(storage_dir) -> dict[str, object] |
   None` persist the `after_change last-view` state — the parameters of the
@@ -492,6 +527,34 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   (`migrations.CURRENT_TRASH_VERSION`), writes via `_atomic_write`, and
   lets an `OSError` propagate — the caller must not go on to drop an item
   whose only other copy wasn't written.
+  **Undo entries (#154)** are one file per command, `.undo/<n>.json`
+  (zero-padded to 8 digits, ordered by number, files with other names
+  ignored), in a folder created with mode `0700` because they hold copies of
+  possibly private lists. None of these functions take the lock; the caller
+  must hold it. `read_file_states(storage_dir, names=None) -> dict[str,
+  FileState | None]` snapshots the config, the trash, and every list, but not
+  the last-view file; given `names`, it reads only those files.
+  `record_undo(storage_dir, before, messages, depth) -> bool`
+  re-reads them all, diffs against `before`, writes one entry if anything
+  differs, and deletes all but the newest `depth` entries (every entry when
+  `depth` is `0`). It returns `False` on an `OSError` instead of raising, and
+  also when the set of unreadable files differs before and after (e.g. an
+  unreadable list was deleted); the readable changes are still saved then.
+  `extend_undo(storage_dir, before, names)` absorbs the changes to `names`
+  into the newest entry; `before` must be a snapshot of the same names. It
+  returns before reading them when there is no entry, and never raises, since
+  it runs during a view. `load_undo(storage_dir) -> UndoEntry | None` returns the
+  newest entry, raising `CorruptedUndoFileError` for bad contents or a
+  recorded name that isn't a bare file name, so restoring can't write outside
+  the storage dir. `apply_undo(storage_dir, entry)` writes back each old file,
+  **then** deletes the ones the command created, and deletes the entry
+  **last**, so an interrupted undo can be rerun. Stopping in between leaves an
+  item that was moved to a *new* list in both lists. Between two existing
+  lists it can be in neither until the rerun, though the entry still holds it.
+  The saved mode is used only when the command had deleted the file or it is
+  missing now; otherwise the file keeps its current one. It doesn't check for
+  conflicts itself.
+  `clear_undo(storage_dir)` deletes every entry.
   `resort_all_lists(storage_dir, sort)` walks every list via
   `list_all_lists`, skipping any that fail to load (`TaskliError`), and
   `resort`s + saves each — `sort` is a `Sort` value object (`logic`
@@ -614,7 +677,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `mark_in_progress`/`remove_items` as thin delegators to it),
   `move`, `copy`, `prune`, `set_list_color`, `new_list`,
   `rename`, `trash_entries`, `restore`,
-  `delete_prompt`/`delete_confirmed`, `set_config`, `migrate`
+  `delete_prompt`/`delete_confirmed`, `set_config`, `undo`, `migrate`
   (takes no `Config` — it may be repairing it), `list_entries`,
   `list_view`, `all_views`, `storage_path`, `check_reminders`, `agenda`,
   `item_details` (returns plain `tuple[TaskliList, TaskliItem]` —
@@ -625,14 +688,14 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   backing `cli`'s `after_change last-view` replay);
   plus private `_mutate` / `_grouped_lists` /
   `_resolve_modifiers` / `_per_item` / `_all_items` / `_send_to_trash` /
-  `_purge_and_save_trash` / `_prune_list` / `_load_pruned`, and the `_locked`
-  decorator). `_mutate` (load,
+  `_purge_and_save_trash` / `_prune_list` / `_load_pruned` / `_undo_depth` /
+  `_record_changes`, and the `_locked` and `_undoable` decorators). `_mutate` (load,
   apply a `mutate_fn` returning the message, save, echo the list) now has
   one caller, `set_list_color` — `edit` loads/saves inline so it can
   return each edited `TaskliItem`'s post-edit path and text as a `Change`.
   Each loads via
   `storage`, mutates via `TaskliList` methods, saves, and returns either
-  a `CommandResult` (`messages`/`warnings`/`changes`/`exit_code` + at
+  a `CommandResult` (`messages`/`warnings`/`changes`/`undo_messages`/`exit_code` + at
   most one of `item_view` / `tree_view`) or plain data (`list_view` →
   `list[TaskliList]`, `all_views` → `list[list[TaskliList]]`,
   `list_entries` → `[(name, color)]`, `trash_entries` →
@@ -640,12 +703,15 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `list[tuple[str, TaskliItem]]`, `item_details` →
   `tuple[TaskliList, TaskliItem]`). `logic.py` imports no `render` and
   prints nothing.
-  **Locking (#173):** `_locked` runs a whole function, load to save, inside
-  `storage_lock(resolve_storage_dir())`. It decorates `add`,
+  **Locking (#173):** `_undoable` runs a whole function, load to save, inside
+  `storage_lock(resolve_storage_dir())` and records an undo entry for it (see
+  **Undo** below). It decorates `add`,
   `set_list_color`, `edit`, `batch_actions`, `restore`, `move`, `copy`,
-  `prune`, `new_list`, `rename`, `delete_confirmed`, `set_config`, and
-  `migrate`. **A new `logic` function that changes files must be `@_locked`,
-  and must not call another locked one**: the lock isn't re-entrant, so the
+  `prune`, `new_list`, `rename`, `delete_confirmed`, and `set_config`.
+  `_locked` takes the lock without recording anything, and decorates only
+  `undo` and `migrate`. **A new `logic` function that changes files must be
+  `@_undoable` (so it must return a `CommandResult`), and must not call
+  another `_undoable` or `_locked` one**: the lock isn't re-entrant, so the
   inner call would wait out the timeout and raise `StorageLockedError`.
   Undecorated on purpose: the `mark_*` / `remove_items` delegators and
   `_mutate`, which run through a decorated function; `delete_prompt`, so
@@ -656,7 +722,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   loads every list: it returns the list as loaded when `auto_prune` is off or
   `done_subtrees()` is empty, and otherwise takes the lock, **reloads** (the
   first copy may be stale by then), runs `_prune_list`, and saves if anything
-  was removed. Such a view can therefore time out like any other change.
+  was removed. A `finally` then always calls `extend_undo`, so even a prune that
+  failed partway is added to the newest undo entry. Such a view can therefore
+  time out like any other change.
   Known, accepted gaps: `cli` loads the config before `logic` takes the lock,
   so a `--rename` that updates `default_list` can still overwrite a
   simultaneous `--config` change, and `add` / `edit --under` / `restore` /
@@ -664,7 +732,10 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   while they waited (the next add corrects it). A view running between
   `rename`'s `rename_list` and `save_config` can recreate the old default
   list, empty. `TestLocking` in `test_logic.py` fails when a new public
-  function is neither `@_locked` nor in its list of unlocked ones.
+  function is neither decorated nor in its list of unlocked ones, and
+  (`test_only_migrate_and_undo_are_not_recorded`) when one uses `_locked`
+  instead of `_undoable`. Also add a new command to
+  `TestUndo.test_restores_every_file`.
   `Change(action, path, text, list_name)` (a `NamedTuple`, #150) is one
   per-item confirmation; `CommandResult.changes: list[Change]` (default
   empty) is populated **alongside** the unchanged `messages` by `add`
@@ -769,7 +840,39 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   could never be restored. The trash is saved last, after the
   `default_list` update (so a failed trash write can't leave the config
   naming the old list), and only if `rename_lists` changed an entry.
-  `delete_confirmed` bypasses the trash: `--delete` is still permanent.
+  `delete_confirmed` bypasses the trash, so only `--undo` can bring a deleted
+  list back, and only while its entry is still in the history.
+  **Undo (#154):** `_undoable` compares files instead of hooking into the
+  write and delete paths, so a new command can't miss one. Under the lock it
+  takes a `read_file_states` snapshot, runs the command, and calls
+  `record_undo`, which re-reads the files and saves the differing ones as one
+  entry. A command that changed nothing leaves no entry. One that raised (or
+  was interrupted) after changing files is recorded with no messages. If
+  `record_undo` returns `False`, or the config can't be loaded for the depth,
+  the command still succeeds, with its `exit_code` unchanged and an extra
+  warning that `--undo` may revert only part of it, or an earlier command.
+  The recorded messages are `CommandResult.undo_messages` when set, else
+  `messages`; only `prune` sets it, to leave out lists it removed nothing from.
+  `_undo_depth` loads the config before the snapshot, so a missing one is
+  created first rather than recorded as the command's doing, and again
+  **after** the command, so a new `undo_depth` applies at once (setting it to
+  `0` clears the history).
+  Views never create an entry. An `auto_prune` in `_load_pruned` goes through
+  `extend_undo` instead, so it is undone together with the last command, even
+  when it fails partway. It
+  snapshots only the trash and the list's own file, named by `task_list.name`
+  because that is the file `save_list` writes.
+  `undo()` loads the newest entry (`NothingToUndoError` when there is none),
+  raises `UndoConflictError` naming any `UndoEntry.conflicts`, i.e. files
+  changed since the last recorded command, with nothing changed, and otherwise
+  runs `apply_undo`, turning an `OSError` into `UndoInterruptedError`, which
+  says to run `tk --undo` again. The conflict check reads the entry's own file
+  names rather than a folder scan's, which can differ in case from the file
+  they reach. It returns one `undid: …` message per recorded message (or
+  one generic message when there were none), no `changes`, and the affected
+  lists still on disk as `tree_view`. It isn't recorded itself, so there is
+  no redo and repeating it steps further back. `migrate` can't be undone, and
+  calls `clear_undo` only when some file's outcome was `"migrated"`.
   `_all_items(storage_dir) -> list[tuple[str, TaskliItem]]` is the
   shared, filter-free walk both `check_reminders` and `agenda` build on:
   one pass over every list via `walk_items`, skipping one that fails to
@@ -814,7 +917,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     when omitted). Flags fall into four **option groups**, each backed
     by its own enum: list management (`ListCommands` —
     `-n/--new`, `--delete`, `-l/--lists`, `--prune`, `--rename`,
-    `--migrate`, `--agenda`, `--trash`, `--restore`), item action
+    `--migrate`, `--agenda`, `--trash`, `--restore`, `--undo`), item action
     (`ItemActionCommands` — `-a`, `STATUS` covering
     `-rm/--remove`/`-d`/`-u`/`-i/--in-progress` as one combinable op,
     `-e`, `-D/--details`, `-mv/--move`, `--copy`),
@@ -917,7 +1020,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     value in `filter_dest` errors `"<context> takes one <flag> value."`
     (today: `-a/--add` and `-e/--edit` with two `--due`). E.g.
     `-D`/`--config`/`--delete`/`--lists`/`--rename`/`--migrate`/
-    `--agenda`/`--trash`/`--restore` reject every modifier; the `STATUS`
+    `--agenda`/`--trash`/`--restore`/`--undo` reject every modifier, and
+    `--undo` also rejects a `LIST` (see its bullet below); the `STATUS`
     case (`-d`/`-i`/`-u`/`-rm`) also rejects every modifier
     (`"--tag is not valid with -d/-i/-u/-rm."`),
     rejects combining any of the four with `-a`/`-e`/`-D`/`-mv`/`--copy`
@@ -1018,8 +1122,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   - `_dispatch` (not each handler) is wrapped in `_handle_errors`, which
     catches `TaskliError` subclasses, renders them via `render_error`,
     and returns exit code 1 — the moved `logic.*` functions carry no
-    error-handling decorator (the changing ones carry `_locked`, whose
-    `StorageLockedError` lands here too). `_dispatch` resolves the list name via `_list_name(namespace,
+    error-handling decorator (the changing ones carry `_undoable` or
+    `_locked`, whose `StorageLockedError` lands here too). `_dispatch` resolves the list name via `_list_name(namespace,
     config)` (`namespace.list or config.default_list`, delimiter mapped to
     `.`), calls the `logic.*` function for the resolved
     op, then `_emit(result, config, mode="list")` turns the returned
@@ -1059,12 +1163,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     second, redundant `_all_items` walk of every list file in the same
     invocation. It is also gated off by a local `replays` flag —
     `config.after_change == "last-view"` and the op is
-    `ListCommands.PRUNE`, `ListCommands.RESTORE`, or an
+    `ListCommands.PRUNE`, `ListCommands.RESTORE`, `ListCommands.UNDO`, or an
     `ItemActionCommands` member other than `DETAILS` — since the replay
     already shows the changed items and the banner's counts would predate
     the change. That gate is on the op and mode alone, so the banner is
     skipped even when no view is recorded, the replay fails, or
-    `auto_prune` stops `--restore` from replaying. `--config
+    `auto_prune` stops `--restore` or `--undo` from replaying. `--config
     show_reminders false` already works for free through the generic `Config.set_value`/`get_value` path,
     same as `auto_prune` — it needed no `MODIFIER_FLAGS` or
     `models/registry.py` entry, since it isn't a per-item attribute.
@@ -1100,16 +1204,27 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     ignore `LIST`, like `--agenda`. `TRASH` is plain data in, a `render_*`
     call — `render_trash(logic.trash_entries(), config.sublist_delimiter)`
     — and returns 0; it isn't recorded for the `last-view` replay.
-    `RESTORE` goes through `_emit(logic.restore(...), config, mode)`,
-    where `mode` is `config.after_change`, except that `"last-view"`
+    `RESTORE` goes through `_emit(logic.restore(...), config,
+    _bring_back_mode(config))`. `_bring_back_mode`, shared with `--undo`,
+    returns `config.after_change`, except that `"last-view"`
     becomes `"line"` when `config.auto_prune` is on: the replayed view
-    would prune a done item that was just restored. An unknown or
+    would prune a done item that was just brought back. An unknown or
     malformed number is a warning from `logic.restore` (exit 1), not an argparse error.
+  - `ListCommands.UNDO` (`--undo`, `store_true`, #154) is in that `ops` group
+    too. `_validate` rejects every modifier and, unlike its neighbours, a
+    `LIST` (`"--undo does not take a LIST."`, exit 2): `--undo 3` used to
+    parse as an abbreviation of `--undone 3`, and must not silently undo the
+    last command instead. `_dispatch` calls `logic.undo()`, then **reloads the
+    config**, since undoing can change it, and passes the new one to
+    `_emit(result, config, _bring_back_mode(config))`. Having no `changes`, it
+    prints its `undid: …` messages in `line` and `last-view` mode. Having
+    nothing to undo, a conflict, or an undo that fails partway is a
+    `TaskliError` (exit 1).
   - `Config.after_change` (#150) picks what a change prints, via
     `_emit(result, config, mode)`. Only the `ListCommands.PRUNE`,
-    `ListCommands.RESTORE`, and `ItemActionCommands()` call sites pass
-    `config.after_change` (`RESTORE` with the `auto_prune` exception
-    above); every
+    `ListCommands.RESTORE`, `ListCommands.UNDO`, and `ItemActionCommands()`
+    call sites pass `config.after_change` (`RESTORE` and `UNDO` through
+    `_bring_back_mode`, with the `auto_prune` exception above); every
     other `_emit` call (`--new`, `--color`, `--rename`, `--delete`,
     `--config` set) keeps the default `"list"`. `_emit` is a `match` on
     `mode: AfterChange`: `case "list"` is the pre-#150 path (messages,
@@ -1118,8 +1233,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     trees itself) and returns early. `case "quiet"` prints nothing
     of its own; `case "line" | "last-view"` calls `render.render_change`
     with keyword args (`action=` / `path=` / `text=` / `list_name=`) per
-    `result.changes` — or, when `changes` is empty (e.g. `--prune` with
-    nothing done), the `result.messages` instead, so a command never
+    `result.changes` — or, when `changes` is empty (`--undo`, or `--prune`
+    with nothing done), the `result.messages` instead, so a command never
     prints nothing; `case _: assert_never(mode)`. After the `match`, one
     shared loop prints the warnings for `quiet` / `line` / `last-view`,
     then `last-view` calls `_replay_last_view(config)`. Warnings and
@@ -1150,9 +1265,13 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
 - **`exceptions.py`** — flat `TaskliError` subclass hierarchy; every
   domain-level failure (missing list, missing item, invalid name,
   nesting too deep, corrupted JSON — including the trash file's
-  `CorruptedTrashFileError`, outdated schema version, invalid
+  `CorruptedTrashFileError` and an undo entry's `CorruptedUndoFileError`,
+  outdated schema version, invalid
   modifier value — `InvalidModifierValueError`, invalid re-parent —
-  `InvalidReparentError`, storage still locked by another command after
+  `InvalidReparentError`, no recorded change to undo —
+  `NothingToUndoError`, an undo that would overwrite changes made since the
+  last recorded command — `UndoConflictError`, an undo that failed partway —
+  `UndoInterruptedError`, storage still locked by another command after
   `LOCK_TIMEOUT` — `StorageLockedError`) is caught
   centrally in `cli.py`, so new
   storage/model errors should extend `TaskliError` to get free CLI handling.
@@ -1160,7 +1279,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
 ## Testing conventions
 
 - `tests/unit/` mirrors `src/taskli/` (`test_cli.py`, `test_models.py`,
-  `test_storage.py`, `test_migrations.py`, `test_trash.py`), grouped into one
+  `test_storage.py`, `test_migrations.py`, `test_trash.py`, `test_undo.py`),
+  grouped into one
   `Test<Feature>` class per command/
   behavior area (see `TestAdd` in `test_cli.py`).
 - The `taskli_env` fixture (`tests/conftest.py`) points `TASKLI_PATH` at

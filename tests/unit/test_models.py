@@ -271,6 +271,34 @@ class TestConfig:
         with pytest.raises(InvalidConfigValueError):
             config.set_value("trash_retention_days", raw)
 
+    def test_undo_depth_defaults_ten(self):
+        config = Config()
+
+        assert config.undo_depth == 10
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("25", 25), ("0", 0), ("100", 100)],
+        ids=["depth", "zero", "cap"],
+    )
+    def test_set_value_undo_depth(self, raw, expected):
+        config = Config()
+
+        config.set_value("undo_depth", raw)
+
+        assert config.undo_depth == expected
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["-1", "abc", "101"],
+        ids=["negative", "non-numeric", "over-cap"],
+    )
+    def test_set_value_rejects_bad_undo_depth(self, raw):
+        config = Config()
+
+        with pytest.raises(InvalidConfigValueError):
+            config.set_value("undo_depth", raw)
+
 
 class TestTaskliItem:
     def test_due_date_defaults_none(self):
