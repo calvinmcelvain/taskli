@@ -37,6 +37,9 @@ tk --config default_priority high    # change one
 > With `auto_prune` and `prune_to_trash` both on, a corrupted trash file makes
 > viewing a list with done items fail. The items stay in the list rather than
 > being lost.
+>
+> With `auto_prune` on, viewing a list with done items changes it, so the view
+> waits its turn if another command is changing your lists.
 
 An unknown key or invalid value is an error (exit 1):
 

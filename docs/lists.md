@@ -4,6 +4,12 @@ Each list is one JSON file in `$TASKLI_PATH` (default `~/.taskli`), so your
 data is readable, greppable, and easy to back up. `tk --path` prints the
 directory in use.
 
+If a list file is a symlink, saving updates the file it points to and keeps the
+link. Commands use the `.taskli.lock` file in the same directory to take turns;
+you can ignore it. A command that is killed while saving can leave a
+`.taskli-*.tmp` file next to the list. Your list is intact, and the leftover is
+safe to delete when no `tk` command is running.
+
 ## Creating lists
 
 Lists are created the first time you add to them:

@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import wraps
 from pathlib import Path
 from typing import NamedTuple, cast
 
@@ -41,6 +42,7 @@ from .storage import (
     save_last_view,
     save_list,
     save_trash,
+    storage_lock,
 )
 
 
@@ -60,6 +62,21 @@ class CommandResult:
     exit_code: int = 0
     item_view: TaskliList | None = None
     tree_view: list[TaskliList] | None = None
+
+
+def _locked[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """Run the whole of ``func`` while holding the storage lock.
+
+    The lock is not re-entrant, so a locked function must not call
+    another one.
+    """
+
+    @wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        with storage_lock(resolve_storage_dir()):
+            return func(*args, **kwargs)
+
+    return wrapper
 
 
 def storage_path() -> Path:
@@ -149,6 +166,7 @@ def _per_item(typed: dict[str, object]) -> dict[str, object]:
     }
 
 
+@_locked
 def add(
     list_name: str,
     texts: list[str],
@@ -212,6 +230,7 @@ def add(
     return result
 
 
+@_locked
 def set_list_color(name: str, color: str, config: Config) -> CommandResult:
     """Recolor an existing list.
 
@@ -239,6 +258,7 @@ def set_list_color(name: str, color: str, config: Config) -> CommandResult:
     return _mutate(name, mutate_fn)
 
 
+@_locked
 def edit(
     list_name: str,
     item_ids: list[str],
@@ -458,6 +478,7 @@ def _send_to_trash(
     return None
 
 
+@_locked
 def batch_actions(
     list_name: str,
     config: Config,
@@ -586,6 +607,7 @@ def trash_entries() -> list[TrashEntry]:
     return load_trash(resolve_storage_dir()).entries
 
 
+@_locked
 def restore(numbers: list[str], config: Config) -> CommandResult:
     """Put items from the trash back in the lists they came from.
 
@@ -660,6 +682,7 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
     return result
 
 
+@_locked
 def move(
     list_name: str,
     target_name: str,
@@ -723,6 +746,7 @@ def move(
     return result
 
 
+@_locked
 def copy(
     list_name: str,
     target_name: str,
@@ -801,6 +825,7 @@ def _prune_list(
     return task_list.prune()
 
 
+@_locked
 def prune(
     list_name: str,
     prune_all: bool,
@@ -861,6 +886,7 @@ def prune(
     return result
 
 
+@_locked
 def new_list(name: str, color: str | None, config: Config) -> CommandResult:
     """Create and persist a new, empty list.
 
@@ -891,6 +917,7 @@ def new_list(name: str, color: str | None, config: Config) -> CommandResult:
     )
 
 
+@_locked
 def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
     """Rename a list and its descendants, updating references to them.
 
@@ -1004,6 +1031,7 @@ def delete_prompt(name: str, config: Config) -> str:
     )
 
 
+@_locked
 def delete_confirmed(name: str, config: Config) -> CommandResult:
     """Delete a list and its descendants after confirmation.
 
@@ -1036,6 +1064,7 @@ def delete_confirmed(name: str, config: Config) -> CommandResult:
     return CommandResult(messages=[message])
 
 
+@_locked
 def set_config(key: str, value: str) -> CommandResult:
     """Set a config value, resorting every list if the sort changed.
 
@@ -1066,6 +1095,7 @@ def set_config(key: str, value: str) -> CommandResult:
     return CommandResult(messages=[f"set '{key}' to '{value}'."])
 
 
+@_locked
 def migrate() -> CommandResult:
     """Bring every on-disk list and config file up to the current schema.
 
@@ -1227,6 +1257,23 @@ def item_details(
     return task_list, item
 
 
+def _load_pruned(storage_dir: Path, name: str, config: Config) -> TaskliList:
+    """Load a list, pruning and saving it when ``auto_prune`` applies."""
+
+    task_list = load_list(storage_dir, name)
+    if not config.auto_prune or not task_list.done_subtrees():
+        return task_list
+
+    with storage_lock(storage_dir):
+        # reload, since another command may have changed the list before
+        # this one got the lock, and saving the first copy would undo that.
+        task_list = load_list(storage_dir, name)
+        if _prune_list(storage_dir, task_list, config):
+            save_list(storage_dir, task_list)
+
+    return task_list
+
+
 def _grouped_lists(
     storage_dir: Path,
     list_name: str,
@@ -1236,10 +1283,7 @@ def _grouped_lists(
 ) -> list[TaskliList]:
     """Build filtered views of a list and (optionally) its descendants."""
 
-    task_list = load_list(storage_dir, list_name)
-    if config.auto_prune and _prune_list(storage_dir, task_list, config):
-        save_list(storage_dir, task_list)
-
+    task_list = _load_pruned(storage_dir, list_name, config)
     lists = [
         TaskliList(
             name=list_name,
@@ -1251,12 +1295,7 @@ def _grouped_lists(
 
     # filter each descendant list by the same criteria given to the parent.
     for descendant_name in descendant_list_names(list_name, all_names):
-        descendant_list = load_list(storage_dir, descendant_name)
-        if config.auto_prune and _prune_list(
-            storage_dir, descendant_list, config
-        ):
-            save_list(storage_dir, descendant_list)
-
+        descendant_list = _load_pruned(storage_dir, descendant_name, config)
         lists.append(
             TaskliList(
                 name=descendant_name,

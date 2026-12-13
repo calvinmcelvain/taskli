@@ -16,6 +16,7 @@ __all__ = [
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
     "CorruptedTrashFileError",
+    "StorageLockedError",
 ]
 
 
@@ -77,3 +78,7 @@ class OutdatedConfigFileError(TaskliError):
 
 class CorruptedTrashFileError(TaskliError):
     """Raised when the trash file exists but cannot be parsed."""
+
+
+class StorageLockedError(TaskliError):
+    """Raised when another command holds the storage lock for too long."""

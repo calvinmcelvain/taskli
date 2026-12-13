@@ -43,7 +43,7 @@ any layer may import — and `migrations` a third (stdlib-only, operating
 on raw parsed file dicts before model validation; imported by `storage`).
 `env` is a fourth (`os` + `pathlib` only — `resolve_storage_dir` /
 `scan_list_names` / `CONFIG_FILE_NAME` / `LAST_VIEW_FILE_NAME` /
-`TRASH_FILE_NAME`; the one leaf that touches the
+`TRASH_FILE_NAME` / `LOCK_FILE_NAME`; the one leaf that touches the
 filesystem, imported by `storage`, `logic`, and `cli`).
 `models` is itself a small sub-package rather than one file (with
 `attributes.py`, `dates.py`, and `paths.py` the leaves inside it and
@@ -384,12 +384,14 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   and the one leaf that touches the filesystem: `CONFIG_FILE_NAME`
   (`.taskli.json`), `LAST_VIEW_FILE_NAME` (`.taskli-last-view.json`, the
   `after_change last-view` state file), `TRASH_FILE_NAME` (`.trash.json`),
+  `LOCK_FILE_NAME` (`.taskli.lock`, the file `storage.storage_lock` locks),
   `resolve_storage_dir() -> Path`
   (expands `TASKLI_PATH` or `~/.taskli` and `mkdir`s it), and
   `scan_list_names(storage_dir) -> list[str]` (a sorted `glob("*.json")`
   stem scan excluding the config, last-view, and trash files — so
   `list_all_lists`, `tk -l`, tab completion, and `migrate_all` never see
-  them as lists). It exists so `cli.py`'s parser / tab-completion path
+  them as lists; the lock file needs no exclusion, since it doesn't match
+  `*.json`). It exists so `cli.py`'s parser / tab-completion path
   (`import taskli.cli`) can resolve the storage dir and enumerate list
   names without importing `storage.py` — and therefore pydantic.
   `storage.config_file_path` / `storage.list_all_lists` delegate to it, and
@@ -432,9 +434,38 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   why the field stays `Optional` on the model despite always being set
   going forward). `save_list` / `save_config` inject a top-level `version`
   key (`migrations.CURRENT_LIST_VERSION` / `CURRENT_CONFIG_VERSION`) into
-  the dumped JSON. `_atomic_write(path, text)` writes a sibling `.tmp`
-  file then `os.replace`s it into place — used by `migrate_all`,
-  `save_last_view`, and `save_trash`.
+  the dumped JSON. **Every write goes through `_atomic_write(path, text)`**
+  (#174) — `save_list`, `save_config`, `save_last_view`, `save_trash`, and
+  `migrate_all` — so a file holds either its old or its new contents, never
+  part of one. It resolves symlinks first (`os.path.realpath`), so a linked
+  file stays a link and its target is replaced; writes a sibling
+  `.taskli-<uuid4 hex>.tmp` opened with mode `"x"` (unique per write, its
+  length doesn't depend on the list name, never matches `*.json`, and gets
+  normal umask permissions where `mkstemp` would force `0600`); copies an
+  existing file's mode (`shutil.copymode`) before writing, so a private
+  list's contents never sit in a readable temp file, but only when the modes
+  differ, since some network drives refuse every `chmod`; flushes and
+  `os.fsync`s it; then `os.replace`s it into place. A `finally` removes the temp file, so a
+  failed write leaves nothing behind unless the process is killed outright
+  (nothing sweeps those leftovers: some writes are unlocked, so a sweep could
+  delete one in progress). Saving needs write access to the target's folder,
+  not to the file, so a read-only list file is replaced.
+  `storage_lock(storage_dir)` (#173) is the context manager that makes
+  changing commands take turns. It takes an exclusive lock on
+  `env.LOCK_FILE_NAME` — `fcntl.flock`, or `msvcrt.locking` on Windows,
+  behind module-level `_try_lock` / `_unlock` helpers — retrying every
+  0.05 s up to the module constant `LOCK_TIMEOUT` (10 s), then raises
+  `StorageLockedError`. It uses `flock`, not `lockf`: `lockf` locks belong to
+  the process, so a second lock in the same process would wrongly succeed.
+  `BlockingIOError` / `PermissionError` from the lock call mean someone else
+  holds it; any other `OSError` means the filesystem has no locks (some
+  network drives), and the body runs unlocked. The lock file is never
+  deleted, since that would let two commands lock different files; the OS
+  frees the lock if a command is killed. It is **not re-entrant**: nothing
+  running inside it may take it again. `load_config` / `load_list` can't take
+  it, since locked functions call them, so they create a missing config or
+  default list unlocked. `logic` decides what runs under the lock (see
+  **Locking** below).
   `migrate_all(storage_dir) -> list[tuple[str, str]]` walks the config
   file then every list from `list_all_lists`, returning `(name, outcome)`
   pairs where `outcome` is `"migrated"` (a pending migration applied),
@@ -594,7 +625,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   backing `cli`'s `after_change last-view` replay);
   plus private `_mutate` / `_grouped_lists` /
   `_resolve_modifiers` / `_per_item` / `_all_items` / `_send_to_trash` /
-  `_purge_and_save_trash` / `_prune_list`). `_mutate` (load,
+  `_purge_and_save_trash` / `_prune_list` / `_load_pruned`, and the `_locked`
+  decorator). `_mutate` (load,
   apply a `mutate_fn` returning the message, save, echo the list) now has
   one caller, `set_list_color` — `edit` loads/saves inline so it can
   return each edited `TaskliItem`'s post-edit path and text as a `Change`.
@@ -608,6 +640,31 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `list[tuple[str, TaskliItem]]`, `item_details` →
   `tuple[TaskliList, TaskliItem]`). `logic.py` imports no `render` and
   prints nothing.
+  **Locking (#173):** `_locked` runs a whole function, load to save, inside
+  `storage_lock(resolve_storage_dir())`. It decorates `add`,
+  `set_list_color`, `edit`, `batch_actions`, `restore`, `move`, `copy`,
+  `prune`, `new_list`, `rename`, `delete_confirmed`, `set_config`, and
+  `migrate`. **A new `logic` function that changes files must be `@_locked`,
+  and must not call another locked one**: the lock isn't re-entrant, so the
+  inner call would wait out the timeout and raise `StorageLockedError`.
+  Undecorated on purpose: the `mark_*` / `remove_items` delegators and
+  `_mutate`, which run through a decorated function; `delete_prompt`, so
+  nothing waits while the user answers; and `record_view`, which replaces a
+  whole throwaway file. Views take no lock, since atomic writes mean they
+  never read a partial file, except when `auto_prune` has something to
+  prune. `_load_pruned(storage_dir, name, config)` is how `_grouped_lists`
+  loads every list: it returns the list as loaded when `auto_prune` is off or
+  `done_subtrees()` is empty, and otherwise takes the lock, **reloads** (the
+  first copy may be stale by then), runs `_prune_list`, and saves if anything
+  was removed. Such a view can therefore time out like any other change.
+  Known, accepted gaps: `cli` loads the config before `logic` takes the lock,
+  so a `--rename` that updates `default_list` can still overwrite a
+  simultaneous `--config` change, and `add` / `edit --under` / `restore` /
+  `move` / `copy` can re-sort a list by a `default_sort` that was changed
+  while they waited (the next add corrects it). A view running between
+  `rename`'s `rename_list` and `save_config` can recreate the old default
+  list, empty. `TestLocking` in `test_logic.py` fails when a new public
+  function is neither `@_locked` nor in its list of unlocked ones.
   `Change(action, path, text, list_name)` (a `NamedTuple`, #150) is one
   per-item confirmation; `CommandResult.changes: list[Change]` (default
   empty) is populated **alongside** the unchanged `messages` by `add`
@@ -691,7 +748,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `_purge_and_save_trash`, i.e. whenever the trash is written, so an
   expired entry still lists and restores until then.
   `_prune_list(storage_dir, task_list, config)` is the one prune path
-  (`prune` and both `auto_prune` sites in `_grouped_lists`): with
+  (`prune`, and `_load_pruned` for `auto_prune`): with
   `config.prune_to_trash` it sends `done_subtrees()` to the trash first,
   then returns `task_list.prune()`; the caller saves the list. So with
   both settings on, a corrupted trash file makes viewing a list with done
@@ -961,7 +1018,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   - `_dispatch` (not each handler) is wrapped in `_handle_errors`, which
     catches `TaskliError` subclasses, renders them via `render_error`,
     and returns exit code 1 — the moved `logic.*` functions carry no
-    decorator. `_dispatch` resolves the list name via `_list_name(namespace,
+    error-handling decorator (the changing ones carry `_locked`, whose
+    `StorageLockedError` lands here too). `_dispatch` resolves the list name via `_list_name(namespace,
     config)` (`namespace.list or config.default_list`, delimiter mapped to
     `.`), calls the `logic.*` function for the resolved
     op, then `_emit(result, config, mode="list")` turns the returned
@@ -1094,7 +1152,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   nesting too deep, corrupted JSON — including the trash file's
   `CorruptedTrashFileError`, outdated schema version, invalid
   modifier value — `InvalidModifierValueError`, invalid re-parent —
-  `InvalidReparentError`) is caught
+  `InvalidReparentError`, storage still locked by another command after
+  `LOCK_TIMEOUT` — `StorageLockedError`) is caught
   centrally in `cli.py`, so new
   storage/model errors should extend `TaskliError` to get free CLI handling.
 

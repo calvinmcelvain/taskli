@@ -79,6 +79,12 @@ cli → logic → {render, storage} → models/ → exceptions
   trash write. `rename` carries trash entries along, including those from
   already deleted sublists (unless the new name would be nested too deep), and
   saves the trash last, after `default_list`.
+  Every command that changes list, config, or trash files is `@_locked`: it runs
+  inside `storage.storage_lock`, so commands take turns. A new one must be too,
+  and must not call another locked function (the lock isn't re-entrant). The
+  exemptions are in `ARCHITECTURE.md` Rule 6. Views take no
+  lock, except that `_load_pruned` locks and reloads a list when `auto_prune` has
+  something to prune.
 - **`render.py`** — all `rich`. Every styled span is a `rich.text.Text`
   (`.append` / `Text.assemble`), never bracket-tag markup. `cli.py` calls
   `render_*` and never constructs `rich` objects or `print()`s.
@@ -88,6 +94,10 @@ cli → logic → {render, storage} → models/ → exceptions
   content I/O (`save_last_view` / `load_last_view`: unversioned, never raises;
   `save_trash` / `load_trash`: versioned, raises on a corrupted file (invalid
   UTF-8 included) or a failed write).
+  Every write goes through `_atomic_write` (a unique temp file, fsynced, then
+  renamed over the target; symlinks and file modes are kept). `storage_lock`
+  locks `.taskli.lock`, waiting up to `LOCK_TIMEOUT` (10 s) before raising
+  `StorageLockedError`; where the filesystem has no locks it runs unlocked.
   One JSON file per list; enforces the "sibling order = id order" invariant on
   save (`sort_by_index`) and load (`reindex`). `load_list` / `load_config`
   raise `Outdated*FileError` on an old schema rather than self-healing — only
@@ -116,7 +126,8 @@ cli → logic → {render, storage} → models/ → exceptions
   it, so a `CURRENT_LIST_VERSION` bump that changes items must migrate it too.
 - **`env.py`** — stdlib-only leaf (`os` + `pathlib`): `resolve_storage_dir`,
   `scan_list_names`, `CONFIG_FILE_NAME`, `LAST_VIEW_FILE_NAME`, and
-  `TRASH_FILE_NAME` (all three excluded from the scan). Exists so `cli.py`'s parser /
+  `TRASH_FILE_NAME` (all three excluded from the scan), plus `LOCK_FILE_NAME`
+  (which the scan skips anyway, as it doesn't match `*.json`). Exists so `cli.py`'s parser /
   tab-completion path can resolve the storage dir and list names without
   importing `storage.py` (and therefore pydantic); `storage.py` delegates
   `config_file_path` / `list_all_lists` to it.

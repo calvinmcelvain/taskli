@@ -9,8 +9,10 @@ no `render` and prints nothing. `storage.py` owns list-, config-,
 last-view-state-, and trash-file content persistence — reading, validating,
 and writing the config file, the per-list files, the unversioned last-view
 state file, and the versioned trash file (`.trash.json`, holding removed
-items until they are restored or expire); the storage-directory path, the
-state-file names, and a
+items until they are restored or expire). It writes every file atomically
+(`_atomic_write`) and provides the lock that makes changing commands take turns
+(`storage_lock`). The storage-directory path, the
+state- and lock-file names, and a
 dependency-free list-name scan live in the `env.py` leaf, which `storage.py`
 delegates to.
 `render.py` owns every piece of console output, building all
@@ -62,8 +64,9 @@ not touch the trash file. Trash entries embed the list item shape, so a future
 `.trash.json`. `env.py` is a
 fourth leaf (`os` + `pathlib` only) — `resolve_storage_dir`, the
 `scan_list_names` list-name glob, and the `CONFIG_FILE_NAME` /
-`LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME` names it excludes — and the only
-leaf that touches the filesystem; `storage.py` and `cli.py`'s tab-completion path both import it.
+`LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME` names it excludes, and
+`LOCK_FILE_NAME` (`.taskli.lock`, which the glob skips because it doesn't match
+`*.json`) — and the only leaf that touches the filesystem; `storage.py` and `cli.py`'s tab-completion path both import it.
 
 ## Rules
 
@@ -105,7 +108,11 @@ check a plan against.
 3. **`storage.py` owns all persistence.** Every read or write of the *content*
    of the config file, the list files, the last-view state file
    (`save_last_view` / `load_last_view`), and the trash file (`load_trash` /
-   `save_trash`) goes through a `storage.py` function.
+   `save_trash`) goes through a `storage.py` function, and every write goes
+   through its `_atomic_write`: resolve symlinks, write a unique sibling
+   `.taskli-<uuid>.tmp` with the existing file's mode, fsync, `os.replace`,
+   and remove the temp file if anything failed (a killed process can leave it). No code writes a project file
+   in place.
    `cli.py` and `render.py` call those functions; they do not open, read, or
    write project files themselves. The storage-directory path and the
    dependency-free list-name scan live in the `env` leaf (`resolve_storage_dir`,
@@ -126,10 +133,22 @@ check a plan against.
    holds the dotted-name helpers; `migrations.py` holds the versioned migration
    chains and their frozen historical literals; `env.py` holds
    `resolve_storage_dir` / `scan_list_names` / `CONFIG_FILE_NAME` /
-   `LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME`. None of the
+   `LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME` / `LOCK_FILE_NAME`. None of the
    four import anything from the `taskli` package. The first three are pure
    computation; `env.py` performs filesystem access (`mkdir`, `glob`) but still
    imports nothing from the package.
+6. **Commands that change files hold the storage lock.** Every `logic.py`
+   function that changes files is decorated with `_locked`, which runs all of
+   it, load to save, inside `storage.storage_lock`. The lock is not re-entrant,
+   so a locked function never calls another locked one, and nothing in
+   `storage.py` takes the lock itself. It waits up to `LOCK_TIMEOUT` (10 s) and
+   then raises `StorageLockedError`; on a filesystem without locks the command
+   runs unlocked. The lock file is never deleted. Exempt: the `mark_*` /
+   `remove_items` delegators and `_mutate` (they run through a locked function),
+   `delete_prompt` (nothing waits while the user answers), and `record_view` (it
+   replaces a whole throwaway file). Views take no lock; the one exception is
+   `_load_pruned`, which locks, reloads, prunes, and saves a list when
+   `auto_prune` has something to prune.
 
 ## Dependency Diagram
 
