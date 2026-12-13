@@ -90,3 +90,42 @@ they land by that time rather than always last.
 `tk work --prune` removes done items. `--all` extends it to sublists, or to
 every list when you give no `LIST`. Set `tk --config auto_prune true` to
 prune whenever you view a list.
+
+Pruned items are deleted for good. To send them to the [trash](#trash)
+instead, set `tk --config prune_to_trash true`.
+
+## Trash
+
+`-rm` moves items, with their subtasks, to the trash. `tk --trash` shows what's
+there from every list, newest first, and `tk --restore` puts items back by
+number:
+
+```console
+$ tk work -rm 2
+✓ removed 2 Ship v2 (work)
+
+$ tk --trash
+┏━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┓
+┃ # ┃ Task       ┃ From          ┃ Removed          ┃
+┡━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━┩
+│ 1 │ ☐ Ship v2  │ work / 2      │ 2026-12-12 14:03 │
+│ 2 │ ☐ Oat milk │ groceries / 1 │ 2026-12-11 09:40 │
+└───┴────────────┴───────────────┴──────────────────┘
+
+$ tk --restore 1
+✓ restored 2 Ship v2 (work)
+```
+
+- `1` is the most recent removal; items removed in one call are numbered in the
+  order you gave them. Numbers shift as the trash changes. Give several to
+  restore them together: `tk --restore 1 3`.
+- An item returns under its original parent if that still exists, or to the
+  top level if not. It keeps its status and dates.
+- If its list was deleted, the list is created again. If the list was renamed
+  with `--rename`, the item goes to the new name.
+- Items stay in the trash for 30 days. Change that with
+  [`trash_retention_days`](config.md); expired items are dropped the next time
+  the trash is written.
+- `--delete` doesn't use the trash: the list and its items are gone for good.
+- With `auto_prune` on, a restored item that is done is pruned again the next
+  time you view its list.

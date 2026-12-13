@@ -128,6 +128,8 @@ class ListCommands(StrEnum):
     RENAME = "rename"
     MIGRATE = "migrate"
     AGENDA = "agenda"
+    TRASH = "trash"
+    RESTORE = "restore"
 
 
 class ConfigCommands(StrEnum):
@@ -369,7 +371,8 @@ def _register_list_args(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "Remove all done items from LIST. Combine with --all to prune"
-            " all lists."
+            " all lists. Pruned items are deleted for good unless the"
+            " prune_to_trash setting is on."
         ),
     )
     ops.add_argument(
@@ -400,6 +403,19 @@ def _register_list_args(parser: argparse.ArgumentParser) -> None:
             " today, week, overdue, or N (days from today, inclusive);"
             " defaults to the configured agenda_window."
         ),
+    )
+    ops.add_argument(
+        "--trash",
+        dest="trash",
+        action="store_true",
+        help="Show removed items, newest first, numbered for --restore.",
+    )
+    ops.add_argument(
+        "--restore",
+        dest="restore",
+        nargs="+",
+        metavar="N",
+        help="Put item(s) back from the trash by the number --trash shows.",
     )
 
     return None
@@ -449,7 +465,10 @@ def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
         dest="remove",
         nargs="+",
         metavar="ID",
-        help="Remove an item, or items, from LIST.",
+        help=(
+            "Remove an item, or items, from LIST. Removed items go to the"
+            " trash (see --trash and --restore)."
+        ),
     )
     actions_group.add_argument(
         "-d",
@@ -627,6 +646,10 @@ def _resolve_list_op(namespace: argparse.Namespace) -> ListCommands | None:
         return ListCommands.MIGRATE
     if namespace.agenda is not None:
         return ListCommands.AGENDA
+    if namespace.trash:
+        return ListCommands.TRASH
+    if namespace.restore:
+        return ListCommands.RESTORE
     # bare --color with no other list flag means "recolor this list."
     if namespace.color:
         return ListCommands.COLOR
@@ -752,6 +775,8 @@ def _validate(
             | ListCommands.RENAME
             | ListCommands.MIGRATE
             | ListCommands.AGENDA
+            | ListCommands.TRASH
+            | ListCommands.RESTORE
         ):
             _reject_modifiers(namespace, parser, f"--{op.value}", set())
         case ListCommands.NEW | ListCommands.COLOR:
@@ -1109,7 +1134,7 @@ def _dispatch(
     # a last-view replay already shows the changed items, and the
     # banner's counts would predate the change.
     replays = config.after_change == "last-view" and (
-        op is ListCommands.PRUNE
+        op in (ListCommands.PRUNE, ListCommands.RESTORE)
         or (
             isinstance(op, ItemActionCommands)
             and op is not ItemActionCommands.DETAILS
@@ -1135,6 +1160,23 @@ def _dispatch(
             _record_view(ListCommands.AGENDA, namespace, config)
 
             return 0
+        case ListCommands.TRASH:
+            render.render_trash(
+                logic.trash_entries(), config.sublist_delimiter
+            )
+
+            return 0
+        case ListCommands.RESTORE:
+            mode = config.after_change
+
+            # the replayed view would prune a done item that was just
+            # restored, deleting it.
+            if mode == "last-view" and config.auto_prune:
+                mode = "line"
+
+            return _emit(
+                logic.restore(namespace.restore, config), config, mode
+            )
         case ConfigCommands.CONFIG:
             key = namespace.config[0] if namespace.config else None
             value = namespace.config[1] if len(namespace.config) > 1 else None

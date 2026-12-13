@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `tk --trash` shows removed items from every list, newest first, and
+  `tk --restore N...` puts them back where they came from.
+- `trash_retention_days` config setting: how long removed items are kept
+  (default 30; `0` or `none` keeps them forever).
+- `prune_to_trash` config setting: send items removed by `--prune` and
+  `auto_prune` to the trash instead of deleting them (off by default).
+
+### Changed
+
+- `-rm` now moves items to the trash instead of deleting them. By default they
+  stay on disk, in `.trash.json` in the storage directory, for 30 days.
+
+### Fixed
+
+- `tk --prune --all` with no `LIST` pruned and reported the default list twice.
+- With `after_change list`, `tk --prune --all` nested unrelated lists under the
+  first one. Each now gets its own tree.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added

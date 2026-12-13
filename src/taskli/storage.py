@@ -9,10 +9,16 @@ from typing import Any
 from pydantic import ValidationError
 
 from . import migrations
-from .env import CONFIG_FILE_NAME, LAST_VIEW_FILE_NAME, scan_list_names
+from .env import (
+    CONFIG_FILE_NAME,
+    LAST_VIEW_FILE_NAME,
+    TRASH_FILE_NAME,
+    scan_list_names,
+)
 from .exceptions import (
     CorruptedConfigFileError,
     CorruptedListFileError,
+    CorruptedTrashFileError,
     InvalidListNameError,
     ListAlreadyExistsError,
     ListNotFoundError,
@@ -26,6 +32,7 @@ from .models.attributes import Color
 from .models.config import Config
 from .models.query import Sort
 from .models.tasks import TaskliList
+from .models.trash import Trash
 
 
 def config_file_path(storage_dir: Path) -> Path:
@@ -180,6 +187,74 @@ def load_last_view(storage_dir: Path) -> dict[str, object] | None:
         return None
 
     return raw
+
+
+def trash_file_path(storage_dir: Path) -> Path:
+    """Return the trash file path within the storage directory.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    Path
+        Path to the trash file, `.trash.json`.
+    """
+
+    return storage_dir / TRASH_FILE_NAME
+
+
+def load_trash(storage_dir: Path) -> Trash:
+    """Load the trash from disk, without creating the file if missing.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    Trash
+        The loaded trash, empty when the file does not exist.
+    """
+
+    path = trash_file_path(storage_dir)
+    if not path.exists():
+        return Trash()
+
+    # a payload that isn't a JSON object fails validation too.
+    try:
+        return Trash.model_validate(json.loads(path.read_text()))
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as e:
+        raise CorruptedTrashFileError(
+            f"trash file '{path}' is corrupted and could not be read."
+        ) from e
+
+
+def save_trash(storage_dir: Path, trash: Trash) -> None:
+    """Persist the trash to its JSON file.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    trash : Trash
+        The trash to save.
+
+    Notes
+    -----
+    Unlike `save_last_view`, a failed write is not swallowed: the caller
+    must not go on to remove an item from its list when the trash holding
+    the only other copy was not written.
+    """
+
+    raw = trash.model_dump(mode="json")
+    raw["version"] = migrations.CURRENT_TRASH_VERSION
+    _atomic_write(trash_file_path(storage_dir), json.dumps(raw, indent=2))
+
+    return None
 
 
 def list_file_path(storage_dir: Path, name: str) -> Path:

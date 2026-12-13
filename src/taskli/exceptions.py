@@ -15,6 +15,7 @@ __all__ = [
     "InvalidReparentError",
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
+    "CorruptedTrashFileError",
 ]
 
 
@@ -72,3 +73,7 @@ class CorruptedConfigFileError(TaskliError):
 
 class OutdatedConfigFileError(TaskliError):
     """Raised when the config file uses an outdated schema version."""
+
+
+class CorruptedTrashFileError(TaskliError):
+    """Raised when the trash file exists but cannot be parsed."""

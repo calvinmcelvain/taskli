@@ -18,12 +18,14 @@ word, so a list can be named anything, including `add` or `config`.
 | `-d, --done ID...` | Mark items done. | `tk work -d 1 2` |
 | `-i, --in-progress ID...` | Mark items in progress. | `tk work -i 3` |
 | `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk work -u 1` |
-| `-rm, --remove ID...` | Remove items (and their subtasks). | `tk work -rm 4` |
+| `-rm, --remove ID...` | Move items (and their subtasks) to the [trash](lists.md#trash). | `tk work -rm 4` |
 | `-e, --edit ID...` | Change the priority, tags, due date, or description of one or more items, or the text or parent of a single item. | `tk work -e 1 2 -p high` |
 | `-D, --details ID` | Show one item in full (description, timestamps, subtasks). | `tk work -D 1` |
 | `-mv, --move TARGET [ID...]` | Move items to another list (all items if no ID). | `tk work -mv later 2 3` |
 | `--copy TARGET [ID...]` | Copy items to another list, leaving the source alone. | `tk work --copy later 2` |
-| `--prune` | Remove done items from `LIST` (`--all`: and its sublists, or every list when no `LIST`). | `tk work --prune` |
+| `--prune` | Remove done items from `LIST` (`--all`: and its sublists, or every list when no `LIST`). Deletes them for good unless [`prune_to_trash`](config.md) is on. | `tk work --prune` |
+| `--trash` | Show removed items, newest first, numbered for `--restore`. Ignores `LIST`. | `tk --trash` |
+| `--restore N...` | Put items back from the [trash](lists.md#trash) by the number `--trash` shows. Ignores `LIST`. | `tk --restore 1` |
 | `-n, --new` | Create an empty list. | `tk groceries --new --color green` |
 | `--color [COLOR]` | Set the color at `--new`, or recolor an existing list. | `tk work --color coral` |
 | `--rename NEW` | Rename a list and its sublists. | `tk work --rename job` |
@@ -87,7 +89,7 @@ Overdue items are folded into the other windows by default; set
 Every command falls into exactly one group:
 
 1. **List management**: `-n`, `--delete`, `--rename`, `-l`, `--prune`,
-   `--migrate`, `--agenda`
+   `--migrate`, `--agenda`, `--trash`, `--restore`
 2. **Item action**: `-a`, `-rm`, `-d`, `-u`, `-i`, `-e`, `-D`, `-mv`, `--copy`
 3. **Config**: `--config`
 4. **Default view**: nothing from the groups above
@@ -118,6 +120,14 @@ $ tk work -d 1 99
 warning: no item with id 99 in list 'work'.
 ```
 
+`--restore` works the same way with trash numbers:
+
+```console
+$ tk --restore 1 9
+✓ restored 2 Ship v2 (work)
+warning: no item numbered 9 in the trash.
+```
+
 `-e` applies the same modifiers to every item, in the order given:
 
 ```bash
@@ -139,6 +149,10 @@ An id is an item's **position**, written as a dotted path for subtasks
 (`1`, `1.2`, `1.2.1`). Ids are renumbered after `-rm` and `--prune`, so don't
 reuse an id across a sequence of commands that removes items.
 
+A restored item gets a new path, which may differ from the one it had. The
+numbers in `--trash` are positions too: they shift whenever something is
+removed or restored, so check `--trash` before each `--restore`.
+
 `-mv` and `--copy` carry an item's whole subtree to the target list (state
 reset to not started) and keep the item's original creation time.
 
@@ -147,5 +161,5 @@ reset to not started) and keep the item's original creation time.
 | Code | Meaning |
 |---|---|
 | `0` | Success. |
-| `1` | A domain error (missing list or item, invalid value, outdated schema) or any id in a batch failed. |
+| `1` | A domain error (missing list or item, invalid value, outdated schema) or any id or trash number in a batch failed. |
 | `2` | Invalid command line (unknown flag, modifier not valid for the action). |

@@ -143,6 +143,19 @@ def _prune_tree(
     return survivors, removed
 
 
+def _done_roots(items: list[TaskliItem]) -> list[TaskliItem]:
+    """Return the root of each maximal fully-done subtree, in pre-order."""
+
+    roots: list[TaskliItem] = []
+    for item in items:
+        if all(node.done for node in walk_items([item])):
+            roots.append(item)
+        else:
+            roots.extend(_done_roots(item.children))
+
+    return roots
+
+
 def _filter_tree(
     items: list[TaskliItem], item_filter: Filter
 ) -> list[TaskliItem]:
@@ -493,6 +506,21 @@ class TaskliList(BaseModel):
 
         self.remove_item_ref(self.get_item(item_id))
 
+    def done_subtrees(self) -> list[TaskliItem]:
+        """Return the roots of the subtrees ``prune`` would remove.
+
+        A done item with an un-done descendant is not a root itself, but
+        its fully-done child subtrees are. Nothing is modified.
+
+        Returns
+        -------
+        list[TaskliItem]
+            The live root of each maximal fully-done subtree, in
+            pre-order.
+        """
+
+        return _done_roots(self.items)
+
     def prune(self) -> list[TaskliItem]:
         """Remove every item whose entire subtree is done.
 
@@ -691,6 +719,34 @@ class TaskliList(BaseModel):
 
         return self.move_item_ref(self.get_item(item_id), target)
 
+    def attach_item_ref(
+        self, item: TaskliItem, parent: TaskliItem | None
+    ) -> TaskliItem:
+        """Append a detached item and its subtree, then reindex.
+
+        The same ``TaskliItem`` object is appended, so its status and
+        timestamps are left untouched; only ids are renumbered.
+
+        Parameters
+        ----------
+        item : TaskliItem
+            The item to attach; it must not already be in the list.
+        parent : TaskliItem | None
+            The item to nest ``item`` under, or ``None`` for the top
+            level.
+
+        Returns
+        -------
+        TaskliItem
+            The attached item.
+        """
+
+        destination = self.items if parent is None else parent.children
+        destination.append(item)
+        self.reindex()
+
+        return item
+
     def reparent_item_ref(
         self, item: TaskliItem, parent: TaskliItem | None
     ) -> TaskliItem:
@@ -730,11 +786,8 @@ class TaskliList(BaseModel):
         container[:] = [
             existing for existing in container if existing is not item
         ]
-        destination = self.items if parent is None else parent.children
-        destination.append(item)
-        self.reindex()
 
-        return item
+        return self.attach_item_ref(item, parent)
 
     def reparent_item(
         self, item_id: str | int, parent_path: str | None

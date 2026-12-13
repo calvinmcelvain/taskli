@@ -63,18 +63,31 @@ cli → logic → {render, storage} → models/ → exceptions
   function-local imports (at module scope `cli.py` imports only `env` and the
   pydantic-free `models` leaves), so the tab-completion path (`import
   taskli.cli`) never loads pydantic or rich; `_complete_list_names` enumerates
-  list names via `env.scan_list_names`. `_emit` renders item-action and
-  `--prune` results per `Config.after_change` (`quiet` / `line` / `list` /
-  `last-view`), and the default view / `--agenda` record themselves for the
-  `last-view` replay.
+  list names via `env.scan_list_names`. `_emit` renders item-action,
+  `--prune`, and `--restore` results per `Config.after_change` (`quiet` /
+  `line` / `list` / `last-view`), and the default view / `--agenda` record
+  themselves for the `last-view` replay. `--restore` uses `line` in place of
+  `last-view` when `auto_prune` is on, since the replayed view would prune a
+  just-restored done item.
 - **`logic.py`** — one public function per command. Loads via `storage`, mutates
   via `TaskliList` methods, saves, returns a `CommandResult` (messages / warnings
   / changes / exit_code / optional view) or plain data. Imports no `render`, prints nothing.
+  `-rm` sends items to the trash; prunes do too when `Config.prune_to_trash` is
+  on. The trash is saved before a list loses an item, and the list before the
+  trash loses an entry (`restore`), so an interruption duplicates rather than
+  loses. Entries older than `Config.trash_retention_days` are purged on each
+  trash write. `rename` carries trash entries along, including those from
+  already deleted sublists (unless the new name would be nested too deep), and
+  saves the trash last, after `default_list`.
 - **`render.py`** — all `rich`. Every styled span is a `rich.text.Text`
   (`.append` / `Text.assemble`), never bracket-tag markup. `cli.py` calls
   `render_*` and never constructs `rich` objects or `print()`s.
-- **`storage.py`** — all list-, config-, and last-view-state-file content I/O
-  (`save_last_view` / `load_last_view`; unversioned, never raises on load).
+  `render_list_tree` draws unrelated lists as separate trees, one per head list
+  (`_split_trees`), for every caller.
+- **`storage.py`** — all list-, config-, last-view-state-, and trash-file
+  content I/O (`save_last_view` / `load_last_view`: unversioned, never raises;
+  `save_trash` / `load_trash`: versioned, raises on a corrupted file (invalid
+  UTF-8 included) or a failed write).
   One JSON file per list; enforces the "sibling order = id order" invariant on
   save (`sort_by_index`) and load (`reindex`). `load_list` / `load_config`
   raise `Outdated*FileError` on an old schema rather than self-healing — only
@@ -86,6 +99,8 @@ cli → logic → {render, storage} → models/ → exceptions
 - **`models/`** — pydantic models + enums + pure value objects, no I/O / `rich` /
   `argparse`. `TaskliItem` is a recursive tree (`children: list[TaskliItem]`,
   `id` a dotted string). `TaskliList` owns **all** item-mutation logic as methods.
+  `trash.py` holds `Trash` / `TrashEntry` (a removed subtree plus where it came
+  from; newest first, numbered by position).
   `registry.py`'s `ATTRIBUTES` table drives filter operators, sort keys, render
   columns, and value parsing off one per-attribute entry — adding a
   filterable/sortable/settable attribute is a two-table edit (`registry.py` entry
@@ -96,10 +111,12 @@ cli → logic → {render, storage} → models/ → exceptions
 - **`migrations.py`** — versioned schema migrations on raw parsed dicts before
   model validation, stdlib-only, historical label strings hard-coded (frozen
   contract). Extend the existing unreleased migration step rather than bumping
-  `CURRENT_*_VERSION` when no real data is on the current version.
+  `CURRENT_*_VERSION` when no real data is on the current version. Trash entries
+  embed the list item shape, but `.trash.json` has no chain and `--migrate` skips
+  it, so a `CURRENT_LIST_VERSION` bump that changes items must migrate it too.
 - **`env.py`** — stdlib-only leaf (`os` + `pathlib`): `resolve_storage_dir`,
-  `scan_list_names`, `CONFIG_FILE_NAME`, and `LAST_VIEW_FILE_NAME` (both
-  excluded from the scan). Exists so `cli.py`'s parser /
+  `scan_list_names`, `CONFIG_FILE_NAME`, `LAST_VIEW_FILE_NAME`, and
+  `TRASH_FILE_NAME` (all three excluded from the scan). Exists so `cli.py`'s parser /
   tab-completion path can resolve the storage dir and list names without
   importing `storage.py` (and therefore pydantic); `storage.py` delegates
   `config_file_path` / `list_all_lists` to it.

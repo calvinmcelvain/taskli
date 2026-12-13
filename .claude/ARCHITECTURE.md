@@ -5,16 +5,19 @@ composes the `argparse` parser, resolves and validates the invoked command,
 calls the matching `logic.py` function, and hands the result to `render.py`.
 `logic.py` owns per-command orchestration — load via `storage`, mutate via
 model methods, save, and return a `CommandResult` (or plain data); it imports
-no `render` and prints nothing. `storage.py` owns list-, config-, and
-last-view-state-file content persistence — reading, validating, and writing
-the config file, the per-list files, and the unversioned last-view state
-file; the storage-directory path, the state-file names, and a
+no `render` and prints nothing. `storage.py` owns list-, config-,
+last-view-state-, and trash-file content persistence — reading, validating,
+and writing the config file, the per-list files, the unversioned last-view
+state file, and the versioned trash file (`.trash.json`, holding removed
+items until they are restored or expire); the storage-directory path, the
+state-file names, and a
 dependency-free list-name scan live in the `env.py` leaf, which `storage.py`
 delegates to.
 `render.py` owns every piece of console output, building all
 `rich` tables, trees, and messages. `models/` holds the pydantic data types
 (`TaskliItem` — now a recursive tree via a `children: list[TaskliItem]`
-field — `TaskliList`, `Config`), the attribute enums (`Priority`,
+field — `TaskliList`, `Config`, and `trash.py`'s `Trash` / `TrashEntry`,
+which import only `tasks.py` from the package), the attribute enums (`Priority`,
 `Status`, `Color`, `Operator`), the `SortBy` alias (now a plain `str`
 validated against the registry, not an enum), the query value objects
 (`Filter`, `Criterion`, `Sort`), the due-date value parser (`dates.py` —
@@ -52,11 +55,15 @@ only), operating on the raw parsed file dicts before model validation:
 adds `children: []` for the recursive-subtasks shape),
 and `migrate_list` / `migrate_config` / `*_needs_migration`, with the
 historical label strings (`"done"`, `"todo"`, `"high"`, …) hard-coded as a
-frozen contract rather than imported from `attributes.py`. `env.py` is a
+frozen contract rather than imported from `attributes.py`. It also holds
+`CURRENT_TRASH_VERSION`, a stamp with no chain behind it: `tk --migrate` does
+not touch the trash file. Trash entries embed the list item shape, so a future
+`CURRENT_LIST_VERSION` bump that changes items must also migrate
+`.trash.json`. `env.py` is a
 fourth leaf (`os` + `pathlib` only) — `resolve_storage_dir`, the
 `scan_list_names` list-name glob, and the `CONFIG_FILE_NAME` /
-`LAST_VIEW_FILE_NAME` names it excludes — and the only leaf that touches the
-filesystem; `storage.py` and `cli.py`'s tab-completion path both import it.
+`LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME` names it excludes — and the only
+leaf that touches the filesystem; `storage.py` and `cli.py`'s tab-completion path both import it.
 
 ## Rules
 
@@ -96,8 +103,9 @@ check a plan against.
    exhaustive: op-name strings (`registry.Attribute.modifier_ops` holds
    `"add"` / `"edit"`) are admitted; `argparse` types and objects are not.
 3. **`storage.py` owns all persistence.** Every read or write of the *content*
-   of the config file, the list files, and the last-view state file
-   (`save_last_view` / `load_last_view`) goes through a `storage.py` function.
+   of the config file, the list files, the last-view state file
+   (`save_last_view` / `load_last_view`), and the trash file (`load_trash` /
+   `save_trash`) goes through a `storage.py` function.
    `cli.py` and `render.py` call those functions; they do not open, read, or
    write project files themselves. The storage-directory path and the
    dependency-free list-name scan live in the `env` leaf (`resolve_storage_dir`,
@@ -118,7 +126,7 @@ check a plan against.
    holds the dotted-name helpers; `migrations.py` holds the versioned migration
    chains and their frozen historical literals; `env.py` holds
    `resolve_storage_dir` / `scan_list_names` / `CONFIG_FILE_NAME` /
-   `LAST_VIEW_FILE_NAME`. None of the
+   `LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME`. None of the
    four import anything from the `taskli` package. The first three are pure
    computation; `env.py` performs filesystem access (`mkdir`, `glob`) but still
    imports nothing from the package.

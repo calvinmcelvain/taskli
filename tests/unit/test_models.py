@@ -235,6 +235,42 @@ class TestConfig:
         with pytest.raises(InvalidConfigValueError):
             config.set_value("inherit_sublist_color", "maybe")
 
+    def test_trash_defaults(self):
+        config = Config()
+
+        assert config.prune_to_trash is False
+        assert config.trash_retention_days == 30
+
+    def test_set_value_prune_to_trash(self):
+        config = Config()
+
+        config.set_value("prune_to_trash", "true")
+
+        assert config.prune_to_trash is True
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [("45", 45), ("0", 0), ("none", 0), ("", 0), ("36500", 36500)],
+        ids=["days", "zero", "none", "blank", "cap"],
+    )
+    def test_set_value_trash_retention_days(self, raw, expected):
+        config = Config()
+
+        config.set_value("trash_retention_days", raw)
+
+        assert config.trash_retention_days == expected
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["-1", "abc", "36501"],
+        ids=["negative", "non-numeric", "over-cap"],
+    )
+    def test_set_value_rejects_bad_trash_retention_days(self, raw):
+        config = Config()
+
+        with pytest.raises(InvalidConfigValueError):
+            config.set_value("trash_retention_days", raw)
+
 
 class TestTaskliItem:
     def test_due_date_defaults_none(self):
@@ -956,6 +992,88 @@ class TestTaskliListTree:
 
         assert {item.text for item in removed} == {"parent", "child"}
         assert todo_list.items == []
+
+    def test_done_subtrees_returns_only_the_root(self):
+        todo_list = TaskliList(name="work")
+        parent = todo_list.add_item("parent")
+        add_subtask(todo_list, "1", "child")
+        todo_list.add_item("open")
+        todo_list.mark_done("1")
+        todo_list.mark_done("1.1")
+
+        roots = todo_list.done_subtrees()
+
+        assert len(roots) == 1
+        assert roots[0] is parent
+
+    def test_done_subtrees_skips_done_parent_with_open_child(self):
+        todo_list = TaskliList(name="work")
+        todo_list.add_item("parent")
+        add_subtask(todo_list, "1", "open child")
+        done_child = add_subtask(todo_list, "1", "done child")
+        todo_list.mark_done("1")
+        todo_list.mark_done("1.2")
+
+        roots = todo_list.done_subtrees()
+
+        assert len(roots) == 1
+        assert roots[0] is done_child
+
+    def test_done_subtrees_covers_what_prune_removes(self):
+        todo_list = TaskliList(name="work")
+        todo_list.add_item("a")
+        add_subtask(todo_list, "1", "a1")
+        add_subtask(todo_list, "1.1", "a1a")
+        add_subtask(todo_list, "1", "a2")
+        todo_list.add_item("b")
+        for path in ("1", "1.1", "1.1.1", "2"):
+            todo_list.mark_done(path)
+
+        roots = todo_list.done_subtrees()
+        covered = [item.text for item in walk_items(roots)]
+
+        assert [item.text for item in roots] == ["a1", "b"]
+        assert [item.id for item in roots] == ["1.1", "2"]
+        assert sorted(covered) == sorted(i.text for i in todo_list.prune())
+
+    def test_attach_item_ref_under_parent(self):
+        source = TaskliList(name="work")
+        target = TaskliList(name="archive")
+        item = source.add_item("mover")
+        child = add_subtask(source, "1", "child")
+        parent = target.add_item("parent")
+        add_subtask(target, "1", "sibling")
+
+        attached = target.attach_item_ref(item, parent)
+
+        assert attached is item
+        assert target.get_item("1.2") is item
+        assert target.get_item("1.2.1") is child
+
+    def test_attach_item_ref_at_top_level(self):
+        source = TaskliList(name="work")
+        target = TaskliList(name="archive")
+        item = source.add_item("mover")
+        target.add_item("first")
+
+        target.attach_item_ref(item, None)
+
+        assert target.get_item("2") is item
+
+    def test_attach_item_ref_keeps_status_and_timestamps(self):
+        source = TaskliList(name="work")
+        target = TaskliList(name="archive")
+        item = add_item(source, "mover", created_at=datetime(2020, 1, 1))
+        source.mark_done("1")
+        item.modified_at = datetime(2020, 1, 2)
+        item.completed_at = datetime(2020, 1, 3)
+
+        target.attach_item_ref(item, None)
+
+        assert item.status == Status.DONE
+        assert item.created_at == datetime(2020, 1, 1)
+        assert item.modified_at == datetime(2020, 1, 2)
+        assert item.completed_at == datetime(2020, 1, 3)
 
     def test_remove_item_ref_cascades_subtree(self):
         todo_list = TaskliList(name="work")
