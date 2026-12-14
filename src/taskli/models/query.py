@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
+from .. import clock
 from ..exceptions import InvalidConfigValueError, InvalidModifierValueError
 from . import registry
 from .attributes import Operator
-from .dates import midnight, parse_agenda_window, parse_due_date, today
+from .dates import midnight, parse_agenda_window, parse_due_date
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
@@ -189,7 +190,7 @@ def due_to_criteria(raw: str) -> tuple[Criterion, ...]:
 
     if raw.strip().casefold() == "overdue":
         return (
-            Criterion("due_date", Operator.LT, midnight(today())),
+            Criterion("due_date", Operator.LT, midnight(clock.today())),
             Criterion("done", Operator.EQ, False),
         )
 
@@ -231,7 +232,7 @@ def agenda_end(window: str) -> date | None:
         0 if keyword == "today" else 7 if keyword == "week" else int(keyword)
     )
 
-    return today() + timedelta(days=days)
+    return clock.today() + timedelta(days=days)
 
 
 def agenda_criteria(
@@ -267,7 +268,7 @@ def agenda_criteria(
     lower = (
         ()
         if include_overdue
-        else (Criterion("due_date", Operator.GTE, midnight(today())),)
+        else (Criterion("due_date", Operator.GTE, midnight(clock.today())),)
     )
     return (
         *lower,
@@ -289,6 +290,6 @@ def planned_criteria() -> tuple[Criterion, ...]:
     """
 
     return (
-        Criterion("start_date", Operator.GTE, midnight(today())),
+        Criterion("start_date", Operator.GTE, midnight(clock.today())),
         Criterion("done", Operator.EQ, False),
     )

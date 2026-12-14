@@ -4,10 +4,11 @@ import calendar
 import re
 from datetime import date, datetime, timedelta
 
+from .. import clock
 from ..exceptions import InvalidModifierValueError
 from .attributes import is_clear_token
 
-__all__ = ["MAX_AGENDA_DAYS", "parse_agenda_window", "parse_due_date", "today"]
+__all__ = ["MAX_AGENDA_DAYS", "parse_agenda_window", "parse_due_date"]
 
 # both the full and 3-letter forms, keyed to date.weekday() (mon=0).
 WEEKDAY_INDEX = {
@@ -61,20 +62,6 @@ DUE_DATE_KEYWORDS = ("today", "tomorrow", "next-week", "eow", "eom")
 MAX_AGENDA_DAYS = 36500
 
 
-def today() -> date:
-    """Return the current calendar day.
-
-    A thin seam over ``datetime.now`` so tests can pin "now".
-
-    Returns
-    -------
-    date
-        The local date at the moment of the call.
-    """
-
-    return datetime.now().date()
-
-
 def midnight(value: date) -> datetime:
     """Return ``value`` as a datetime at that calendar day's midnight.
 
@@ -96,7 +83,7 @@ def midnight(value: date) -> datetime:
 def _next_occurrence(month: int, day: int) -> date | None:
     """Return the first ``month``/``day`` on or after today, if any."""
 
-    current = today()
+    current = clock.today()
 
     # feb 29 can be eight years away, since 2100 is not a leap year.
     for year in range(current.year, current.year + 9):
@@ -113,7 +100,7 @@ def _next_occurrence(month: int, day: int) -> date | None:
 def _resolve_day(keyword: str) -> date | None:
     """Return the day a casefolded keyword or relative form names."""
 
-    current = today()
+    current = clock.today()
 
     if keyword == "today":
         return current

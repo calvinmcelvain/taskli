@@ -18,7 +18,9 @@ jobs:
       matrix:
         include:
           - name: Lint
-            command: uv run ruff check .
+            command: |
+              uv run ruff check .
+              uv run lint-imports
 
           - name: Format
             command: |

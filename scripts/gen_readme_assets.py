@@ -5,7 +5,7 @@ import os
 import tempfile
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from datetime import date, datetime, tzinfo
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,20 +62,6 @@ DEMO_SETUP = [
 ]
 
 
-class FrozenDatetime(datetime):
-    """A ``datetime`` whose ``now`` always returns ``FROZEN_NOW``."""
-
-    @classmethod
-    def now(cls, tz: tzinfo | None = None) -> "FrozenDatetime":
-        return cls.fromtimestamp(FROZEN_NOW.timestamp(), tz)
-
-
-def frozen_today() -> date:
-    """Return the frozen calendar day."""
-
-    return FROZEN_NOW.date()
-
-
 def make_console(width: int) -> Console:
     """Build a recording, truecolor console that prints nowhere."""
 
@@ -114,17 +100,7 @@ def storage(setup: list[list[str]]) -> Iterator[None]:
     with ExitStack() as stack:
         tmp = stack.enter_context(tempfile.TemporaryDirectory())
         stack.enter_context(patch.dict(os.environ, {"TASKLI_PATH": tmp}))
-        for module in ("taskli.logic", "taskli.models.tasks"):
-            stack.enter_context(patch(f"{module}.datetime", FrozenDatetime))
-        for module in (
-            "taskli.logic",
-            "taskli.models.dates",
-            "taskli.models.query",
-            "taskli.models.registry",
-            "taskli.models.tasks",
-            "taskli.render",
-        ):
-            stack.enter_context(patch(f"{module}.today", frozen_today))
+        stack.enter_context(patch("taskli.clock.now", return_value=FROZEN_NOW))
         for argv in setup:
             run(argv, make_console(120))
         yield

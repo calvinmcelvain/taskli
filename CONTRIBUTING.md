@@ -27,6 +27,7 @@ CI (Python 3.12) runs all of these; run them before pushing:
 
 ```bash
 ruff check .
+lint-imports                   # checks which modules may import which
 black --check --line-length 79 .
 isort --check-only .
 mypy src tests
@@ -43,7 +44,7 @@ Drop `--check` / `--check-only` to auto-fix formatting.
 
 - `src/taskli/`: the package. Dependencies flow one way,
   `cli` → `logic` → `{render, storage}` → `models/` → `exceptions`; see
-  [`CLAUDE.md`](CLAUDE.md) for the architecture notes.
+  [`ARCHITECTURE.md`](.claude/ARCHITECTURE.md) for the rules.
 - `tests/unit/` mirrors `src/taskli/`. Tests that touch storage use the
   `taskli_env` fixture, which points `TASKLI_PATH` at a temp directory, so
   they never read or write your real `~/.taskli`.
