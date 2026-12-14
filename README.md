@@ -107,10 +107,22 @@ last view (such as the agenda) again after each change.
 `"next fri"`, `eow` (Friday), `eom` (end of the month), `"dec 20"`, `12-20`, or
 `MM-DD-YYYY`. More in [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#due-dates).
 
+Can't start something yet? `--start` takes the same dates and hides the task
+until that day. Tasks that start soon get their own `planned` table in
+`tk --agenda`. More in
+[Start dates](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#start-dates).
+
+```bash
+tk home -a "Renew passport" --start monday --due "2 weeks"
+tk home --planned            # only the hidden tasks
+```
+
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/planned.svg" alt="Adding a task that starts Monday: the home list hides it and says so, and the agenda shows it in a separate planned table" width="640">
+
 ### Find what matters
 
 The default view is also a filter. Combine `--tag`, `-p`, `--today`,
-`--undated`, and `--all`.
+`--undated`, `--planned`, and `--all`.
 
 ```bash
 tk work --all -p high        # high priority, in work and every sublist
@@ -176,6 +188,8 @@ tk --lists
 | change several tasks at once | `tk work -e 1 2.1 3 -p high` |
 | add a subtask | `tk work -a "Tag build" --under 1` |
 | see everything due | `tk --agenda` |
+| hide a task until a date | `tk work -e 1 --start monday` |
+| see hidden tasks | `tk work --planned` |
 | clear out finished work | `tk work --prune` |
 | remove a task | `tk work -rm 1` |
 | see removed tasks | `tk --trash` |
@@ -205,7 +219,7 @@ Every flag and rule lives in the [full reference](https://github.com/calvinmcelv
 
 ## More
 
-- [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md): priorities, tags, due dates, descriptions, subtasks
+- [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md): priorities, tags, due and start dates, descriptions, subtasks
 - [Lists and sublists](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md): nesting, colors, moving, cascading delete and rename, the trash, undo
 - [Configuration](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md): every setting
 - [Tab completion](https://github.com/calvinmcelvain/taskli/blob/main/docs/completion.md): bash, zsh, PowerShell

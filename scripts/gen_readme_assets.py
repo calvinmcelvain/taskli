@@ -116,9 +116,11 @@ def storage(setup: list[list[str]]) -> Iterator[None]:
         for module in ("taskli.logic", "taskli.models.tasks"):
             stack.enter_context(patch(f"{module}.datetime", FrozenDatetime))
         for module in (
+            "taskli.logic",
             "taskli.models.dates",
             "taskli.models.query",
             "taskli.models.registry",
+            "taskli.models.tasks",
             "taskli.render",
         ):
             stack.enter_context(patch(f"{module}.today", frozen_today))
@@ -177,6 +179,28 @@ def generate() -> None:
 
     with storage(states_setup):
         shot("undo", [["work", "-rm", "2"], ["--trash"], ["--undo"]])
+
+    planned_setup = [
+        ["--config", "show_reminders", "false"],
+        ["home", "-a", "Fix the faucet", "--due", "tomorrow"],
+    ]
+    with storage(planned_setup):
+        shot(
+            "planned",
+            [
+                [
+                    "home",
+                    "-a",
+                    "Renew passport",
+                    "--start",
+                    "monday",
+                    "--due",
+                    "2 weeks",
+                ],
+                ["home"],
+                ["--agenda"],
+            ],
+        )
 
     with storage(DEMO_SETUP):
         shot("hero", [["work", "--all"]])
