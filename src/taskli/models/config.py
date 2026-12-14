@@ -7,6 +7,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    ValidationInfo,
     field_serializer,
     field_validator,
 )
@@ -17,7 +18,7 @@ from ..exceptions import (
     UnknownConfigKeyError,
 )
 from .attributes import Color, Priority, is_clear_token
-from .dates import parse_agenda_window
+from .dates import MAX_AGENDA_DAYS, parse_agenda_window
 from .registry import sortable
 
 __all__ = ["AfterChange", "Config", "SortBy", "Delimters"]
@@ -67,7 +68,14 @@ class Config(BaseModel):
 
     @field_validator("agenda_window")
     @classmethod
-    def _validate_agenda_window(cls, value: str) -> str:
+    def _validate_agenda_window(cls, value: str, info: ValidationInfo) -> str:
+        saved = info.context and info.context.get("saved")
+
+        # 1.2.0 could save a larger number, and rejecting it here would make
+        # the whole config file count as corrupted.
+        if saved and value.isdecimal() and int(value) > MAX_AGENDA_DAYS:
+            return str(MAX_AGENDA_DAYS)
+
         try:
             return parse_agenda_window(value)
         except InvalidModifierValueError as e:

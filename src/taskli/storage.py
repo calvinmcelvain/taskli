@@ -196,11 +196,17 @@ def load_config(storage_dir: Path) -> Config:
         )
 
     try:
-        return Config.model_validate(raw)
+        return _validate_config(raw)
     except ValidationError as e:
         raise CorruptedConfigFileError(
             f"config file '{path}' is corrupted and could not be read."
         ) from e
+
+
+def _validate_config(raw: dict[str, Any]) -> Config:
+    """Build a config from a saved file's contents."""
+
+    return Config.model_validate(raw, context={"saved": True})
 
 
 def save_config(storage_dir: Path, config: Config) -> None:
@@ -1208,7 +1214,7 @@ def migrate_all(storage_dir: Path) -> list[tuple[str, str]]:
                     config_path,
                     migrations.config_needs_migration,
                     migrations.migrate_config,
-                    Config.model_validate,
+                    _validate_config,
                 ),
             )
         )

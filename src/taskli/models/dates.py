@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from ..exceptions import InvalidModifierValueError
 from .attributes import is_clear_token
 
-__all__ = ["parse_agenda_window", "parse_due_date", "today"]
+__all__ = ["MAX_AGENDA_DAYS", "parse_agenda_window", "parse_due_date", "today"]
 
 # both the full and 3-letter forms, keyed to date.weekday() (mon=0).
 WEEKDAY_INDEX = {
@@ -56,6 +56,9 @@ MONTH_INDEX = {
 
 # discrete keyword tokens for --due, used by the shell completer.
 DUE_DATE_KEYWORDS = ("today", "tomorrow", "next-week", "eow", "eom")
+
+# the cap keeps date math from overflowing.
+MAX_AGENDA_DAYS = 36500
 
 
 def today() -> date:
@@ -210,7 +213,8 @@ def parse_agenda_window(raw: str) -> str:
     ----------
     raw : str
         The user-supplied value, e.g. ``"today"``, ``"week"``,
-        ``"overdue"``, or a positive integer of days as a string.
+        ``"overdue"``, or a number of days from 1 to `MAX_AGENDA_DAYS`
+        as a string.
 
     Returns
     -------
@@ -222,9 +226,15 @@ def parse_agenda_window(raw: str) -> str:
     keyword = raw.strip().casefold()
     if keyword in {"today", "week", "overdue"}:
         return keyword
-    if keyword.isdigit() and int(keyword) > 0:
-        return keyword
+    if keyword.isdecimal():
+        # int() raises ValueError past python's digit limit.
+        try:
+            if 0 < int(keyword) <= MAX_AGENDA_DAYS:
+                return keyword
+        except ValueError:
+            pass
 
     raise InvalidModifierValueError(
-        "agenda window must be one of: today, week, overdue, or N (days)."
+        "agenda window must be one of: today, week, overdue, or N "
+        f"(days, up to {MAX_AGENDA_DAYS})."
     )

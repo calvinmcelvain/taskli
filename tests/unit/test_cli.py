@@ -1,4 +1,5 @@
 import argparse
+import json
 import subprocess
 import sys
 from datetime import date, datetime, timedelta
@@ -14,6 +15,7 @@ from taskli.cli import (
     _register_modifier_args,
     main,
 )
+from taskli.migrations import CURRENT_CONFIG_VERSION
 from taskli.models import registry
 from taskli.models.attributes import Color, Priority, Status
 from taskli.models.config import Config
@@ -1632,6 +1634,35 @@ class TestAgenda:
         captured = capsys.readouterr()
         assert exit_code == 1
         assert "today, week, overdue" in captured.out + captured.err
+
+    def test_too_large_window_exits_one(self, taskli_env, capsys):
+        exit_code = main(["--agenda", "9999999"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "today, week, overdue" in captured.out + captured.err
+
+    def test_config_rejects_too_large_window(self, taskli_env):
+        main(["--config", "agenda_window", "today"])
+
+        exit_code = main(["--config", "agenda_window", "9999999"])
+
+        assert exit_code == 1
+        assert load_config(taskli_env).agenda_window == "today"
+
+    def test_saved_too_large_window_still_works(self, taskli_env):
+        config_file_path(taskli_env).write_text(
+            json.dumps(
+                {
+                    "version": CURRENT_CONFIG_VERSION,
+                    "agenda_window": "9999999",
+                }
+            )
+        )
+
+        assert main(["--agenda"]) == 0
+        assert main(["--config", "agenda_window", "week"]) == 0
+        assert load_config(taskli_env).agenda_window == "week"
 
     def test_rejects_modifiers(self, taskli_env, capsys):
         exit_code = main(["--agenda", "--priority", "high"])

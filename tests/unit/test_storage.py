@@ -296,6 +296,33 @@ class TestConfigLifecycle:
         with pytest.raises(CorruptedConfigFileError):
             load_config(tmp_path)
 
+    def test_load_config_caps_large_agenda_window(self, tmp_path):
+        config_file_path(tmp_path).write_text(
+            json.dumps(
+                {
+                    "version": CURRENT_CONFIG_VERSION,
+                    "agenda_window": "9999999",
+                }
+            )
+        )
+
+        config = load_config(tmp_path)
+
+        assert config.agenda_window == "36500"
+
+    def test_load_config_raises_for_bad_agenda_window(self, tmp_path):
+        config_file_path(tmp_path).write_text(
+            json.dumps(
+                {
+                    "version": CURRENT_CONFIG_VERSION,
+                    "agenda_window": "someday",
+                }
+            )
+        )
+
+        with pytest.raises(CorruptedConfigFileError):
+            load_config(tmp_path)
+
     def test_load_config_raises_for_outdated_file(self, tmp_path):
         config_file_path(tmp_path).write_text(
             resource_text("config_v0_legacy.json")
@@ -1197,6 +1224,16 @@ class TestMigrate:
         assert task_list.items[0].modified_at == task_list.items[0].created_at
         assert task_list.items[2].priority == Priority.HIGH
         assert config.default_priority == Priority.HIGH
+
+    def test_migrates_config_with_large_agenda_window(self, tmp_path):
+        config_file_path(tmp_path).write_text(
+            json.dumps({"agenda_window": "9999999"})
+        )
+
+        results = migrate_all(tmp_path)
+
+        assert results == [("config", "migrated")]
+        assert load_config(tmp_path).agenda_window == "36500"
 
     def test_reports_current_for_v1_file(self, tmp_path):
         (tmp_path / "inbox.json").write_text(resource_text("list_v1.json"))

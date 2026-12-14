@@ -22,7 +22,7 @@ tk --config default_priority high    # change one
 | `undo_depth` | `0` to `100` | `10` | How many commands [`tk --undo`](lists.md#undo) can step back through. `0` turns undo off and deletes its history. |
 | `after_change` | `quiet` `line` `list` `last-view` | `line` | What prints after a command changes items. See [Output after a change](#output-after-a-change). |
 | `show_reminders` | `true` `false` | `true` | Print an "N overdue, M due today" line above commands. [Planned](tasks.md#start-dates) tasks and their subtasks aren't counted. Skipped for `--agenda` and for changes under `after_change last-view`. |
-| `agenda_window` | `today` `week` `overdue` or `N` | `week` | Default window for `tk --agenda`. |
+| `agenda_window` | `today` `week` `overdue` or `N` | `week` | Default window for `tk --agenda`. `N` is a number of days, up to 36500. |
 | `agenda_include_overdue` | `true` `false` | `true` | Whether `--agenda` windows also list items already overdue. |
 | `inherit_sublist_color` | `true` `false` | `true` | New sublists inherit the nearest ancestor's color. |
 | `sublist_delimiter` | `.` `/` `-` `\|` | `.` | Character used to type and display nested names. |

@@ -219,6 +219,14 @@ class TestConfig:
         with pytest.raises(InvalidConfigValueError):
             config.set_value("agenda_window", "someday")
 
+    def test_set_value_rejects_too_large_agenda_window(self):
+        config = Config()
+
+        with pytest.raises(InvalidConfigValueError):
+            config.set_value("agenda_window", "9999999")
+
+        assert config.agenda_window == "week"
+
     def test_inherit_sublist_color_defaults_true(self):
         config = Config()
 

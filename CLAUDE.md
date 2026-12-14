@@ -125,12 +125,17 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   mockable / normalising seams. `parse_agenda_window(raw: str) -> str`
   lives in this same leaf (same shape: stdlib + `..exceptions` + `.attributes`) —
   it validates/normalises a `--agenda`/`agenda_window` token to
-  `"today"`/`"week"`/`"overdue"` or a positive-integer digit string,
+  `"today"`/`"week"`/`"overdue"` or a digit string from 1 to
+  `MAX_AGENDA_DAYS` (36500, which keeps date math from overflowing),
   raising `InvalidModifierValueError` otherwise; it's the one source of
   truth both `Config.agenda_window`'s validator and
   `query.agenda_end` call, kept in `dates.py` rather than `query.py`
   specifically so `config.py` (which only imports leaves) doesn't gain a
-  new `-> query.py` edge. `paths.py` is a third leaf beside
+  new `-> query.py` edge. 1.2.0 could save a larger `agenda_window`, so the
+  validator reads one from a saved file as 36500 rather than failing the
+  whole config. It knows the value is saved from the validation context that
+  `storage._validate_config` passes (used by `load_config` and `migrate_all`);
+  `Config.set_value` passes none, so `--config` still rejects it. `paths.py` is a third leaf beside
   `attributes.py` / `dates.py` (imports nothing): `path_key(path: str) ->
   tuple[int, ...]` splits a dotted item path into its integer segments
   (`"1.10" -> (1, 10)`, so it sorts after `"1.2"`), the one shared
