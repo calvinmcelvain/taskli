@@ -205,6 +205,18 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Storage layers"
+type = "layers"
+containers = ["taskli.storage"]
+exhaustive = true
+layers = [
+    "lists | trash",
+    "config | ids",
+    "documents | last_view | undo",
+    "files | lock",
+]
+
+[[tool.importlinter.contracts]]
 name = "logic never renders"
 type = "forbidden"
 source_modules = ["taskli.logic"]

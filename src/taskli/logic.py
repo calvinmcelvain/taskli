@@ -37,32 +37,31 @@ from .models.query import (
 from .models.tasks import TaskliItem, TaskliList, walk_items
 from .models.trash import Trash, TrashEntry
 from .models.undo import FileState
-from .storage import (
-    apply_undo,
-    clear_undo,
+from .storage.config import config_file_path, load_config, save_config
+from .storage.documents import CONFIG, LIST, TRASH
+from .storage.ids import advance_counter, load_next_id, root_ids
+from .storage.last_view import load_last_view, save_last_view
+from .storage.lists import (
     create_list,
     delete_list,
-    extend_undo,
     is_same_list,
     list_all_lists,
-    load_config,
-    load_last_view,
+    list_file_path,
     load_list,
-    load_next_id,
     load_or_create_list,
-    load_trash,
-    load_undo,
-    migrate_all,
-    read_file_states,
-    record_undo,
     rename_list,
     resort_all_lists,
-    root_ids,
-    save_config,
-    save_last_view,
     save_list,
-    save_trash,
-    storage_lock,
+)
+from .storage.lock import storage_lock
+from .storage.trash import load_trash, save_trash, trash_file_path
+from .storage.undo import (
+    apply_undo,
+    clear_undo,
+    extend_undo,
+    load_undo,
+    read_file_states,
+    record_undo,
 )
 
 
@@ -1513,6 +1512,40 @@ def undo() -> CommandResult:
     return result
 
 
+def _migrate_files(storage_dir: Path) -> list[tuple[str, str]]:
+    """Migrate every file in place, returning each one's name and outcome."""
+
+    def next_id() -> int:
+        # looked up for each file, so a run that stopped partway can be
+        # repeated without giving two items the same id.
+        return load_next_id(storage_dir)
+
+    outcomes: list[tuple[str, str]] = []
+    config_path = config_file_path(storage_dir)
+    if config_path.exists():
+        outcomes.append(("config", CONFIG.migrate(config_path, next_id)))
+
+    for name in list_all_lists(storage_dir):
+        try:
+            path = list_file_path(storage_dir, name)
+        except TaskliError:
+            # e.g. an old file nested too deep to be a valid list name.
+            outcomes.append((name, "unreadable"))
+            continue
+
+        outcomes.append((name, LIST.migrate(path, next_id)))
+
+    trash_path = trash_file_path(storage_dir)
+    if trash_path.exists():
+        outcomes.append(("trash", TRASH.migrate(trash_path, next_id)))
+
+    # a run with nothing to migrate changes no file, the counter included.
+    if any(outcome == "migrated" for _, outcome in outcomes):
+        advance_counter(storage_dir, load_next_id(storage_dir))
+
+    return outcomes
+
+
 @_locked
 def migrate() -> CommandResult:
     """Bring the config, list, and trash files up to the current schema.
@@ -1531,7 +1564,7 @@ def migrate() -> CommandResult:
     """
 
     storage_dir = resolve_storage_dir()
-    outcomes = migrate_all(storage_dir)
+    outcomes = _migrate_files(storage_dir)
     if any(outcome == "migrated" for _, outcome in outcomes):
         clear_undo(storage_dir)
 

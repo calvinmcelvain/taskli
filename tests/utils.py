@@ -11,6 +11,7 @@ from taskli.models.attributes import Operator, Priority
 from taskli.models.config import SortBy
 from taskli.models.query import Criterion, Sort
 from taskli.models.tasks import TaskliItem, TaskliList
+from taskli.storage.lists import save_list
 
 _RESOURCES = Path(__file__).parent / "resources"
 
@@ -212,3 +213,14 @@ def add_subtask(
     """
 
     return task_list.add_item(text, attrs or None, parent_path=parent_path)
+
+
+def save_items(storage_dir: Path, name: str, *item_ids: str) -> TaskliList:
+    """Save a list holding one item for each top-level id."""
+
+    task_list = TaskliList(name=name)
+    for item_id in item_ids:
+        add_item(task_list, f"task {item_id}", item_id=item_id)
+    save_list(storage_dir, task_list)
+
+    return task_list
