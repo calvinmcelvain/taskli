@@ -246,6 +246,7 @@ class TestParseAgendaWindow:
             ("OVERDUE", "overdue"),
             ("3", "3"),
             ("14", "14"),
+            ("36500", "36500"),
         ],
         ids=[
             "today",
@@ -256,6 +257,7 @@ class TestParseAgendaWindow:
             "overdue-caps",
             "digits",
             "multi-digit",
+            "cap",
         ],
     )
     def test_accepts(self, raw, expected):
@@ -263,8 +265,28 @@ class TestParseAgendaWindow:
 
     @pytest.mark.parametrize(
         "raw",
-        ["", "someday", "0", "-3", "1.5"],
-        ids=["empty", "garbage", "zero", "negative", "float"],
+        [
+            "",
+            "someday",
+            "0",
+            "-3",
+            "1.5",
+            "36501",
+            "9999999",
+            "²",
+            "9" * 5000,
+        ],
+        ids=[
+            "empty",
+            "garbage",
+            "zero",
+            "negative",
+            "float",
+            "past-cap",
+            "past-max-date",
+            "superscript",
+            "past-int-digit-limit",
+        ],
     )
     def test_rejects(self, raw):
         with pytest.raises(InvalidModifierValueError):

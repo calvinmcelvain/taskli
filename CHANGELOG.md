@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tk --agenda` lists the tasks that start within the window in a "planned"
   section after the due ones. Without any, its output is the same as before.
 
+### Fixed
+
+- A very large `--agenda` window, such as `--agenda 9999999`, no longer crashes.
+  The limit is now 36500 days, and anything above it is a normal error. A larger
+  `agenda_window` already saved in the config is read as 36500.
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

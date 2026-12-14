@@ -69,7 +69,7 @@ list, soonest first. `WINDOW` is one of:
 |---|---|
 | `today` | Items due today. |
 | `week` | Items due within the next 7 days (default, via `agenda_window`). |
-| `N` | Items due within the next `N` days. |
+| `N` | Items due within the next `N` days (up to 36500). |
 | `overdue` | Only items already past due. |
 
 Overdue items are folded into the other windows by default; set

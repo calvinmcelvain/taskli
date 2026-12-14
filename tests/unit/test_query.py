@@ -449,9 +449,10 @@ class TestAgendaEnd:
             ("today", date(2026, 3, 10)),
             ("week", date(2026, 3, 17)),
             ("3", date(2026, 3, 13)),
+            ("36500", date(2126, 2, 14)),
             ("overdue", None),
         ],
-        ids=["today", "week", "n-days", "overdue"],
+        ids=["today", "week", "n-days", "cap", "overdue"],
     )
     def test_returns_last_included_day(self, monkeypatch, window, expected):
         freeze_today(monkeypatch, date(2026, 3, 10))
