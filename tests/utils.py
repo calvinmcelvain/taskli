@@ -1,7 +1,7 @@
 """Shared builders and helpers for test call sites."""
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -52,29 +52,10 @@ def resource_dict(name: str) -> dict[str, Any]:
 
 
 def freeze_today(monkeypatch: pytest.MonkeyPatch, value: date) -> None:
-    """Pin ``models.dates.today`` and its re-bound copies to ``value``.
+    """Freeze the clock at midnight on ``value``."""
 
-    ``today`` is imported by name into ``models.query``,
-    ``models.registry``, ``models.tasks``, ``logic``, and ``render``, so
-    each binding is patched independently.
-
-    Parameters
-    ----------
-    monkeypatch : pytest.MonkeyPatch
-        The active monkeypatch fixture.
-    value : date
-        The calendar day every ``today()`` call should return.
-    """
-
-    for target in (
-        "taskli.models.dates.today",
-        "taskli.models.query.today",
-        "taskli.models.registry.today",
-        "taskli.models.tasks.today",
-        "taskli.logic.today",
-        "taskli.render.today",
-    ):
-        monkeypatch.setattr(target, lambda: value)
+    frozen = datetime.combine(value, time())
+    monkeypatch.setattr("taskli.clock.now", lambda: frozen)
 
 
 def tag_criterion(name: str) -> Criterion:

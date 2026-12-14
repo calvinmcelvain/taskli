@@ -8,8 +8,9 @@ from datetime import datetime
 from functools import cache
 from typing import TYPE_CHECKING, Literal
 
+from .. import clock
 from .attributes import Operator, Priority, is_clear_token
-from .dates import parse_due_date, today
+from .dates import parse_due_date
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
@@ -57,7 +58,7 @@ def _due_render_style(item: TaskliItem) -> str | None:
 
     if item.due_date is None or item.done:
         return None
-    due, now = item.due_date.date(), today()
+    due, now = item.due_date.date(), clock.today()
     if due < now:
         return "red"
     if due == now:

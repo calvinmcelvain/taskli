@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_serializer, field_validator
 
+from .. import clock
 from ..exceptions import (
     AmbiguousItemError,
     InvalidReparentError,
@@ -12,7 +13,6 @@ from ..exceptions import (
 )
 from . import registry
 from .attributes import Color, Priority, Status
-from .dates import today
 from .paths import path_key
 from .query import Filter, Sort
 
@@ -278,7 +278,7 @@ def _planned_tree(
 def _copy_subtree(src: TaskliItem, dest_item: TaskliItem) -> None:
     """Recursively copy ``src``'s children into ``dest_item``'s subtree."""
 
-    now = datetime.now()
+    now = clock.now()
     for child in src.children:
         attrs: dict[str, Any] = {
             name: getattr(child, name) for name in registry.modifiable("add")
@@ -412,7 +412,7 @@ class TaskliList(BaseModel):
             The new item's id, required at the top level. The caller
             must make sure it is unused. Ignored with ``parent_path``.
         created_at : datetime | None, optional
-            Creation timestamp, by default ``datetime.now()``. Set by
+            Creation timestamp, by default ``clock.now()``. Set by
             ``copy_item`` to preserve the source item's timestamp.
         modified_at : datetime | None, optional
             Last-modified timestamp, by default the resolved
@@ -429,7 +429,7 @@ class TaskliList(BaseModel):
             The newly created item.
         """
 
-        resolved_created_at = created_at or datetime.now()
+        resolved_created_at = created_at or clock.now()
         if parent_path is not None:
             parent = self.get_item(parent_path)
             new_id = f"{parent.id}.{len(parent.children) + 1}"
@@ -495,7 +495,7 @@ class TaskliList(BaseModel):
             The updated item.
         """
 
-        now = datetime.now()
+        now = clock.now()
         item.status = Status.DONE
         item.completed_at = now
         item.modified_at = now
@@ -536,7 +536,7 @@ class TaskliList(BaseModel):
 
         item.status = Status.TODO
         item.completed_at = None
-        item.modified_at = datetime.now()
+        item.modified_at = clock.now()
 
         return item
 
@@ -574,7 +574,7 @@ class TaskliList(BaseModel):
 
         item.status = Status.IN_PROGRESS
         item.completed_at = None
-        item.modified_at = datetime.now()
+        item.modified_at = clock.now()
 
         return item
 
@@ -682,7 +682,7 @@ class TaskliList(BaseModel):
         for name, value in attrs.items():
             setattr(item, name, value)
         if attrs:
-            item.modified_at = datetime.now()
+            item.modified_at = clock.now()
 
         return item
 
@@ -732,9 +732,9 @@ class TaskliList(BaseModel):
         if planned is None:
             return _filter_tree(self.items, item_filter)
         if planned:
-            return _planned_tree(self.items, item_filter, today())
+            return _planned_tree(self.items, item_filter, clock.today())
 
-        return _filter_tree(self.started_items(today()), item_filter)
+        return _filter_tree(self.started_items(clock.today()), item_filter)
 
     def planned_count(self, item_filter: Filter) -> int:
         """Count the planned subtrees with an item matching a filter.
@@ -754,7 +754,7 @@ class TaskliList(BaseModel):
 
         return sum(
             any(item_filter.matches(node) for node in walk_items([root]))
-            for root in _planned_roots(self.items, today())
+            for root in _planned_roots(self.items, clock.today())
         )
 
     def add_tags(self, item_id: str | int, tags: list[str]) -> TaskliItem:
@@ -775,7 +775,7 @@ class TaskliList(BaseModel):
 
         item = self.get_item(item_id)
         item.tags = item.tags + [t for t in tags if t not in item.tags]
-        item.modified_at = datetime.now()
+        item.modified_at = clock.now()
 
         return item
 
@@ -816,7 +816,7 @@ class TaskliList(BaseModel):
             attrs,
             item_id=new_id,
             created_at=item.created_at,
-            modified_at=datetime.now(),
+            modified_at=clock.now(),
         )
         _copy_subtree(item, new_item)
 
@@ -880,7 +880,7 @@ class TaskliList(BaseModel):
 
         root_id = _resolve_root_id(item, root_id)
         self.remove_item_ref(item)
-        item.modified_at = datetime.now()
+        item.modified_at = clock.now()
 
         return target.attach_item_ref(item, None, root_id)
 

@@ -4,6 +4,7 @@ __pycache__/
 .cache
 .mypy_cache/
 .ruff_cache/
+.import_linter_cache/
 
 # test things & artifacts.
 htmlcov/

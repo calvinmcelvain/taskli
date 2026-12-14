@@ -9,6 +9,7 @@ from itertools import count
 from pathlib import Path
 from typing import NamedTuple, cast
 
+from . import clock
 from .env import NEXT_ID_FILE_NAME, TRASH_FILE_NAME, resolve_storage_dir
 from .exceptions import (
     AmbiguousItemError,
@@ -24,7 +25,6 @@ from .hierarchy import ancestor_chain, descendant_list_names
 from .models import registry
 from .models.attributes import Color, Operator
 from .models.config import Config
-from .models.dates import today
 from .models.query import (
     Criterion,
     Filter,
@@ -725,7 +725,7 @@ def _purge_and_save_trash(
 ) -> None:
     """Drop expired entries from the trash, then save it."""
 
-    trash.purge(config.trash_retention_days, datetime.now())
+    trash.purge(config.trash_retention_days, clock.now())
     save_trash(storage_dir, trash)
 
     return None
@@ -832,7 +832,7 @@ def batch_actions(
 
     # build every entry before the first removal, since each removal
     # renumbers the subtasks left behind.
-    removed_at = datetime.now()
+    removed_at = clock.now()
     entries = [
         TrashEntry.from_item(task_list, item, removed_at)
         for _, item, task_list in removed
@@ -1161,7 +1161,7 @@ def _prune_list(
     """Prune a list without saving it, trashing the items if configured."""
 
     if config.prune_to_trash:
-        removed_at = datetime.now()
+        removed_at = clock.now()
         entries = [
             TrashEntry.from_item(task_list, item, removed_at)
             for item in task_list.done_subtrees()
@@ -1604,7 +1604,7 @@ def check_reminders() -> tuple[int, int]:
     lists, _ = _all_lists(storage_dir)
     overdue = due_today = 0
     for task_list in lists:
-        for item in walk_items(task_list.started_items(today())):
+        for item in walk_items(task_list.started_items(clock.today())):
             if overdue_filter.matches(item):
                 overdue += 1
             elif today_filter.matches(item):
@@ -1647,7 +1647,7 @@ def agenda(
     due = [
         (task_list.name, item)
         for task_list in lists
-        for item in walk_items(task_list.started_items(today()))
+        for item in walk_items(task_list.started_items(clock.today()))
         if due_filter.matches(item)
     ]
     sort_key = registry.ATTRIBUTES["due_date"].sort_key

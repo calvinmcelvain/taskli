@@ -50,6 +50,7 @@ dev = [
     "mypy>=1.8",
     "isort>=5.13",
     "ruff>=0.5",
+    "import-linter>=2.17",
 ]
 
 [tool.hatch.version]
@@ -169,12 +170,69 @@ select = [
     "UP",  # pyupgrade
     "N",   # pep8-naming
     "S",   # flake8-bandit (security)
+    "TID251", # banned-api (clock reads)
 ]
 ignore = ["S101"]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "use clock.now() or clock.today()"
+"datetime.datetime.utcnow".msg = "use clock.now() or clock.today()"
+"datetime.datetime.today".msg = "use clock.now() or clock.today()"
+"datetime.date.today".msg = "use clock.now() or clock.today()"
+"time.time".msg = "use clock.now() or clock.today()"
+
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
-"tests/**" = ["S105", "S106", "S603"]
+"src/taskli/clock.py" = ["TID251"]
+"tests/**" = ["S105", "S106", "S603", "TID251"]
+
+[tool.importlinter]
+root_package = "taskli"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers"
+type = "layers"
+containers = ["taskli"]
+exhaustive = true
+exhaustive_ignores = ["__version__"]
+layers = [
+    "cli",
+    "logic",
+    "render | storage",
+    "models",
+    "clock | env | exceptions | hierarchy | migrations",
+]
+
+[[tool.importlinter.contracts]]
+name = "logic never renders"
+type = "forbidden"
+source_modules = ["taskli.logic"]
+forbidden_modules = ["taskli.render"]
+
+[[tool.importlinter.contracts]]
+name = "Only render uses rich"
+type = "protected"
+protected_modules = ["rich"]
+allowed_importers = ["taskli.render"]
+
+[[tool.importlinter.contracts]]
+name = "Only cli parses arguments"
+type = "protected"
+protected_modules = ["argparse", "argcomplete"]
+allowed_importers = ["taskli.cli"]
+
+[[tool.importlinter.contracts]]
+name = "Only storage migrates"
+type = "protected"
+protected_modules = ["taskli.migrations"]
+allowed_importers = ["taskli.storage"]
+
+[[tool.importlinter.contracts]]
+name = "models does no I/O"
+type = "forbidden"
+source_modules = ["taskli.models"]
+forbidden_modules = ["taskli.env", "os", "pathlib"]
 
 [tool.mypy]
 warn_return_any = true

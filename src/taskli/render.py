@@ -9,11 +9,11 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
+from . import clock
 from .hierarchy import ancestor_chain
 from .models import registry
 from .models.attributes import Color
 from .models.config import Config
-from .models.dates import today
 from .models.tasks import TaskliItem, TaskliList
 from .models.trash import TrashEntry
 
@@ -97,7 +97,7 @@ def _task_cell(
     result.append(item.text, style="dim strike" if item.done else "")
     if item.description:
         result.append(" ¶", style="dim strike" if item.done else "dim")
-    if show_start and item.starts_after(today()):
+    if show_start and item.starts_after(clock.today()):
         start, _ = _attr_display("start_date", item)
         result.append(f" (starts {start})", style="dim")
 
@@ -433,7 +433,7 @@ def render_trash(entries: list[TrashEntry], delimiter: str = ".") -> None:
 def _relative_day(value: datetime) -> str:
     """Return a human phrase for a date relative to today."""
 
-    delta = (value.date() - today()).days
+    delta = (value.date() - clock.today()).days
     if delta == 0:
         return "today"
     if delta == 1:
