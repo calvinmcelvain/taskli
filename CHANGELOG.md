@@ -44,8 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original file. The copy is now a list of its own.
 - `--prune --all` pruned a list twice, and put its items in the trash twice, when
   two names reached the same file, e.g. through a symlink.
-- A list file that isn't valid UTF-8 no longer crashes taskli. It is now a
-  normal error.
+- A list file or config file that isn't valid UTF-8 no longer crashes taskli. It
+  is now a normal error.
+- The error for a missing list now suggests `tk --lists`. It used to name a
+  command that doesn't exist (`task --lists`).
 
 ## [1.3.0] - 2026-12-14
 

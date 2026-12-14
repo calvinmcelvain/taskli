@@ -1223,7 +1223,7 @@ def _dispatch(
     op: ListCommands | ItemActionCommands | ConfigCommands,
 ) -> int:
     from . import logic, render
-    from .storage import load_config
+    from .storage.config import load_config
 
     if op is ListCommands.MIGRATE:
         result = logic.migrate()

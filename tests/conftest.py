@@ -1,7 +1,7 @@
 import pytest
 
 from taskli.models.config import Config
-from taskli.storage import save_config
+from taskli.storage.config import save_config
 
 
 @pytest.fixture

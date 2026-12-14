@@ -28,6 +28,12 @@ source .venv/bin/activate
 | Types | `mypy src tests` |
 | Format | `black --line-length 79 . && isort .` |
 | README screenshots | `env -u FORCE_COLOR python scripts/gen_readme_assets.py` |
+| Record saved files | `python scripts/record_session.py OUT_DIR` |
+
+`record_session.py` runs a fixed session and saves the storage folder after every
+command. Run it before and after a refactor and compare with `diff -r` to see
+whether saved files changed. It can't show a change in write order, file modes,
+or output.
 
 CI enforces 95% coverage on Python 3.12 and runs the tests on 3.12 to 3.14.
 Bumping `__version__.py` on main releases to PyPI; a PR that bumps it publishes
@@ -43,7 +49,15 @@ structure. The modules in `src/taskli/`:
 | `cli.py` | Argument parsing, validation, and dispatch |
 | `logic.py` | One function per command: load, change, save, return a result |
 | `render.py` | All output |
-| `storage.py` | Reading and writing every file, the lock, undo entries |
+| `storage/config.py` | The config file |
+| `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
+| `storage/files.py` | `atomic_write` |
+| `storage/ids.py` | Item ids in use and the saved counter |
+| `storage/last_view.py` | The record of the most recent view |
+| `storage/lists.py` | The list files |
+| `storage/lock.py` | `storage_lock` |
+| `storage/trash.py` | The trash file |
+| `storage/undo.py` | Undo entries and file snapshots |
 | `models/attributes.py` | `Priority`, `Status`, `Color`, `Operator` |
 | `models/config.py` | `Config`, the user settings |
 | `models/dates.py` | Parsing for dates and agenda windows |
@@ -57,7 +71,7 @@ structure. The modules in `src/taskli/`:
 | `env.py` | Storage folder path, file names, list-name scan |
 | `exceptions.py` | `TaskliError` and its subclasses |
 | `hierarchy.py` | Parent and child list names |
-| `migrations.py` | Upgrades for files on an older schema |
+| `migrations.py` | Schema versions and the frozen upgrade steps |
 
 ### Adding things
 
@@ -81,7 +95,8 @@ These override the `python-style` skill where they differ.
 - Line length is 79.
 - `cli.py`: no docstrings, no module constants beyond `MODIFIER_FLAGS`, truthy
   checks over `is not None`, plain values over new dataclasses.
-- `models/__init__.py` exports nothing: import from the owning module.
+- `models/__init__.py` and `storage/__init__.py` export nothing: import from the
+  owning module.
 - Styled output uses rich `Text`, never bracket markup.
 - `completions/` is generated. Never edit it by hand; see
   `completions/README.md`.
@@ -90,6 +105,8 @@ Tests:
 
 - `tests/unit/` mirrors `src/taskli/`, with one `Test<Feature>` class per
   behavior.
+- A subfolder of `tests/unit/` needs an `__init__.py`, because file names repeat
+  across folders (`storage/test_trash.py` and `test_trash.py`).
 - Use the `taskli_env` fixture for anything that touches storage.
 - CLI tests call `taskli.cli.main(argv)` and assert on the return code and
   `capsys`. The `after_change_list` fixture gives the list-style output.

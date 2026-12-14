@@ -19,18 +19,16 @@ from taskli.migrations import CURRENT_CONFIG_VERSION
 from taskli.models import registry
 from taskli.models.attributes import Color, Priority, Status
 from taskli.models.config import Config
-from taskli.storage import (
-    config_file_path,
+from taskli.storage.config import config_file_path, load_config, save_config
+from taskli.storage.last_view import save_last_view
+from taskli.storage.lists import (
     create_list,
     list_file_path,
-    load_config,
     load_list,
-    load_trash,
-    save_config,
-    save_last_view,
     save_list,
-    storage_lock,
 )
+from taskli.storage.lock import storage_lock
+from taskli.storage.trash import load_trash
 from utils import add_item, freeze_today, resource_text
 
 
@@ -406,6 +404,15 @@ class TestView:
         captured = capsys.readouterr()
         assert exit_code == 1
         assert "does not exist" in captured.err
+
+    def test_missing_list_points_at_lists(self, taskli_env, capsys):
+        exit_code = main(["nope"])
+
+        # rich may wrap the message at any space.
+        err = " ".join(capsys.readouterr().err.split())
+        assert exit_code == 1
+        assert "'tk --lists'" in err
+        assert "task --lists" not in err
 
 
 @pytest.mark.usefixtures("after_change_list")
@@ -3391,7 +3398,7 @@ class TestConcurrentCommands:
         ]
 
     def test_held_lock_errors(self, taskli_env, capsys, monkeypatch):
-        monkeypatch.setattr("taskli.storage.LOCK_TIMEOUT", 0)
+        monkeypatch.setattr("taskli.storage.lock.LOCK_TIMEOUT", 0)
 
         with storage_lock(taskli_env):
             exit_code = main(["work", "-a", "x"])
@@ -3914,6 +3921,19 @@ class TestConfigCommand:
 
         assert exit_code == 1
         assert "not a valid value for 'auto_prune'" in captured.err
+
+    def test_invalid_utf8_file_prints_clean_err(self, taskli_env, capsys):
+        config_file_path(taskli_env).write_bytes(b"\xff")
+
+        exit_code = main(["work", "-a", "task"])
+
+        # rich may wrap the message at any space.
+        captured = capsys.readouterr()
+        err = " ".join(captured.err.split())
+        assert exit_code == 1
+        assert captured.out == ""
+        assert err.startswith("error: config file")
+        assert err.endswith("is corrupted and could not be read.")
 
     def test_default_sort_change_resorts_all_lists(self, taskli_env, capsys):
         main(["work", "--new"])
