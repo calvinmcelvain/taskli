@@ -20,11 +20,14 @@ does **not** touch its subtasks.
 `low`, `medium` (default), or `high`, set with `-p`:
 
 ```bash
-tk work -a "Ship v2" -p high
-tk work -e 1 -p low
-tk work -e 1 2.1 3 -p high   # same change to several items
-tk work -p high              # filter: show only high priority
+tk work -a "Ship v2" -p high   # added as item 6
+tk -e 6 -p low
+tk -e 6 7.1 8 -p high          # same change to several items, in any list
+tk work -p high                # filter: show only high priority
 ```
+
+Every item has an [id](reference.md#item-ids) that is unique across your lists,
+so `-e` and the other flags that take one don't need the list name.
 
 Change the default with [`default_priority`](config.md).
 
@@ -34,8 +37,8 @@ Items carry any number of free-form tags. `--tag` is **dual-purpose**:
 
 ```bash
 tk work -a "Ship v2" --tag urgent --tag release   # set on add
-tk work -e 1 --tag blocked                         # replace all tags
-tk work -e 1 --add-tag review                      # append, keep the rest
+tk -e 6 --tag blocked                              # replace all tags
+tk -e 6 --add-tag review                           # append, keep the rest
 tk work --tag urgent                               # filter the view
 ```
 
@@ -60,9 +63,9 @@ Filters match one tag, exactly, case-insensitively.
 | `MM-DD-YYYY` | An explicit date. |
 
 ```bash
-tk work -a "Submit timesheet" --due friday
-tk work -e 3 --due "3 days"
-tk work -e 3 --due "next fri"
+tk work -a "Submit timesheet" --due friday   # added as item 7
+tk -e 7 --due "3 days"
+tk -e 7 --due "next fri"
 tk work -a "Book flights" --due 12-20
 ```
 
@@ -78,9 +81,9 @@ To **clear** a due date, edit the item with `--due none`, `--due ""`, or a
 bare `--due`:
 
 ```bash
-tk work -e 3 --due none
-tk work -e 3 --due ""
-tk work -e 3 --due
+tk -e 7 --due none
+tk -e 7 --due ""
+tk -e 7 --due
 ```
 
 `none` and a blank value are case-insensitive and ignore surrounding
@@ -131,8 +134,8 @@ above other commands. Turn it off with `tk --config show_reminders false`.
 with any value from the [due date table](#due-dates):
 
 ```bash
-tk work -a "Renew passport" --start "3 days" --due "10 days"
-tk work -e 2 --start "next mon"
+tk work -a "Renew passport" --start "3 days" --due "10 days"   # item 12
+tk -e 12 --start "next mon"
 ```
 
 Until that day the task is **planned**. It is left out of the default view, the
@@ -163,7 +166,7 @@ To **clear** a start date and show the task again, use `-e` with `--start none`,
 `--start ""`, or a bare `--start`:
 
 ```bash
-tk work -e 2 --start none
+tk -e 12 --start none
 ```
 
 On `-a` these forms do nothing: the task is added without a start date.
@@ -175,7 +178,7 @@ items that have one, and `-D` shows it in full:
 
 ```bash
 tk work -a "Ship v2 release" --desc "Cut the branch, then tag the build."
-tk work -D 1
+tk -D 6   # the id the item was added with
 ```
 
 To clear a description, use `-e` with `--desc none`, `--desc ""`, or a bare
@@ -183,7 +186,7 @@ To clear a description, use `-e` with `--desc none`, `--desc ""`, or a bare
 argument):
 
 ```bash
-tk work -e 1 --desc none
+tk -e 6 --desc none
 ```
 
 > [!NOTE]
@@ -198,26 +201,47 @@ tk work -e 1 --desc none
 Any item can have **subtasks**, nested to any depth. Add one with `--under`:
 
 ```bash
-tk work -a "Ship v2 release"
-tk work -a "Cut release branch" --under 1     # becomes 1.1
-tk work -a "Tag the build" --under 1          # becomes 1.2
+tk work -a "Ship v2 release"            # item 6
+tk -a "Cut release branch" --under 6    # becomes 6.1
+tk -a "Tag the build" --under 6         # becomes 6.2
 ```
 
-Ids are dotted paths (`1`, `1.2`, `1.2.1`) and every id-taking flag accepts
-them (`tk work -d 1.2`). Move an existing item with `-e`:
+The new subtask goes in its parent's list, so `--under` needs no `LIST`.
+
+A subtask's id is its parent's id plus its position under it (`6.1`, `6.2`,
+`6.2.1`), and every id-taking flag accepts it (`tk -d 6.2`). Unlike the number
+of a top-level item, the position can change, e.g. when an earlier subtask is
+removed.
+
+Move an existing item with `-e`:
 
 ```bash
-tk work -e 3 --under 1       # nest item 3 under item 1
-tk work -e 1.2 --under ""    # promote back to the top level
+tk -e 7 --under 6       # nest item 7 under item 6
+tk -e 6.2 --under ""    # promote back to the top level, with a new id
 ```
+
+If the two items are in different lists, the first one moves to the second one's
+list, and a warning says so:
+
+```console
+$ tk -e 9 --under 6
+✓ updated #6.3 Review roadmap (work)
+warning: moved #9 from 'work.meetings' to 'work' as #6.3.
+```
+
+With a `LIST`, both items must be in it: `tk work -e 9 --under 6` is an error
+here, because item 9 isn't in `work`.
 
 - Removing a parent removes its whole subtree. It all goes to the
   [trash](lists.md#trash) as one entry, so `tk --restore` can bring it back.
 - `--prune` only removes a done item when **everything under it** is done.
-- `-mv`/`--copy` carry the subtree along.
+- [`-mv`/`--copy`](lists.md#moving-and-copying-items) carry the subtree along. A
+  subtask moved or copied by its own id becomes a top-level item with a new id.
 
 ## Sorting
 
 Items sort by creation time by default. `tk --config default_sort <key>`
 changes that to `priority`, `tags`, or `due_date` (undated last) and
 re-sorts every list. Editing an item does not re-sort until the next add.
+Sorting moves top-level items without changing their ids, so the ids in a list
+aren't always in order.

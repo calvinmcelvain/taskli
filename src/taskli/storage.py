@@ -6,7 +6,7 @@ import stat
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -18,6 +18,7 @@ from .env import (
     CONFIG_FILE_NAME,
     LAST_VIEW_FILE_NAME,
     LOCK_FILE_NAME,
+    NEXT_ID_FILE_NAME,
     TRASH_FILE_NAME,
     UNDO_DIR_NAME,
     scan_list_names,
@@ -32,6 +33,7 @@ from .exceptions import (
     ListNotFoundError,
     OutdatedConfigFileError,
     OutdatedListFileError,
+    OutdatedTrashFileError,
     StorageLockedError,
     TaskliError,
     TooManyAncestorListsError,
@@ -39,6 +41,7 @@ from .exceptions import (
 from .hierarchy import ancestor_chain, descendant_list_names
 from .models.attributes import Color
 from .models.config import Config
+from .models.paths import path_key
 from .models.query import Sort
 from .models.tasks import TaskliList
 from .models.trash import Trash
@@ -335,9 +338,16 @@ def load_trash(storage_dir: Path) -> Trash:
     if not path.exists():
         return Trash()
 
-    # a payload that isn't a JSON object fails validation too.
     try:
-        return Trash.model_validate(json.loads(path.read_text()))
+        raw = json.loads(path.read_text())
+        if isinstance(raw, dict) and migrations.trash_needs_migration(raw):
+            raise OutdatedTrashFileError(
+                f"trash file '{path}' is on an older schema; "
+                "run 'tk --migrate'."
+            )
+
+        # a payload that isn't a JSON object fails validation too.
+        return Trash.model_validate(raw)
     except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as e:
         raise CorruptedTrashFileError(
             f"trash file '{path}' is corrupted and could not be read."
@@ -359,10 +369,19 @@ def save_trash(storage_dir: Path, trash: Trash) -> None:
     Unlike `save_last_view`, a failed write is not swallowed: the caller
     must not go on to remove an item from its list when the trash holding
     the only other copy was not written.
+
+    The saved id counter is first advanced past the ids in the file being
+    replaced, so the id of an entry that expired is never given out again.
+    With no entries there, the counter isn't touched.
     """
 
     raw = trash.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_TRASH_VERSION
+
+    # the counter goes first, so stopping in between only skips a number. an
+    # entry being added needs no counting: its id is still in its list's
+    # file, and saving that list counts it.
+    _retire_ids(storage_dir, _trash_root_ids(storage_dir))
     _atomic_write(
         trash_file_path(storage_dir), json.dumps(raw, indent=2).encode()
     )
@@ -370,10 +389,134 @@ def save_trash(storage_dir: Path, trash: Trash) -> None:
     return None
 
 
+def root_ids(storage_dir: Path) -> set[int]:
+    """Return the ids of the top-level items in every list.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    set[int]
+        The ids in use.
+
+    Notes
+    -----
+    A list on an older schema is left out, since its ids are positions
+    rather than global ids. So is one that can't be read.
+    """
+
+    ids: set[int] = set()
+    for name in scan_list_names(storage_dir):
+        ids |= _list_root_ids(storage_dir / f"{name}.json")
+
+    return ids
+
+
+def load_next_id(storage_dir: Path) -> int:
+    """Return the first global item id that is free to use.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+
+    Returns
+    -------
+    int
+        The id for the next top-level item, at least 1.
+
+    Notes
+    -----
+    This is the saved counter, or a higher number when an item in a list
+    or in the trash has already reached it. A lost or damaged counter
+    therefore never leads to an id that an existing item has. Nothing is
+    reserved: the result stays the same until a list using it is saved.
+    """
+
+    used_ids = root_ids(storage_dir) | _trash_root_ids(storage_dir)
+    highest = max(used_ids, default=0)
+
+    return max(1, _read_counter(storage_dir), highest + 1)
+
+
+def _file_root_ids(
+    path: Path,
+    needs_migration: Callable[[dict[str, Any]], bool],
+    find_items: Callable[[dict[str, Any]], list[dict[str, Any]]],
+) -> set[int]:
+    """Return a file's root ids, or none if it is outdated or malformed."""
+
+    # read as plain JSON, since building the models only to look at the ids
+    # would be slow.
+    try:
+        raw = json.loads(path.read_text())
+        if needs_migration(raw):
+            return set()
+
+        return {path_key(item["id"])[0] for item in find_items(raw)}
+    except (
+        AttributeError,
+        LookupError,
+        OSError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ):
+        return set()
+
+
+def _list_root_ids(path: Path) -> set[int]:
+    """Return a list file's root ids, like ``_file_root_ids``."""
+
+    return _file_root_ids(
+        path, migrations.list_needs_migration, lambda raw: raw["items"]
+    )
+
+
+def _trash_root_ids(storage_dir: Path) -> set[int]:
+    """Return the trash file's root ids, like ``_file_root_ids``."""
+
+    return _file_root_ids(
+        trash_file_path(storage_dir),
+        migrations.trash_needs_migration,
+        lambda raw: [entry["item"] for entry in raw["entries"]],
+    )
+
+
+def _read_counter(storage_dir: Path) -> int:
+    """Return the saved next id, or 0 when it is missing or damaged."""
+
+    try:
+        return int((storage_dir / NEXT_ID_FILE_NAME).read_text())
+    except (OSError, ValueError):
+        return 0
+
+
+def _advance_counter(storage_dir: Path, next_id: int) -> None:
+    """Save ``next_id`` as the next id, unless the saved one is as high."""
+
+    if next_id > _read_counter(storage_dir):
+        _atomic_write(storage_dir / NEXT_ID_FILE_NAME, str(next_id).encode())
+
+    return None
+
+
+def _retire_ids(storage_dir: Path, ids: set[int]) -> None:
+    """Advance the counter past ``ids``, leaving it alone without any."""
+
+    if ids:
+        _advance_counter(storage_dir, max(ids) + 1)
+
+    return None
+
+
 def read_file_states(
     storage_dir: Path, names: Iterable[str] | None = None
 ) -> dict[str, FileState | None]:
-    """Read the raw contents of the config, trash, and list files.
+    """Read the raw contents of the config, id counter, trash, and lists.
 
     Parameters
     ----------
@@ -397,6 +540,7 @@ def read_file_states(
     if names is None:
         names = [
             CONFIG_FILE_NAME,
+            NEXT_ID_FILE_NAME,
             TRASH_FILE_NAME,
             *(f"{name}.json" for name in scan_list_names(storage_dir)),
         ]
@@ -813,6 +957,55 @@ def list_exists(storage_dir: Path, name: str) -> bool:
     return list_file_path(storage_dir, name).exists()
 
 
+def is_same_list(storage_dir: Path, name: str, other: str) -> bool:
+    """Return whether two list names reach the same file.
+
+    Parameters
+    ----------
+    storage_dir : Path
+        The storage directory.
+    name : str
+        A list name.
+    other : str
+        The list name to compare it with.
+
+    Returns
+    -------
+    bool
+        True if both names lead to one file. When either file is missing,
+        the names themselves are compared.
+
+    Notes
+    -----
+    Names that differ can share a file through a symlink, or on a
+    filesystem that ignores case or the way accents are encoded.
+    """
+
+    path = list_file_path(storage_dir, name)
+    other_path = list_file_path(storage_dir, other)
+    try:
+        return os.path.samefile(path, other_path)
+    except OSError:
+        return name == other
+
+
+def _name_on_disk(storage_dir: Path, name: str) -> str:
+    """Return the on-disk spelling of an existing list's name."""
+
+    names = scan_list_names(storage_dir)
+    if name in names:
+        return name
+
+    path = list_file_path(storage_dir, name)
+    for other in names:
+        # a dangling symlink has no file to compare.
+        with suppress(OSError):
+            if os.path.samefile(path, storage_dir / f"{other}.json"):
+                return other
+
+    return name
+
+
 def list_all_lists(storage_dir: Path) -> list[str]:
     """Return the names of all existing lists, sorted.
 
@@ -888,18 +1081,31 @@ def delete_list(storage_dir: Path, name: str) -> list[str]:
     -------
     list[str]
         Names of descendant lists that were also deleted.
+
+    Notes
+    -----
+    The id counter is first advanced past the top-level items in every
+    deleted file, so their ids are never given out again.
     """
 
     path = list_file_path(storage_dir, name)
     if not path.exists():
         raise ListNotFoundError(f"list '{name}' does not exist.")
 
-    # delete all descendants of list, if exist.
     descendants = descendant_list_names(name, list_all_lists(storage_dir))
-    for descendant in descendants:
-        list_file_path(storage_dir, descendant).unlink()
+    paths = [
+        *(list_file_path(storage_dir, other) for other in descendants),
+        path,
+    ]
 
-    path.unlink()
+    deleted_ids = {
+        item_id
+        for deleted_path in paths
+        for item_id in _list_root_ids(deleted_path)
+    }
+    _retire_ids(storage_dir, deleted_ids)
+    for deleted_path in paths:
+        deleted_path.unlink()
 
     return descendants
 
@@ -969,7 +1175,7 @@ def load_list(storage_dir: Path, name: str) -> TaskliList:
     Returns
     -------
     TaskliList
-        The loaded list.
+        The loaded list, named after its file as spelled on disk.
     """
 
     path = list_file_path(storage_dir, name)
@@ -991,7 +1197,7 @@ def load_list(storage_dir: Path, name: str) -> TaskliList:
 
     try:
         raw = json.loads(path.read_text())
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise CorruptedListFileError(
             f"list file '{path}' is corrupted and could not be read."
         ) from e
@@ -1013,6 +1219,11 @@ def load_list(storage_dir: Path, name: str) -> TaskliList:
             f"list file '{path}' is corrupted and could not be read."
         ) from e
 
+    # a file copied by hand still has the original's name, and saving under
+    # that would overwrite the original. ``name`` can also reach the file in
+    # another spelling, e.g. on a case-insensitive filesystem.
+    if task_list.name != name:
+        task_list.name = _name_on_disk(storage_dir, name)
     task_list.reindex()
 
     return task_list
@@ -1071,6 +1282,14 @@ def save_list(storage_dir: Path, task_list: TaskliList) -> None:
         The storage directory.
     task_list : TaskliList
         The list to save.
+
+    Notes
+    -----
+    The saved id counter is advanced past every top-level item in the list
+    and in the file being replaced, so the id of an item that is gone from
+    the list is never given out again. With no items in either, the
+    counter isn't touched, so a new empty list can be saved without the
+    storage lock.
     """
 
     if task_list.view_only:
@@ -1080,6 +1299,10 @@ def save_list(storage_dir: Path, task_list: TaskliList) -> None:
     path = list_file_path(storage_dir, task_list.name)
     raw = task_list.model_dump(mode="json")
     raw["version"] = migrations.CURRENT_LIST_VERSION
+
+    # the counter goes first, so stopping in between only skips a number.
+    new_ids = {path_key(item.id)[0] for item in task_list.items}
+    _retire_ids(storage_dir, new_ids | _list_root_ids(path))
     _atomic_write(path, json.dumps(raw, indent=2).encode())
 
     return None
@@ -1185,10 +1408,10 @@ def _migrate_file(
 def migrate_all(storage_dir: Path) -> list[tuple[str, str]]:
     """Migrate every on-disk file to the current schema, in place.
 
-    Walks the config file first, then every list, migrating any that is
-    on an older schema and leaving current ones untouched. Idempotent: a
-    second call over an already-migrated directory reports every file as
-    ``"current"``.
+    Walks the config file first, then every list, then the trash, migrating
+    any that is on an older schema and leaving current ones untouched.
+    Idempotent: a second call over an already-migrated directory reports
+    every file as ``"current"`` and writes nothing.
 
     Parameters
     ----------
@@ -1198,9 +1421,16 @@ def migrate_all(storage_dir: Path) -> list[tuple[str, str]]:
     Returns
     -------
     list[tuple[str, str]]
-        One ``(name, outcome)`` pair per file, config first then lists in
-        name order. ``outcome`` is ``"migrated"``, ``"current"``, or
-        ``"unreadable"`` (see ``_migrate_file``).
+        One ``(name, outcome)`` pair per file: config first, then lists in
+        name order, then the trash as ``"trash"``. ``outcome`` is
+        ``"migrated"``, ``"current"``, or ``"unreadable"`` (see
+        ``_migrate_file``).
+
+    Notes
+    -----
+    Global ids are handed out in that same order. The next free one is
+    looked up again for each file that needs it, so a run that stopped
+    partway can be repeated without giving two items the same id.
     """
 
     results: list[tuple[str, str]] = []
@@ -1234,10 +1464,32 @@ def migrate_all(storage_dir: Path) -> list[tuple[str, str]]:
                 _migrate_file(
                     path,
                     migrations.list_needs_migration,
-                    migrations.migrate_list,
+                    lambda raw: migrations.migrate_list(
+                        raw, load_next_id(storage_dir)
+                    ),
                     TaskliList.model_validate,
                 ),
             )
         )
+
+    trash_path = trash_file_path(storage_dir)
+    if trash_path.exists():
+        results.append(
+            (
+                "trash",
+                _migrate_file(
+                    trash_path,
+                    migrations.trash_needs_migration,
+                    lambda raw: migrations.migrate_trash(
+                        raw, load_next_id(storage_dir)
+                    ),
+                    Trash.model_validate,
+                ),
+            )
+        )
+
+    # a run with nothing to migrate changes no file, this one included.
+    if any(outcome == "migrated" for _, outcome in results):
+        _advance_counter(storage_dir, load_next_id(storage_dir))
 
     return results

@@ -13,6 +13,8 @@ class TrashEntry(BaseModel):
     item: TaskliItem
     list_name: str
     # both parent fields are None for an item removed from the top level.
+    # migrating the trash clears only parent_path, so it can be None while
+    # parent_created_at is still set.
     parent_path: str | None = None
     parent_created_at: datetime | None = None
     removed_at: datetime
@@ -44,7 +46,16 @@ class TrashEntry(BaseModel):
         parent_path = item.id.rpartition(".")[0] or None
         parent_created_at = None
         if parent_path is not None:
-            parent_created_at = task_list.get_item(parent_path).created_at
+            # matched by identity, since a hand-edited file can use the
+            # parent's id twice, or have a dotted id at the top level.
+            parent_created_at = next(
+                (
+                    node.created_at
+                    for node in walk_items(task_list.items)
+                    if any(child is item for child in node.children)
+                ),
+                None,
+            )
 
         return cls(
             item=item.model_copy(deep=True),

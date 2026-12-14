@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from taskli.env import LOCK_FILE_NAME, UNDO_DIR_NAME
+from taskli.env import LOCK_FILE_NAME, NEXT_ID_FILE_NAME, UNDO_DIR_NAME
 from taskli.migrations import (
     CURRENT_CONFIG_VERSION,
     CURRENT_LIST_VERSION,
@@ -30,6 +30,7 @@ from taskli.storage import (
     ListNotFoundError,
     OutdatedConfigFileError,
     OutdatedListFileError,
+    OutdatedTrashFileError,
     StorageLockedError,
     TooManyAncestorListsError,
     apply_undo,
@@ -38,6 +39,7 @@ from taskli.storage import (
     create_list,
     delete_list,
     extend_undo,
+    is_same_list,
     last_view_file_path,
     list_all_lists,
     list_exists,
@@ -45,6 +47,7 @@ from taskli.storage import (
     load_config,
     load_last_view,
     load_list,
+    load_next_id,
     load_or_create_list,
     load_trash,
     load_undo,
@@ -53,6 +56,7 @@ from taskli.storage import (
     record_undo,
     rename_list,
     resort_all_lists,
+    root_ids,
     save_config,
     save_last_view,
     save_list,
@@ -72,6 +76,15 @@ def record_write(
     return record_undo(storage_dir, before, [f"wrote {name}"], depth)
 
 
+def save_items(storage_dir: Path, name: str, *item_ids: str) -> TaskliList:
+    task_list = TaskliList(name=name)
+    for item_id in item_ids:
+        add_item(task_list, f"task {item_id}", item_id=item_id)
+    save_list(storage_dir, task_list)
+
+    return task_list
+
+
 def undo_file_names(storage_dir: Path) -> list[str]:
     return sorted(
         path.name for path in (storage_dir / UNDO_DIR_NAME).glob("*")
@@ -85,7 +98,7 @@ class TestAtomicWrite:
 
         task_list = create_list(tmp_path, "work")
         before = list_file_path(tmp_path, "work").read_text()
-        task_list.add_item("task")
+        add_item(task_list, "task")
         monkeypatch.setattr("os.replace", fail_replace)
 
         with pytest.raises(OSError, match="disk full"):
@@ -112,7 +125,7 @@ class TestAtomicWrite:
 
     def test_save_through_symlink_updates_target(self, tmp_path):
         task_list = create_list(tmp_path, "work")
-        task_list.add_item("task")
+        add_item(task_list, "task")
         link = list_file_path(tmp_path, "work")
         target = tmp_path / "synced" / "shared.json"
         target.parent.mkdir()
@@ -146,7 +159,7 @@ class TestAtomicWrite:
             raise PermissionError("chmod refused")
 
         task_list = create_list(tmp_path, "work")
-        task_list.add_item("task")
+        add_item(task_list, "task")
         monkeypatch.setattr("os.chmod", fail_chmod)
 
         save_list(tmp_path, task_list)
@@ -437,8 +450,8 @@ class TestTrash:
         [
             b"not valid json",
             b"[1, 2]",
-            b'{"entries": [{"list_name": "work"}]}',
-            b'{"entries": "\xff"}',
+            b'{"version": 2, "entries": [{"list_name": "work"}]}',
+            b'{"version": 2, "entries": "\xff"}',
         ],
         ids=["invalid-json", "non-object", "invalid-entry", "invalid-utf8"],
     )
@@ -446,6 +459,12 @@ class TestTrash:
         trash_file_path(tmp_path).write_bytes(content)
 
         with pytest.raises(CorruptedTrashFileError, match="trash file"):
+            load_trash(tmp_path)
+
+    def test_load_raises_for_outdated_file(self, tmp_path):
+        trash_file_path(tmp_path).write_text(resource_text("trash_v1.json"))
+
+        with pytest.raises(OutdatedTrashFileError, match="tk --migrate"):
             load_trash(tmp_path)
 
     def test_save_propagates_write_error(self, tmp_path):
@@ -456,17 +475,218 @@ class TestTrash:
             save_trash(storage_dir, Trash())
 
 
+class TestNextId:
+    def test_starts_at_one(self, tmp_path):
+        assert load_next_id(tmp_path) == 1
+        assert not (tmp_path / NEXT_ID_FILE_NAME).exists()
+
+    def test_saving_advances_counter(self, tmp_path):
+        save_items(tmp_path, "work", "1", "2")
+
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "3"
+        assert load_next_id(tmp_path) == 3
+
+    def test_saving_lower_ids_keeps_counter(self, tmp_path):
+        save_items(tmp_path, "work", "49")
+
+        save_items(tmp_path, "home", "1", "2")
+
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "50"
+
+    def test_saving_empty_list_writes_no_counter(self, tmp_path):
+        save_items(tmp_path, "work")
+
+        assert not (tmp_path / NEXT_ID_FILE_NAME).exists()
+
+    def test_saved_before_list(self, tmp_path, monkeypatch):
+        replace = os.replace
+        targets = []
+
+        def record_replace(source, target):
+            targets.append(Path(target).name)
+            replace(source, target)
+
+        monkeypatch.setattr("os.replace", record_replace)
+
+        save_items(tmp_path, "work", "1")
+
+        assert targets == [NEXT_ID_FILE_NAME, "work.json"]
+
+    def test_removed_item_keeps_counter(self, tmp_path):
+        task_list = save_items(tmp_path, "work", "1", "2")
+        task_list.remove_item("2")
+
+        save_list(tmp_path, task_list)
+
+        assert root_ids(tmp_path) == {1}
+        assert load_next_id(tmp_path) == 3
+
+    def test_deleted_list_keeps_counter(self, tmp_path):
+        save_items(tmp_path, "work", "1", "2")
+
+        delete_list(tmp_path, "work")
+
+        assert root_ids(tmp_path) == set()
+        assert load_next_id(tmp_path) == 3
+
+    def test_emptied_list_passes_replaced_ids(self, tmp_path):
+        save_items(tmp_path, "work", "1", "2")
+        (tmp_path / NEXT_ID_FILE_NAME).unlink()
+
+        save_items(tmp_path, "work")
+
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "3"
+
+    def test_deleting_passes_ids_of_every_file(self, tmp_path):
+        save_items(tmp_path, "work", "1")
+        save_items(tmp_path, "work.sub", "5")
+        (tmp_path / NEXT_ID_FILE_NAME).unlink()
+
+        delete_list(tmp_path, "work")
+
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "6"
+
+    def test_deleting_empty_list_writes_no_counter(self, tmp_path):
+        save_items(tmp_path, "work")
+
+        delete_list(tmp_path, "work")
+
+        assert not (tmp_path / NEXT_ID_FILE_NAME).exists()
+
+    def test_failed_counter_write_deletes_nothing(self, tmp_path, monkeypatch):
+        def fail_replace(*args):
+            raise OSError("disk full")
+
+        save_items(tmp_path, "work", "1")
+        save_items(tmp_path, "work.sub", "2")
+        (tmp_path / NEXT_ID_FILE_NAME).unlink()
+        monkeypatch.setattr("os.replace", fail_replace)
+
+        with pytest.raises(OSError, match="disk full"):
+            delete_list(tmp_path, "work")
+
+        assert list_all_lists(tmp_path) == ["work", "work.sub"]
+
+    def test_lost_counter_passes_every_list(self, tmp_path):
+        save_items(tmp_path, "home", "3", "8")
+        save_items(tmp_path, "work", "5")
+        (tmp_path / NEXT_ID_FILE_NAME).unlink()
+
+        assert root_ids(tmp_path) == {3, 5, 8}
+        assert load_next_id(tmp_path) == 9
+
+    @pytest.mark.parametrize(
+        "content",
+        [b"", b"abc", b"\xff", b"4.5", b"-3", b"2"],
+        ids=["empty", "text", "invalid-utf8", "float", "negative", "stale"],
+    )
+    def test_damaged_counter_passes_existing_ids(self, tmp_path, content):
+        task_list = save_items(tmp_path, "work", "7")
+        (tmp_path / NEXT_ID_FILE_NAME).write_bytes(content)
+
+        next_id = load_next_id(tmp_path)
+        save_list(tmp_path, task_list)
+
+        assert next_id == 8
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "8"
+
+    def test_lost_counter_passes_trashed_subtask(self, tmp_path):
+        task_list = TaskliList(name="work")
+        add_item(task_list, "parent", item_id="142")
+        item = add_subtask(task_list, "142", "child")
+        entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
+
+        save_trash(tmp_path, Trash(entries=[entry]))
+
+        assert item.id == "142.1"
+        assert root_ids(tmp_path) == set()
+        assert load_next_id(tmp_path) == 143
+
+    def test_emptied_trash_passes_replaced_ids(self, tmp_path):
+        task_list = TaskliList(name="work")
+        item = add_item(task_list, "task", item_id="142")
+        entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
+        save_trash(tmp_path, Trash(entries=[entry]))
+        assert not (tmp_path / NEXT_ID_FILE_NAME).exists()
+
+        save_trash(tmp_path, Trash())
+
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "143"
+
+    def test_ignores_outdated_files(self, tmp_path):
+        (tmp_path / "inbox.json").write_text(resource_text("list_v1.json"))
+        trash_file_path(tmp_path).write_text(resource_text("trash_v1.json"))
+
+        assert root_ids(tmp_path) == set()
+        assert load_next_id(tmp_path) == 1
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            b"not valid json",
+            b"\xff",
+            b"[1, 2]",
+            b'{"version": 2}',
+            b'{"version": 2, "items": null, "entries": null}',
+            b'{"version": 2, "items": [null], "entries": [null]}',
+            b'{"version": 2, "items": [{"id": 9}], "entries": [{"item": 9}]}',
+            b'{"version": 2, "items": [{"id": "x"}], "entries": [{}]}',
+        ],
+        ids=[
+            "invalid-json",
+            "invalid-utf8",
+            "non-object",
+            "missing-items",
+            "null-items",
+            "null-item",
+            "int-id",
+            "invalid-id",
+        ],
+    )
+    def test_skips_malformed_files(self, tmp_path, content):
+        (tmp_path / "broken.json").write_bytes(content)
+        trash_file_path(tmp_path).write_bytes(content)
+        save_items(tmp_path, "work", "4")
+        (tmp_path / NEXT_ID_FILE_NAME).unlink()
+
+        assert root_ids(tmp_path) == {4}
+        assert load_next_id(tmp_path) == 5
+
+    def test_undo_restores_counter(self, tmp_path):
+        save_items(tmp_path, "work", "1")
+        before = read_file_states(tmp_path)
+        save_items(tmp_path, "work", "1", "2")
+        record_undo(tmp_path, before, ["added"], 10)
+
+        apply_undo(tmp_path, load_undo(tmp_path))
+
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "2"
+        assert load_next_id(tmp_path) == 2
+
+    def test_undo_deletes_created_counter(self, tmp_path):
+        before = read_file_states(tmp_path)
+        save_items(tmp_path, "work", "1")
+        record_undo(tmp_path, before, ["added"], 10)
+
+        apply_undo(tmp_path, load_undo(tmp_path))
+
+        assert not (tmp_path / NEXT_ID_FILE_NAME).exists()
+        assert load_next_id(tmp_path) == 1
+
+
 class TestReadFileStates:
-    def test_covers_config_trash_and_lists(self, tmp_path):
+    def test_covers_every_undoable_file(self, tmp_path):
         save_config(tmp_path, Config())
         save_trash(tmp_path, Trash())
         save_last_view(tmp_path, {"op": "view"})
         create_list(tmp_path, "work.meetings")
+        save_items(tmp_path, "work", "1")
 
         states = read_file_states(tmp_path)
 
         assert sorted(states) == [
             ".taskli.json",
+            ".taskli.next-id",
             ".trash.json",
             "work.json",
             "work.meetings.json",
@@ -826,7 +1046,7 @@ class TestListLifecycle:
 
     def test_create_list_does_not_reset_existing_parent(self, tmp_path):
         parent = create_list(tmp_path, "work")
-        parent.add_item("existing task")
+        add_item(parent, "existing task")
         save_list(tmp_path, parent)
 
         create_list(tmp_path, "work.meetings")
@@ -866,7 +1086,7 @@ class TestListLifecycle:
 
     def test_rename_list_moves_file(self, tmp_path):
         task_list = create_list(tmp_path, "work")
-        task_list.add_item("existing task")
+        add_item(task_list, "existing task")
         save_list(tmp_path, task_list)
 
         rename_list(tmp_path, "work", "job")
@@ -949,6 +1169,27 @@ class TestListLifecycle:
 
         assert list_all_lists(tmp_path) == ["abc", "work"]
 
+    def test_is_same_list_follows_symlink(self, tmp_path):
+        create_list(tmp_path, "work")
+        list_file_path(tmp_path, "home").symlink_to(
+            list_file_path(tmp_path, "work")
+        )
+
+        assert is_same_list(tmp_path, "work", "home")
+
+    def test_is_same_list_rejects_copied_file(self, tmp_path):
+        create_list(tmp_path, "work")
+        contents = list_file_path(tmp_path, "work").read_bytes()
+        list_file_path(tmp_path, "home").write_bytes(contents)
+
+        assert not is_same_list(tmp_path, "work", "home")
+
+    def test_is_same_list_compares_names_of_missing_files(self, tmp_path):
+        create_list(tmp_path, "work")
+
+        assert is_same_list(tmp_path, "gone", "gone")
+        assert not is_same_list(tmp_path, "work", "gone")
+
 
 class TestSublistColorInheritance:
     def test_sublist_inherits_colored_parent(self, tmp_path):
@@ -1010,7 +1251,7 @@ class TestSublistColorInheritance:
 
     def test_rename_into_nested_name_keeps_ancestor_white(self, tmp_path):
         task_list = create_list(tmp_path, "work")
-        task_list.add_item("existing task")
+        add_item(task_list, "existing task")
         save_list(tmp_path, task_list)
 
         rename_list(tmp_path, "work", "team.work")
@@ -1031,7 +1272,7 @@ class TestLoadList:
 
     def test_round_trips_saved_items(self, tmp_path):
         task_list = create_list(tmp_path, "work")
-        task_list.add_item("task")
+        add_item(task_list, "task")
         save_list(tmp_path, task_list)
 
         reloaded = load_list(tmp_path, "work")
@@ -1039,8 +1280,62 @@ class TestLoadList:
         assert len(reloaded.items) == 1
         assert reloaded.items[0].text == "task"
 
+    def test_copied_file_saves_to_itself(self, tmp_path):
+        task_list = create_list(tmp_path, "work")
+        add_item(task_list, "task")
+        save_list(tmp_path, task_list)
+        original = list_file_path(tmp_path, "work").read_bytes()
+        list_file_path(tmp_path, "home").write_bytes(original)
+
+        copied = load_list(tmp_path, "home")
+        add_item(copied, "new")
+        save_list(tmp_path, copied)
+
+        assert copied.name == "home"
+        assert list_file_path(tmp_path, "work").read_bytes() == original
+        assert len(load_list(tmp_path, "home").items) == 2
+
+    def test_symlinked_list_keeps_own_name(self, tmp_path):
+        create_list(tmp_path, "work")
+        list_file_path(tmp_path, "home").symlink_to(
+            list_file_path(tmp_path, "work")
+        )
+
+        assert load_list(tmp_path, "home").name == "home"
+
+    def test_symlink_sorted_after_target_keeps_own_name(self, tmp_path):
+        create_list(tmp_path, "home")
+        list_file_path(tmp_path, "work").symlink_to(
+            list_file_path(tmp_path, "home")
+        )
+
+        assert load_list(tmp_path, "work").name == "work"
+
+    def test_other_spelling_skips_dangling_symlink(self, case_insensitive_env):
+        create_list(case_insensitive_env, "work")
+        list_file_path(case_insensitive_env, "dangling").symlink_to(
+            case_insensitive_env / "gone"
+        )
+
+        assert load_list(case_insensitive_env, "WORK").name == "work"
+
+    def test_matching_name_needs_no_scan(self, tmp_path, monkeypatch):
+        def fail_scan(*args):
+            raise AssertionError("scanned the folder")
+
+        create_list(tmp_path, "work")
+        monkeypatch.setattr("taskli.storage.scan_list_names", fail_scan)
+
+        assert load_list(tmp_path, "work").name == "work"
+
+    def test_invalid_utf8_raises(self, tmp_path):
+        list_file_path(tmp_path, "work").write_bytes(b'{"name": "\xff"}')
+
+        with pytest.raises(CorruptedListFileError):
+            load_list(tmp_path, "work")
+
     def test_load_list_preserves_due_date_and_description(self, tmp_path):
-        (tmp_path / "inbox.json").write_text(resource_text("list_v1.json"))
+        (tmp_path / "inbox.json").write_text(resource_text("list_v2.json"))
 
         items = {i.text: i for i in load_list(tmp_path, "inbox").items}
 
@@ -1059,35 +1354,41 @@ class TestLoadList:
         with pytest.raises(CorruptedListFileError):
             load_list(tmp_path, "broken")
 
-    def test_save_list_persists_items_in_id_order(self, tmp_path):
+    def test_save_list_persists_subtasks_in_id_order(self, tmp_path):
         task_list = TaskliList(name="work")
-        task_list.add_item("a")
-        task_list.add_item("b")
-        task_list.items[0].id, task_list.items[1].id = (
-            task_list.items[1].id,
-            task_list.items[0].id,
-        )
+        add_item(task_list, "parent")
+        first = add_subtask(task_list, "1", "a")
+        second = add_subtask(task_list, "1", "b")
+        first.id, second.id = second.id, first.id
 
         save_list(tmp_path, task_list)
         reloaded = load_list(tmp_path, "work")
 
-        assert [item.text for item in reloaded.items] == ["b", "a"]
+        children = reloaded.items[0].children
+        assert [child.text for child in children] == ["b", "a"]
 
-    def test_load_list_reindexes_on_read(self, tmp_path):
+    def test_load_list_reindexes_subtasks_on_read(self, tmp_path):
         task_list = TaskliList(name="work")
-        task_list.add_item("a")
-        task_list.add_item("b")
-        task_list.items[0].id = "5"
-        task_list.items[1].id = "9"
+        add_item(task_list, "parent")
+        add_subtask(task_list, "1", "a").id = "1.5"
+        add_subtask(task_list, "1", "b").id = "1.9"
 
         save_list(tmp_path, task_list)
         reloaded = load_list(tmp_path, "work")
 
-        assert [item.id for item in reloaded.items] == ["1", "2"]
+        children = reloaded.items[0].children
+        assert [child.id for child in children] == ["1.1", "1.2"]
+
+    def test_keeps_root_ids_and_order(self, tmp_path):
+        save_items(tmp_path, "work", "9", "5")
+
+        reloaded = load_list(tmp_path, "work")
+
+        assert [item.id for item in reloaded.items] == ["9", "5"]
 
     def test_save_list_stamps_current_version(self, tmp_path):
         task_list = create_list(tmp_path, "work")
-        task_list.add_item("task")
+        add_item(task_list, "task")
 
         save_list(tmp_path, task_list)
 
@@ -1097,6 +1398,12 @@ class TestLoadList:
     def test_save_list_refuses_view_only_list(self, tmp_path):
         with pytest.raises(RuntimeError, match="view-only"):
             save_list(tmp_path, TaskliList(name="work", view_only=True))
+
+    def test_raises_for_v1_file(self, tmp_path):
+        (tmp_path / "inbox.json").write_text(resource_text("list_v1.json"))
+
+        with pytest.raises(OutdatedListFileError, match="tk --migrate"):
+            load_list(tmp_path, "inbox")
 
     def test_raises_for_unversioned_legacy_file(self, tmp_path):
         path = tmp_path / "work.json"
@@ -1159,7 +1466,7 @@ class TestLoadOrCreateList:
 
     def test_loads_existing(self, tmp_path):
         created = create_list(tmp_path, "work")
-        created.add_item("task")
+        add_item(created, "task")
         save_list(tmp_path, created)
 
         loaded = load_or_create_list(tmp_path, "work")
@@ -1180,6 +1487,8 @@ class TestResortAllLists:
             task_list = create_list(tmp_path, name)
             add_item(task_list, "low", priority=Priority.LOW)
             add_item(task_list, "high", priority=Priority.HIGH)
+            add_subtask(task_list, "2", "low", priority=Priority.LOW)
+            add_subtask(task_list, "2", "high", priority=Priority.HIGH)
             save_list(tmp_path, task_list)
 
         resort_all_lists(tmp_path, sort("priority"))
@@ -1190,7 +1499,12 @@ class TestResortAllLists:
                 "high",
                 "low",
             ]
-            assert [item.id for item in reloaded.items] == ["1", "2"]
+            assert [item.id for item in reloaded.items] == ["2", "1"]
+            children = reloaded.items[0].children
+            assert [(child.id, child.text) for child in children] == [
+                ("2.1", "high"),
+                ("2.2", "low"),
+            ]
 
     def test_skips_corrupted_list(self, tmp_path):
         task_list = create_list(tmp_path, "work")
@@ -1235,12 +1549,56 @@ class TestMigrate:
         assert results == [("config", "migrated")]
         assert load_config(tmp_path).agenda_window == "36500"
 
-    def test_reports_current_for_v1_file(self, tmp_path):
-        (tmp_path / "inbox.json").write_text(resource_text("list_v1.json"))
+    def test_current_file_leaves_counter_alone(self, tmp_path):
+        (tmp_path / "inbox.json").write_text(resource_text("list_v2.json"))
 
         results = migrate_all(tmp_path)
 
         assert results == [("inbox", "current")]
+        assert not (tmp_path / NEXT_ID_FILE_NAME).exists()
+
+    def test_numbers_lists_then_trash_without_collisions(self, tmp_path):
+        (tmp_path / "home.json").write_text(resource_text("list_v1.json"))
+        (tmp_path / "work.json").write_text(resource_text("list_v1.json"))
+        trash_file_path(tmp_path).write_text(resource_text("trash_v1.json"))
+
+        results = migrate_all(tmp_path)
+
+        assert results == [
+            ("home", "migrated"),
+            ("work", "migrated"),
+            ("trash", "migrated"),
+        ]
+
+        home_ids = [item.id for item in load_list(tmp_path, "home").items]
+        work_ids = [item.id for item in load_list(tmp_path, "work").items]
+        entries = load_trash(tmp_path).entries
+        assert home_ids == ["1", "2", "3"]
+        assert work_ids == ["4", "5", "6"]
+        assert [entry.item.id for entry in entries] == ["7", "8"]
+        assert (tmp_path / NEXT_ID_FILE_NAME).read_text() == "9"
+
+    def test_resumes_after_interrupted_run(self, tmp_path):
+        home_path = tmp_path / "home.json"
+        home_path.write_text(resource_text("list_v2.json"))
+        (tmp_path / "work.json").write_text(resource_text("list_v1.json"))
+
+        results = migrate_all(tmp_path)
+
+        assert results == [("home", "current"), ("work", "migrated")]
+        assert home_path.read_text() == resource_text("list_v2.json")
+
+        work_ids = [item.id for item in load_list(tmp_path, "work").items]
+        assert work_ids == ["4", "5", "6"]
+        assert load_next_id(tmp_path) == 7
+
+    def test_reports_unreadable_for_corrupt_trash(self, tmp_path):
+        trash_file_path(tmp_path).write_text("not valid json")
+
+        results = migrate_all(tmp_path)
+
+        assert results == [("trash", "unreadable")]
+        assert trash_file_path(tmp_path).read_text() == "not valid json"
 
     def test_reports_unreadable_for_corrupt_json(self, tmp_path):
         (tmp_path / "inbox.json").write_text("not valid json")
@@ -1298,8 +1656,17 @@ class TestMigrate:
         config_file_path(tmp_path).write_text(
             resource_text("config_v0_legacy.json")
         )
+        trash_file_path(tmp_path).write_text(resource_text("trash_v1.json"))
         migrate_all(tmp_path)
+        before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
 
         results = migrate_all(tmp_path)
 
-        assert results == [("config", "current"), ("inbox", "current")]
+        assert results == [
+            ("config", "current"),
+            ("inbox", "current"),
+            ("trash", "current"),
+        ]
+
+        after = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+        assert after == before

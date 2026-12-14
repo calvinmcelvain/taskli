@@ -6,22 +6,24 @@ calls the matching `logic.py` function, and hands the result to `render.py`.
 `logic.py` owns per-command orchestration — load via `storage`, mutate via
 model methods, save, and return a `CommandResult` (or plain data); it imports
 no `render` and prints nothing. `storage.py` owns list-, config-,
-last-view-state-, trash-, and undo-file content persistence — reading,
-validating, and writing the config file, the per-list files, the unversioned
-last-view state file, the versioned trash file (`.trash.json`, holding removed
-items until they are restored or expire), and the undo entries
+last-view-state-, id-counter-, trash-, and undo-file content persistence —
+reading, validating, and writing the config file, the per-list files, the
+unversioned last-view state file, the id counter (`.taskli.next-id`, a plain
+integer: the next global item id), the versioned trash file (`.trash.json`,
+holding removed items until they are restored or expire), and the undo entries
 (`.undo/<n>.json`, one per command that changed a file, holding what `tk --undo`
 needs to revert it). It writes every file atomically
 (`_atomic_write`) and provides the lock that makes changing commands take turns
 (`storage_lock`). The storage-directory path, the
-state-file, lock-file, and undo-folder names, and a
+state-file, counter-file, lock-file, and undo-folder names, and a
 dependency-free list-name scan live in the `env.py` leaf, which `storage.py`
 delegates to.
 `render.py` owns every piece of console output, building all
 `rich` tables, trees, and messages. `models/` holds the pydantic data types
-(`TaskliItem` — now a recursive tree via a `children: list[TaskliItem]`
-field — `TaskliList`, `Config`, `trash.py`'s `Trash` / `TrashEntry`,
-which import only `tasks.py` from the package, and `undo.py`'s `UndoEntry` /
+(`TaskliItem` — a recursive tree via a `children: list[TaskliItem]`
+field, whose root `id` is a number unique across every list and whose subtask
+ids are positional under it (`142.1`) — `TaskliList`, `Config`, `trash.py`'s
+`Trash` / `TrashEntry`, which import only `tasks.py` from the package, and `undo.py`'s `UndoEntry` /
 `FileChange` / `FileState` with the `diff_states` snapshot comparison, a leaf
 that imports nothing from the package), the attribute enums (`Priority`,
 `Status`, `Color`, `Operator`), the `SortBy` alias (now a plain `str`
@@ -57,23 +59,26 @@ helpers (`ancestor_chain`, `parent_list_name`, `child_list_names`,
 the shared `TaskliError` hierarchy. `migrations.py` is a third leaf beside
 `exceptions.py` and `hierarchy.py` — the versioned-migration module (stdlib
 only), operating on the raw parsed file dicts before model validation:
-`CURRENT_LIST_VERSION` / `CURRENT_CONFIG_VERSION`, ordered migration chains
-(still one list step, `base → v1`, which also stringifies each item id and
-adds `children: []` for the recursive-subtasks shape),
-and `migrate_list` / `migrate_config` / `*_needs_migration`, with the
+`CURRENT_LIST_VERSION` (2) / `CURRENT_CONFIG_VERSION` (1) /
+`CURRENT_TRASH_VERSION` (2), an ordered migration chain for each (list:
+`base → v1`, which also stringifies each item id and adds `children: []` for the
+recursive-subtasks shape, then `v1 → v2`, which replaces positional root ids with
+global ones; config: `base → v1`; trash: `v1 → v2`, the same renumbering),
+and `migrate_list` / `migrate_config` / `migrate_trash` / `*_needs_migration`,
+with the
 historical label strings (`"done"`, `"todo"`, `"high"`, …) hard-coded as a
-frozen contract rather than imported from `attributes.py`. It also holds
-`CURRENT_TRASH_VERSION`, a stamp with no chain behind it: `tk --migrate` does
-not touch the trash file. Trash entries embed the list item shape, so a future
-`CURRENT_LIST_VERSION` bump that changes items must also migrate
-`.trash.json`. `CURRENT_UNDO_VERSION` is likewise only a stamp: undo entries are
-never migrated, because `logic.migrate` deletes them all whenever it migrated a
-file. A future trash migration must trigger that too. `env.py` is a
+frozen contract rather than imported from `attributes.py`. List and trash steps
+also take `next_id`, the first unused global id, which `storage.migrate_all`
+supplies. Trash entries embed the list item shape, so a list step that changes
+items needs a matching trash step. `CURRENT_UNDO_VERSION` is only a stamp: undo
+entries are never migrated, because `logic.migrate` deletes them all whenever it
+migrated a file, the trash included. `env.py` is a
 fourth leaf (`os` + `pathlib` only) — `resolve_storage_dir`, the
 `scan_list_names` list-name glob, the `CONFIG_FILE_NAME` /
 `LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME` names it excludes, and
-`LOCK_FILE_NAME` (`.taskli.lock`) and `UNDO_DIR_NAME` (`.undo`), which the glob
-skips because they don't match `*.json` — and the only leaf that touches the filesystem; `storage.py` and `cli.py`'s tab-completion path both import it.
+`LOCK_FILE_NAME` (`.taskli.lock`), `NEXT_ID_FILE_NAME` (`.taskli.next-id`), and
+`UNDO_DIR_NAME` (`.undo`), which the glob
+skips because they don't match `*.json` — and the only leaf that touches the filesystem; `storage.py`, `logic.py`, and `cli.py`'s tab-completion path all import it.
 
 ## Rules
 
@@ -114,8 +119,12 @@ check a plan against.
    `"add"` / `"edit"`) are admitted; `argparse` types and objects are not.
 3. **`storage.py` owns all persistence.** Every read or write of the *content*
    of the config file, the list files, the last-view state file
-   (`save_last_view` / `load_last_view`), the trash file (`load_trash` /
-   `save_trash`), and the undo entries (`record_undo` / `extend_undo` /
+   (`save_last_view` / `load_last_view`), the id counter (read by
+   `load_next_id`, and written only by `save_list`, `delete_list`,
+   `save_trash`, and `migrate_all`, plus
+   `apply_undo`, which restores it like any other recorded file), the trash file
+   (`load_trash` / `save_trash`), and the undo entries (`record_undo` /
+   `extend_undo` /
    `load_undo` / `apply_undo` / `clear_undo`, over `read_file_states`
    snapshots) goes through a `storage.py` function, and every write goes
    through its `_atomic_write`: resolve symlinks, write the bytes to a unique
@@ -124,7 +133,8 @@ check a plan against.
    and remove the temp file if anything failed (a killed process can leave it). No code writes a project file
    in place.
    `cli.py` and `render.py` call those functions; they do not open, read, or
-   write project files themselves. The storage-directory path and the
+   write project files themselves. Whether two list names reach one file is also
+   decided here (`is_same_list`). The storage-directory path and the
    dependency-free list-name scan live in the `env` leaf (`resolve_storage_dir`,
    `scan_list_names`); `storage.py` delegates `config_file_path` /
    `list_all_lists` to it, and `cli.py`'s tab-completion callback calls
@@ -144,7 +154,7 @@ check a plan against.
    chains and their frozen historical literals; `env.py` holds
    `resolve_storage_dir` / `scan_list_names` / `CONFIG_FILE_NAME` /
    `LAST_VIEW_FILE_NAME` / `TRASH_FILE_NAME` / `LOCK_FILE_NAME` /
-   `UNDO_DIR_NAME`. None of the four import anything from the `taskli` package. The first three are pure
+   `NEXT_ID_FILE_NAME` / `UNDO_DIR_NAME`. None of the four import anything from the `taskli` package. The first three are pure
    computation; `env.py` performs filesystem access (`mkdir`, `glob`) but still
    imports nothing from the package.
 6. **Commands that change files hold the storage lock and can be undone.** Every

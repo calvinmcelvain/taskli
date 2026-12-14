@@ -9,8 +9,9 @@ as `tk` / `taskli` (both entry points → `taskli.cli:main`). The PyPI distribut
 is `taskli-cli`; the `tk` / `taskli` commands and `import taskli` are unchanged. Each list is one
 JSON file under `$TASKLI_PATH` (`~/.taskli` by default); list names are dotted
 (`work.meetings` is the file `work.meetings.json`), capped at two sublist levels.
-Items form a recursive tree addressed by dotted positional paths (`1`, `1.2`,
-`1.2.1`) at unlimited depth. Output is `rich` tables and trees. Deps: `rich`,
+Items form a recursive tree at unlimited depth. A top-level item has a global id,
+unique across every list (`142`), and subtasks are numbered by position under it
+(`142.1`, `142.1.2`). Output is `rich` tables and trees. Deps: `rich`,
 `pydantic` v2, `argcomplete`.
 
 ## Commands
@@ -71,13 +72,20 @@ cli → logic → {render, storage} → models/ → exceptions
   `line` in place of `last-view` when `auto_prune` is on (`_bring_back_mode`),
   since the replayed view would prune a done item just brought back. `--undo`
   rejects a `LIST` (`--undo 3` used to abbreviate `--undone 3`) and reloads the
-  config after undoing.
+  config after undoing. `_lookup_list_name` passes `logic` a list name of `None`
+  when ids are given without a `LIST`, meaning "look in every list".
 - **`logic.py`** — one public function per command. Loads via `storage`, mutates
   via `TaskliList` methods, saves, returns a `CommandResult` (messages / warnings
   / changes / undo_messages / exit_code / optional view) or plain data. Imports no `render`, prints nothing.
+  Commands that take ids also take `list_name: str | None`: `None` finds each id in
+  any list, so one batch can span lists, while a name limits the lookup to that
+  list. Lists that fail to load matter only when an id wasn't found: an outdated
+  one is then an error, any other adds a warning. `exit_code` comes from the failed
+  ids, not from `warnings`.
   `-rm` sends items to the trash; prunes do too when `Config.prune_to_trash` is
-  on. The trash is saved before a list loses an item, and the list before the
-  trash loses an entry (`restore`), so an interruption duplicates rather than
+  on. The trash is saved before a list loses an item, the list before the
+  trash loses an entry (`restore`), and the target before the sources (`move`, and
+  `edit` nesting across lists), so an interruption duplicates rather than
   loses. Entries older than `Config.trash_retention_days` are purged on each
   trash write. `rename` carries trash entries along, including those from
   already deleted sublists (unless the new name would be nested too deep), and
@@ -95,7 +103,7 @@ cli → logic → {render, storage} → models/ → exceptions
   none if nothing changed; a failed command's changes are recorded too, and a
   failed or incomplete save only adds a warning. `undo` raises
   `UndoConflictError` rather than overwrite a file changed since the last recorded
-  command, and `UndoInterruptedError` when it fails partway.
+  command (the id counter isn't checked, since nobody edits it), and `UndoInterruptedError` when it fails partway.
   `Config.undo_depth` (default 10, `0` =
   off and clears) is read after the command. Views never create entries: an
   `auto_prune` is folded into the newest one. `migrate` clears the history when it
@@ -105,12 +113,22 @@ cli → logic → {render, storage} → models/ → exceptions
   `render_*` and never constructs `rich` objects or `print()`s.
   `render_list_tree` draws unrelated lists as separate trees, one per head list
   (`_split_trees`), for every caller.
-- **`storage.py`** — all list-, config-, last-view-state-, trash-, and undo-file
+- **`storage.py`** — all list-, config-, last-view-state-, id-counter-, trash-, and
+  undo-file
   content I/O (`save_last_view` / `load_last_view`: unversioned, never raises;
   `save_trash` / `load_trash`: versioned, raises on a corrupted file (invalid
-  UTF-8 included) or a failed write).
+  UTF-8 included), an outdated one, or a failed write).
+  The next global item id is kept in `.taskli.next-id`. `load_next_id` returns the
+  larger of that counter and one more than the highest root id in the lists and the
+  trash, so a lost or damaged counter never causes a collision. `save_list`
+  advances the counter past the root ids in the list and in the file it replaces,
+  before writing, `delete_list` past those in the files it deletes, and `save_trash`
+  past those in the trash file it replaces, so ids of removed and expired items
+  aren't reused; `migrate_all` is its only other writer. Undoing
+  restores the counter like any other file, so the next `-a` gets the undone item's id.
   Undo entries are `.undo/<n>.json`, in a `0700` folder: `read_file_states`
-  snapshots the config, trash, and lists (or only the file names it is given),
+  snapshots the config, id counter, trash, and lists (or only the file names it is
+  given),
   `record_undo` / `extend_undo` save what
   changed since, and `load_undo` / `apply_undo` / `clear_undo` read, revert, and
   delete. `apply_undo` restores files, then deletes created ones, then the entry,
@@ -120,8 +138,13 @@ cli → logic → {render, storage} → models/ → exceptions
   `mode` is passed, which only `apply_undo` does). `storage_lock`
   locks `.taskli.lock`, waiting up to `LOCK_TIMEOUT` (10 s) before raising
   `StorageLockedError`; where the filesystem has no locks it runs unlocked.
-  One JSON file per list; enforces the "sibling order = id order" invariant on
-  save (`sort_by_index`) and load (`reindex`). `load_list` / `load_config`
+  One JSON file per list; enforces the "sibling order = id order" invariant, which
+  holds for subtasks only, on
+  save (`sort_by_index`) and load (`reindex`). Top-level items keep their ids and
+  their stored order. `load_list` names a list after its file, as spelled on disk, so
+  a file copied by hand can't save over the original. Compare lists with
+  `is_same_list`, not by name: two names can reach one file through a symlink, or in
+  another case. `load_list` / `load_config` / `load_trash`
   raise `Outdated*FileError` on an old schema rather than self-healing — only
   `tk --migrate` rewrites files. The list-creation functions take a `config` keyword; when passed, a new
   sublist with no explicit `--color` inherits the nearest existing ancestor
@@ -130,7 +153,10 @@ cli → logic → {render, storage} → models/ → exceptions
   leaf (`resolve_storage_dir`, `scan_list_names`).
 - **`models/`** — pydantic models + enums + pure value objects, no I/O / `rich` /
   `argparse`. `TaskliItem` is a recursive tree (`children: list[TaskliItem]`,
-  `id` a dotted string). `TaskliList` owns **all** item-mutation logic as methods.
+  `id` a string: a global number for a root, a dotted path starting with it for a
+  subtask). `TaskliList` owns **all** item-mutation logic as methods, but it doesn't
+  allocate global ids: `logic` passes new ones in. `get_item` raises
+  `AmbiguousItemError` for an id used twice in the list (from hand-editing).
   A not-done item whose `start_date` is after today is *planned*: views, the
   reminder line, and the agenda's due rows leave it out with its whole subtree.
   That is a tree operation (`filtered_items(..., planned=)`, `started_items`), not
@@ -151,16 +177,17 @@ cli → logic → {render, storage} → models/ → exceptions
 - **`migrations.py`** — versioned schema migrations on raw parsed dicts before
   model validation, stdlib-only, historical label strings hard-coded (frozen
   contract). Extend the existing unreleased migration step rather than bumping
-  `CURRENT_*_VERSION` when no real data is on the current version. Trash entries
-  embed the list item shape, but `.trash.json` has no chain and `--migrate` skips
-  it, so a `CURRENT_LIST_VERSION` bump that changes items must migrate it too.
+  `CURRENT_*_VERSION` when no real data is on the current version. Lists and the
+  trash are on version 2 (global ids), the config on 1. List and trash steps also
+  take `next_id`, the first unused global id. Trash entries
+  embed the list item shape, so a `CURRENT_LIST_VERSION` bump that changes items
+  needs a matching trash step.
   Undo entries never need a migration (`CURRENT_UNDO_VERSION` is only a stamp),
-  since migrating any file clears them; a future trash migration must trigger that
-  clear too.
+  since migrating any file, the trash included, clears them.
 - **`env.py`** — stdlib-only leaf (`os` + `pathlib`): `resolve_storage_dir`,
   `scan_list_names`, `CONFIG_FILE_NAME`, `LAST_VIEW_FILE_NAME`, and
-  `TRASH_FILE_NAME` (all three excluded from the scan), plus `LOCK_FILE_NAME` and
-  `UNDO_DIR_NAME` (which the scan skips anyway, as they don't match `*.json`). Exists so `cli.py`'s parser /
+  `TRASH_FILE_NAME` (all three excluded from the scan), plus `LOCK_FILE_NAME`,
+  `NEXT_ID_FILE_NAME`, and `UNDO_DIR_NAME` (which the scan skips anyway, as they don't match `*.json`). Exists so `cli.py`'s parser /
   tab-completion path can resolve the storage dir and list names without
   importing `storage.py` (and therefore pydantic); `storage.py` delegates
   `config_file_path` / `list_all_lists` to it.

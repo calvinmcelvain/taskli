@@ -5,8 +5,9 @@ tk [LIST] [FLAG ...]
 ```
 
 `LIST` is optional and defaults to `inbox` (or your configured
-[`default_list`](config.md)). Every action is an explicit flag, never a bare
-word, so a list can be named anything, including `add` or `config`.
+[`default_list`](config.md)). With an item id you don't need it at all, because
+an [id](#item-ids) works in any list. Every action is an explicit flag, never a
+bare word, so a list can be named anything, including `add` or `config`.
 
 `taskli` is an alias for `tk`; use whichever you prefer.
 
@@ -15,14 +16,14 @@ word, so a list can be named anything, including `add` or `config`.
 | Flag | Purpose | Example |
 |---|---|---|
 | `-a, --add TEXT` | Add an item (repeatable). Creates the list if needed. | `tk work -a "Ship v2" -p high` |
-| `-d, --done ID...` | Mark items done. | `tk work -d 1 2` |
-| `-i, --in-progress ID...` | Mark items in progress. | `tk work -i 3` |
-| `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk work -u 1` |
-| `-rm, --remove ID...` | Move items (and their subtasks) to the [trash](lists.md#trash). | `tk work -rm 4` |
-| `-e, --edit ID...` | Change the priority, tags, due date, start date, or description of one or more items, or the text or parent of a single item. | `tk work -e 1 2 -p high` |
-| `-D, --details ID` | Show one item in full (description, timestamps, subtasks). | `tk work -D 1` |
-| `-mv, --move TARGET [ID...]` | Move items to another list (all items if no ID). | `tk work -mv later 2 3` |
-| `--copy TARGET [ID...]` | Copy items to another list, leaving the source alone. | `tk work --copy later 2` |
+| `-d, --done ID...` | Mark items done. | `tk -d 6 7` |
+| `-i, --in-progress ID...` | Mark items in progress. | `tk -i 8` |
+| `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk -u 6` |
+| `-rm, --remove ID...` | Move items (and their subtasks) to the [trash](lists.md#trash). | `tk -rm 9` |
+| `-e, --edit ID...` | Change the priority, tags, due date, start date, or description of one or more items, or the text or parent of a single item. | `tk -e 6 7 -p high` |
+| `-D, --details ID` | Show one item in full (description, timestamps, subtasks). | `tk -D 6` |
+| `-mv, --move TARGET [ID...]` | Move items to the list `TARGET` (every item in `LIST` if no ID). | `tk -mv later 7 8` |
+| `--copy TARGET [ID...]` | Copy items to the list `TARGET` (every item in `LIST` if no ID), leaving the originals alone. | `tk --copy later 7` |
 | `--prune` | Remove done items from `LIST` (`--all`: and its sublists, or every list when no `LIST`). They skip the [trash](lists.md#trash) unless [`prune_to_trash`](config.md) is on. | `tk work --prune` |
 | `--trash` | Show removed items, newest first, numbered for `--restore`. Ignores `LIST`. | `tk --trash` |
 | `--restore N...` | Put items back from the [trash](lists.md#trash) by the number `--trash` shows. Ignores `LIST`. | `tk --restore 1` |
@@ -34,7 +35,7 @@ word, so a list can be named anything, including `add` or `config`.
 | `-l, --lists` | Show every list as a tree. | `tk --lists` |
 | `--agenda [WINDOW]` | Everything due across all lists, chronologically, then items starting in the window. See [`--agenda`](#--agenda). | `tk --agenda 3` |
 | `--config [KEY [VALUE]]` | View or change [settings](config.md). | `tk --config default_sort priority` |
-| `--migrate` | Upgrade list and config files to the current schema. | `tk --migrate` |
+| `--migrate` | [Upgrade](config.md#upgrading-files) list, config, and trash files to the current schema. | `tk --migrate` |
 | `--version` | Print the installed version. | `tk --version` |
 | `--path` | Print the storage directory in use. | `tk --path` |
 
@@ -54,11 +55,11 @@ Modifiers layer on top of an action.
 | `--planned` | Default view only: show only not-done items that start after today, with their subtasks and parents. Combines with the other filters and `--all`. |
 | `-t, --text TEXT` | New text for `-e` (single id only). |
 | `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (a no-op on `-a`). |
-| `--under PATH` | With `-a`: nest the new item under `PATH`. With `-e` (single id only): re-nest the item; `--under ""` moves it to the top level. |
+| `--under ID` | With `-a`: nest the new item under item `ID`, in that item's list if you give no `LIST`. With `-e` (single id only): nest the item under item `ID`, moving it to that item's list if needed; `--under ""` moves it to the top level. With a `LIST`, `ID` must be in it. See [subtasks](tasks.md#subtasks). |
 | `--all` | Default view or `--prune`: include sublists (or every list when no `LIST`). |
 
 A modifier that doesn't apply to the chosen action is an argument error
-(exit 2), e.g. `tk work -d 1 --tag urgent`.
+(exit 2), e.g. `tk -d 6 --tag urgent`.
 
 ## `--agenda`
 
@@ -86,10 +87,14 @@ The due table leaves out items that haven't started yet, and their subtasks.
 | You type | Resolves to | Why |
 |---|---|---|
 | `tk` | view `inbox` | no args: default list, default (view) action |
-| `tk -d 5` | `tk inbox -d 5` | no `LIST` given: `inbox` |
+| `tk -d 5` | mark item 5 done, in whichever list it is | an id needs no `LIST` |
+| `tk work -d 5` | mark item 5 done, only if it is in `work` | an explicit `LIST` limits the lookup |
 | `tk work` | view `work` | no action flag: default view |
 | `tk work -a "Ship it"` | add to `work` | explicit `-a` |
-| `tk -a "x" -a "y"` | add two items to `inbox` | `-a` is repeatable |
+| `tk -a "x" -a "y"` | add two items to `inbox` | no `LIST` or id: `inbox`; `-a` is repeatable |
+| `tk -a "x" --under 5` | add a subtask to item 5, in its list | `--under` takes an id |
+| `tk -mv later 5` | move item 5 to `later` | an id needs no `LIST` |
+| `tk -mv later` | move everything in `inbox` to `later` | no `LIST` or id: `inbox` |
 | `tk buy milk` | error (exit 2) | `buy` fills `LIST`; `milk` has nowhere to go |
 | `tk "buy milk"` | error (exit 1) | one token is the list name `buy milk`, which doesn't exist |
 
@@ -115,60 +120,92 @@ created list 'groceries'.
 
 `-d`, `-i`, `-u`, and `-rm` are the exception: they all belong to one
 status op and can be combined in a single call
-(`tk work -d 1 -i 2 -rm 3`). The same id can't appear under two of them.
+(`tk -d 6 -i 7 -rm 8`). The same id can't appear under two of them.
 
 ## Batches and partial success
 
-`-d`/`-i`/`-u`/`-rm`/`-e`/`-mv`/`--copy` take several ids. A missing id prints
-a warning and the rest of the batch still runs; the call exits `1` if any id
-failed:
+`-d`/`-i`/`-u`/`-rm`/`-e`/`-mv`/`--copy` take several ids, which can be in
+different lists. A missing id prints a warning and the rest of the batch still
+runs; the call exits `1` if any id failed:
 
 ```console
-$ tk work -d 1 99
-✓ done 1 Write report (work)
-warning: no item with id 99 in list 'work'.
+$ tk -d 6.1 99
+✓ done #6.1 Write report (work)
+warning: no item with id 99.
 ```
+
+With a `LIST`, the warning names it: `no item with id 99 in list 'work'.`
 
 `--restore` works the same way with trash numbers:
 
 ```console
 $ tk --restore 1 9
-✓ restored 2 Ship v2 (work)
+✓ restored #6 Ship v2 (work)
 warning: no item numbered 9 in the trash.
 ```
 
 `-e` applies the same modifiers to every item, in the order given:
 
 ```bash
-tk work -e 1 2.1 3 -p high --add-tag urgent
+tk -e 6 7.1 8 -p high --add-tag urgent
 ```
 
 When `-e` gets only one id and it's missing, that's an error rather than a
 warning: nothing is saved and the call exits `1`. `-t` and `--under` take a
 single id, so giving either with several is an argument error (exit 2).
 
-`LIST` can also follow the ids of `-e` (`tk -e 1 2 work -p high` edits `work`):
-if you gave no `LIST` up front, a last value that isn't an item path is read as
-`LIST`. An all-digit list name there reads as an id, so put it first:
-`tk 2024 -e 1`, not `tk -e 1 2024`.
-
 ## Item ids
 
-An id is an item's **position**, written as a dotted path for subtasks
-(`1`, `1.2`, `1.2.1`). Ids are renumbered after `-rm` and `--prune`, so don't
-reuse an id across a sequence of commands that removes items.
+Every top-level item has a number that is unique across all of your lists, so
+`tk -d 6` finds item 6 wherever it is. A subtask's id is its parent's id plus
+its position under it (`6.1`, `6.2`, `6.2.1`).
 
-A restored item gets a new path, which may differ from the one it had. The
-numbers in `--trash` are positions too: they shift whenever something is
-removed, restored, or undone, so check `--trash` before each `--restore`.
+The number of a top-level item stays the same when the list is sorted, when
+other items are removed, and when the item is moved to another list, or removed
+and restored. Numbers of removed, pruned, or deleted items aren't given to new
+items. Only [undoing](lists.md#undo) an `-a` makes its number available again.
 
-`-mv` and `--copy` carry an item's whole subtree to the target list (state
-reset to not started) and keep the item's original creation time.
+An item gets a different id when you:
+
+- nest it under another item with `-e --under` (its old number is retired)
+- move a subtask to the top level, with `-e --under ""` or `-mv`
+
+A copy made with `--copy` always has a new id.
+
+The position of a subtask changes when its siblings are removed or re-sorted, so
+check it before reusing it in a later command. The same goes for the numbers in
+`--trash`: they shift whenever something is removed, restored, or undone, so
+check `--trash` before each `--restore`.
+
+### Where an id is looked up
+
+Without `LIST`, taskli looks in every list. With `LIST`, it looks only in that
+list, and not in its sublists.
+
+If an id isn't found and a list file couldn't be read, the item may be in that
+file:
+
+- If the file is on an older schema, the command stops with an error asking you
+  to run [`tk --migrate`](config.md#upgrading-files), and changes nothing.
+- Otherwise a warning names the list that wasn't searched.
+
+If the same id is in more than one list, e.g. because you copied a list file by
+hand, the id fails with a message naming the lists. Give `LIST` to pick one.
+If two items in one list have the same id, which only editing a list file by hand
+can cause, that id fails until you give each item its own in the file.
+
+## Moving and copying
+
+`-mv` and `--copy` carry an item's whole subtree to the target list and keep its
+original creation time. `-mv` also keeps the id of a top-level item, and the
+status and completion time of the item and its subtasks. `--copy` gives the copy
+a new id and resets them all to not started. See
+[moving and copying items](lists.md#moving-and-copying-items).
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. |
-| `1` | A domain error (missing list or item, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, any id or trash number in a batch failed, or `--undo` had nothing to undo, refused to overwrite a later change, or couldn't finish. |
+| `0` | Success, including when `-e --under` moved the item to another list and printed a warning. |
+| `1` | A domain error (missing list or item, an id that more than one item has, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, any id or trash number in a batch failed, or `--undo` had nothing to undo, refused to overwrite a later change, or couldn't finish. |
 | `2` | Invalid command line (unknown flag, modifier not valid for the action, `LIST` given with `--undo`). |

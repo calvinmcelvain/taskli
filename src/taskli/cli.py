@@ -434,8 +434,8 @@ def _register_list_args(parser: argparse.ArgumentParser) -> None:
         dest="migrate",
         action="store_true",
         help=(
-            "Bring every list and config file up to the current on-disk"
-            " schema."
+            "Bring every list, the config, and the trash up to the current"
+            " on-disk schema."
         ),
     )
     ops.add_argument(
@@ -499,8 +499,8 @@ def _register_config_args(parser: argparse.ArgumentParser) -> None:
 def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
     actions_group = parser.add_argument_group(
         "Item actions",
-        "Add, remove, edit, or mark item(s) done/in-progress/undone for the"
-        " current LIST.",
+        "Add, remove, edit, or mark item(s) done/in-progress/undone. An ID"
+        " is looked up in every list, or only in LIST when it is given.",
     )
 
     ops = actions_group.add_mutually_exclusive_group()
@@ -523,8 +523,8 @@ def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         metavar="ID",
         help=(
-            "Remove an item, or items, from LIST. Removed items go to the"
-            " trash (see --trash and --restore)."
+            "Remove an item, or items. Removed items go to the trash (see"
+            " --trash and --restore)."
         ),
     )
     actions_group.add_argument(
@@ -577,8 +577,8 @@ def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         metavar=("TARGET_LIST", "ID"),
         help=(
-            "Move item(s) from LIST to TARGET_LIST. Omit ID to move"
-            " every item in LIST."
+            "Move item(s) to TARGET_LIST. Omit ID to move every item in"
+            " LIST."
         ),
     )
     ops.add_argument(
@@ -587,8 +587,8 @@ def _register_item_action_args(parser: argparse.ArgumentParser) -> None:
         nargs="+",
         metavar=("TARGET_LIST", "ID"),
         help=(
-            "Copy item(s) from LIST to TARGET_LIST. Omit ID to copy"
-            " every item in LIST."
+            "Copy item(s) to TARGET_LIST. Omit ID to copy every item in"
+            " LIST."
         ),
     )
 
@@ -620,11 +620,13 @@ def _register_modifier_args(parser: argparse.ArgumentParser) -> None:
         "--under",
         dest="under",
         default=None,
-        metavar="PATH",
+        metavar="ID",
         help=(
-            "With -a, add the new item under item PATH. With -e (single"
-            " ID only), re-nest the existing item (and its subtree) under"
-            ' PATH; pass "" to un-nest to the top level.'
+            "With -a, add the new item under item ID, in that item's list"
+            " if LIST is omitted. With -e (one item only), nest the item"
+            " and its subtasks under item ID, moving it to that item's"
+            ' list if LIST is omitted; pass "" to un-nest to the top'
+            " level."
         ),
     )
 
@@ -641,7 +643,8 @@ def _compose_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="taskli[tk]",
         description=(
-            "Manage Taskli lists/items. LIST defaults to 'inbox' when omitted."
+            "Manage Taskli lists/items. LIST defaults to 'inbox' when omitted,"
+            " and isn't needed with an ID."
         ),
         epilog="Example: tk groceries --new --color teal",
     )
@@ -650,7 +653,11 @@ def _compose_parser() -> argparse.ArgumentParser:
         nargs="?",
         default=None,
         metavar="LIST",
-        help="Name of the list to act on (default: configured default_list).",
+        help=(
+            "Name of the list to act on (default: configured default_list)."
+            " Not needed with an ID; given with one, it limits the lookup to"
+            " that list."
+        ),
     )
     list_action.completer = _complete_list_names  # type: ignore[attr-defined]
     parser.add_argument(
@@ -671,21 +678,6 @@ def _compose_parser() -> argparse.ArgumentParser:
     _register_config_args(parser)
 
     return parser
-
-
-def _restore_trailing_list(namespace: argparse.Namespace) -> None:
-    # -e takes every value after it, so in `-e 1 work` it also swallows
-    # LIST. hand the last value back when it can't be an id. #149's
-    # global ids retire this.
-    if namespace.list or len(namespace.edit or []) < 2:
-        return None
-
-    try:
-        path_key(namespace.edit[-1])
-    except ValueError:
-        namespace.list = namespace.edit.pop()
-
-    return None
 
 
 def _resolve_list_op(namespace: argparse.Namespace) -> ListCommands | None:
@@ -932,7 +924,7 @@ def _validate(
             try:
                 [path_key(i) for i in ids]
             except ValueError:
-                parser.error("ID must be an item path like 1 or 1.2.")
+                parser.error("ID must be an item id like 142 or 142.1.")
             _reject_modifiers(
                 namespace,
                 parser,
@@ -994,7 +986,7 @@ def _modifier_values(
 
 def _run_item_action(
     action: ItemActionCommands,
-    list_name: str,
+    list_name: str | None,
     namespace: argparse.Namespace,
     config: "Config",
 ) -> "CommandResult":
@@ -1046,6 +1038,29 @@ def _list_name(namespace: argparse.Namespace, config: "Config") -> str:
     name: str = namespace.list or config.default_list
 
     return name.replace(config.sublist_delimiter, ".")
+
+
+def _lookup_list_name(
+    action: ItemActionCommands,
+    namespace: argparse.Namespace,
+    config: "Config",
+) -> str | None:
+    match action:
+        case ItemActionCommands.ADD:
+            # not a truthiness check: --under "" is a value.
+            has_id = namespace.under is not None
+        case ItemActionCommands.MOVE:
+            has_id = len(namespace.move) > 1
+        case ItemActionCommands.COPY:
+            has_id = len(namespace.copy) > 1
+        case _:
+            has_id = True
+
+    # None has logic look the ids up in every list.
+    if has_id and not namespace.list:
+        return None
+
+    return _list_name(namespace, config)
 
 
 def _render_agenda(namespace: argparse.Namespace, config: "Config") -> None:
@@ -1314,7 +1329,10 @@ def _dispatch(
             return _emit(logic.rename(list_name, new_name, config), config)
         case ItemActionCommands.DETAILS:
             task_list, item = logic.item_details(
-                list_name, namespace.details[0]
+                _lookup_list_name(
+                    ItemActionCommands.DETAILS, namespace, config
+                ),
+                namespace.details[0],
             )
             render.render_item_details(
                 task_list, item, config.sublist_delimiter
@@ -1323,7 +1341,12 @@ def _dispatch(
             return 0
         case ItemActionCommands():
             return _emit(
-                _run_item_action(op, list_name, namespace, config),
+                _run_item_action(
+                    op,
+                    _lookup_list_name(op, namespace, config),
+                    namespace,
+                    config,
+                ),
                 config,
                 config.after_change,
             )
@@ -1351,7 +1374,6 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
-        _restore_trailing_list(namespace)
         op = _resolve_op(namespace)
         _validate(op, namespace, parser)
 
