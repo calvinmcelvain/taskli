@@ -569,7 +569,7 @@ def render_change(action: str, path: str, text: str, list_name: str) -> None:
     action : str
         The past-tense action applied (e.g. ``"done"``).
     path : str
-        The dotted item path the action applied to.
+        The item's id, printed after a ``#``.
     text : str
         The item's text.
     list_name : str
@@ -582,7 +582,7 @@ def render_change(action: str, path: str, text: str, list_name: str) -> None:
             " ",
             (action, "bold"),
             " ",
-            (path, "cyan"),
+            (f"#{path}", "cyan"),
             f" {text} ",
             (f"({list_name})", "dim"),
         )

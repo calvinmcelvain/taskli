@@ -6,6 +6,7 @@ from pathlib import Path
 CONFIG_FILE_NAME = ".taskli.json"
 LAST_VIEW_FILE_NAME = ".taskli-last-view.json"
 LOCK_FILE_NAME = ".taskli.lock"
+NEXT_ID_FILE_NAME = ".taskli.next-id"
 TRASH_FILE_NAME = ".trash.json"
 UNDO_DIR_NAME = ".undo"
 

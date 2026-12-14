@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "item": {
+        "id": "2",
+        "text": "plan the offsite",
+        "status": "todo",
+        "priority": "high",
+        "tags": ["team"],
+        "created_at": "2020-01-06T00:00:00",
+        "modified_at": "2020-01-06T00:00:00",
+        "completed_at": null,
+        "due_date": null,
+        "start_date": null,
+        "description": null,
+        "children": [
+          {
+            "id": "2.1",
+            "text": "book a venue",
+            "status": "todo",
+            "priority": "medium",
+            "tags": [],
+            "created_at": "2020-01-06T00:00:00",
+            "modified_at": "2020-01-06T00:00:00",
+            "completed_at": null,
+            "due_date": null,
+            "start_date": null,
+            "description": null,
+            "children": []
+          }
+        ]
+      },
+      "list_name": "inbox",
+      "parent_path": null,
+      "parent_created_at": null,
+      "removed_at": "2020-01-08T00:00:00"
+    },
+    {
+      "item": {
+        "id": "1.2",
+        "text": "announce the release",
+        "status": "done",
+        "priority": "medium",
+        "tags": [],
+        "created_at": "2020-01-05T00:00:00",
+        "modified_at": "2020-01-05T00:00:00",
+        "completed_at": "2020-01-05T00:00:00",
+        "due_date": null,
+        "start_date": null,
+        "description": null,
+        "children": []
+      },
+      "list_name": "inbox",
+      "parent_path": "1",
+      "parent_created_at": "2020-01-01T00:00:00",
+      "removed_at": "2020-01-07T00:00:00"
+    }
+  ]
+}

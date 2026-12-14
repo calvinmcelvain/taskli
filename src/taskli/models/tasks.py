@@ -5,7 +5,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_serializer, field_validator
 
-from ..exceptions import InvalidReparentError, ItemNotFoundError
+from ..exceptions import (
+    AmbiguousItemError,
+    InvalidReparentError,
+    ItemNotFoundError,
+)
 from . import registry
 from .attributes import Color, Priority, Status
 from .dates import today
@@ -56,6 +60,19 @@ class TaskliItem(BaseModel):
 
         return self.status == Status.DONE
 
+    @property
+    def is_root(self) -> bool:
+        """Whether the item's id is a top-level one.
+
+        Returns
+        -------
+        bool
+            True if the id has no ``"."``, i.e. the item is not a
+            subtask.
+        """
+
+        return "." not in self.id
+
     def starts_after(self, day: date) -> bool:
         """Whether the item is not done and starts later than ``day``.
 
@@ -104,12 +121,22 @@ def walk_items(items: list[TaskliItem]) -> list[TaskliItem]:
     return flat
 
 
-def _reindex(items: list[TaskliItem], prefix: str = "") -> None:
-    """Renumber a sibling group and its descendants positionally."""
+def _reindex(items: list[TaskliItem], prefix: str) -> None:
+    """Renumber a group of subtasks and their descendants positionally."""
 
     for position, item in enumerate(items, start=1):
         item.id = f"{prefix}{position}"
         _reindex(item.children, f"{item.id}.")
+
+
+def _resolve_root_id(item: TaskliItem, root_id: str | None) -> str:
+    """Return ``item``'s id for the top level, rejecting a nested one."""
+
+    new_id = item.id if root_id is None else root_id
+    if "." in new_id:
+        raise ValueError(f"'{new_id}' is not a top-level item id.")
+
+    return new_id
 
 
 def _sort_tree(items: list[TaskliItem], sort: Sort) -> list[TaskliItem]:
@@ -321,26 +348,33 @@ class TaskliList(BaseModel):
         return None
 
     def reindex(self) -> None:
-        """Renumber items to their positional dotted paths.
+        """Renumber subtasks to their positional paths under their root.
 
-        Top-level items become ``"1"``, ``"2"``, ...; a child of
-        ``"1"`` becomes ``"1.1"``, ``"1.2"``, ...; recursively. Ids are
-        mutated in place so held references survive.
+        Top-level items keep their ids. The children of ``"142"`` become
+        ``"142.1"``, ``"142.2"``, ...; recursively. Ids are mutated in
+        place so held references survive.
         """
 
-        _reindex(self.items)
+        for root in self.items:
+            _reindex(root.children, f"{root.id}.")
 
         return None
 
     def sort_by_index(self) -> None:
-        """Reorder each sibling group ascending by its current path."""
+        """Reorder each group of subtasks ascending by its current path.
 
-        self.items = _sort_tree_by_path(self.items)
+        Top-level items keep their current order.
+        """
+
+        for root in self.items:
+            root.children = _sort_tree_by_path(root.children)
 
         return None
 
     def resort(self, sort: Sort) -> None:
         """Sort ``items`` by ``sort``, then reindex to match the new order.
+
+        Top-level items may change position but keep their ids.
 
         Parameters
         ----------
@@ -358,6 +392,7 @@ class TaskliList(BaseModel):
         text: str,
         attrs: dict[str, Any] | None = None,
         *,
+        item_id: str | None = None,
         created_at: datetime | None = None,
         modified_at: datetime | None = None,
         parent_path: str | None = None,
@@ -373,6 +408,9 @@ class TaskliList(BaseModel):
             ``{"priority": Priority.HIGH, "tags": ["x"]}``). Present
             keys are validated and absent ones defaulted by the
             ``TaskliItem`` constructor. By default none.
+        item_id : str | None, optional
+            The new item's id, required at the top level. The caller
+            must make sure it is unused. Ignored with ``parent_path``.
         created_at : datetime | None, optional
             Creation timestamp, by default ``datetime.now()``. Set by
             ``copy_item`` to preserve the source item's timestamp.
@@ -392,13 +430,15 @@ class TaskliList(BaseModel):
         """
 
         resolved_created_at = created_at or datetime.now()
-        if parent_path is None:
-            new_id = str(len(self.items) + 1)
-            container = self.items
-        else:
+        if parent_path is not None:
             parent = self.get_item(parent_path)
             new_id = f"{parent.id}.{len(parent.children) + 1}"
             container = parent.children
+        elif item_id is not None:
+            new_id = item_id
+            container = self.items
+        else:
+            raise ValueError("a top-level item needs an item_id.")
         item = TaskliItem(
             id=new_id,
             text=text,
@@ -416,8 +456,8 @@ class TaskliList(BaseModel):
         Parameters
         ----------
         item_id : str | int
-            The item's dotted path; an ``int`` is normalised to its
-            string form for legacy call sites.
+            A top-level item's id, or a subtask's dotted path starting
+            with it. An ``int`` is normalised to its string form.
 
         Returns
         -------
@@ -426,14 +466,20 @@ class TaskliList(BaseModel):
         """
 
         path = str(item_id)
-        try:
-            return next(
-                item for item in walk_items(self.items) if item.id == path
-            )
-        except StopIteration as e:
+        matches = [item for item in walk_items(self.items) if item.id == path]
+        if not matches:
             raise ItemNotFoundError(
                 f"no item with id {item_id} in list '{self.name}'."
-            ) from e
+            )
+
+        # only a hand-edited file can hold the same id twice.
+        if len(matches) > 1:
+            raise AmbiguousItemError(
+                f"id {item_id} is used more than once in list '{self.name}'; "
+                "give each item its own id in the list's file."
+            )
+
+        return matches[0]
 
     def mark_done_ref(self, item: TaskliItem) -> TaskliItem:
         """Mark a resolved item done and set its completion timestamp.
@@ -734,14 +780,14 @@ class TaskliList(BaseModel):
         return item
 
     def copy_item_ref(
-        self, item: TaskliItem, target: "TaskliList"
+        self, item: TaskliItem, target: "TaskliList", new_id: str
     ) -> TaskliItem:
         """Copy a resolved item and its subtree into another list.
 
-        The copied root keeps the source item's ``created_at``; only
-        ``modified_at`` is stamped with the time of copy. Descendants
-        are recreated as fresh items with their status reset to the
-        ``TaskliItem`` default.
+        The copy becomes a top-level item. It and its descendants are
+        fresh items that keep the source's ``created_at``, with
+        ``modified_at`` stamped with the time of copy and the status
+        reset to the ``TaskliItem`` default.
 
         Parameters
         ----------
@@ -749,11 +795,13 @@ class TaskliList(BaseModel):
             The item to copy.
         target : TaskliList
             The list to copy the item into.
+        new_id : str
+            The copy's top-level id.
 
         Returns
         -------
         TaskliItem
-            The newly created root item in ``target``.
+            The newly created top-level item in ``target``.
         """
 
         # the add-settable attributes are exactly the ones a copy should
@@ -766,6 +814,7 @@ class TaskliList(BaseModel):
         new_item = target.add_item(
             item.text,
             attrs,
+            item_id=new_id,
             created_at=item.created_at,
             modified_at=datetime.now(),
         )
@@ -774,12 +823,14 @@ class TaskliList(BaseModel):
         return new_item
 
     def copy_item(
-        self, item_id: str | int, target: "TaskliList"
+        self, item_id: str | int, target: "TaskliList", new_id: str
     ) -> TaskliItem:
         """Copy an item and its subtree into another list.
 
-        The copied root keeps the source item's ``created_at``; only
-        ``modified_at`` is stamped with the time of copy.
+        The copy becomes a top-level item. It and its descendants are
+        fresh items that keep the source's ``created_at``, with
+        ``modified_at`` stamped with the time of copy and the status
+        reset to the ``TaskliItem`` default.
 
         Parameters
         ----------
@@ -787,65 +838,91 @@ class TaskliList(BaseModel):
             The item's id in ``self``.
         target : TaskliList
             The list to copy the item into.
+        new_id : str
+            The copy's top-level id.
 
         Returns
         -------
         TaskliItem
-            The newly created root item in ``target``.
+            The newly created top-level item in ``target``.
         """
 
-        return self.copy_item_ref(self.get_item(item_id), target)
+        return self.copy_item_ref(self.get_item(item_id), target, new_id)
 
     def move_item_ref(
-        self, item: TaskliItem, target: "TaskliList"
+        self,
+        item: TaskliItem,
+        target: "TaskliList",
+        root_id: str | None = None,
     ) -> TaskliItem:
-        """Move a resolved item into another list, removing it from ``self``.
+        """Move a resolved item to the top level of a list.
+
+        The same ``TaskliItem`` object (and its whole subtree) is
+        detached from ``self`` and appended to ``target``, so every
+        status and timestamp is kept, except that the item's
+        ``modified_at`` is stamped with the time of the move.
 
         Parameters
         ----------
         item : TaskliItem
             The item to move; its subtree travels with it.
         target : TaskliList
-            The list to move the item into.
+            The list to move the item into; may be ``self``.
+        root_id : str | None, optional
+            The item's new top-level id, required for a subtask. By
+            default none, keeping a top-level item's own id.
 
         Returns
         -------
         TaskliItem
-            The newly created root item in ``target``.
+            The moved item.
         """
 
-        moved = self.copy_item_ref(item, target)
+        root_id = _resolve_root_id(item, root_id)
         self.remove_item_ref(item)
+        item.modified_at = datetime.now()
 
-        return moved
+        return target.attach_item_ref(item, None, root_id)
 
     def move_item(
-        self, item_id: str | int, target: "TaskliList"
+        self,
+        item_id: str | int,
+        target: "TaskliList",
+        root_id: str | None = None,
     ) -> TaskliItem:
-        """Move an item into another list, removing it from ``self``.
+        """Move an item to the top level of a list.
+
+        Every status and timestamp is kept, except that the item's
+        ``modified_at`` is stamped with the time of the move.
 
         Parameters
         ----------
         item_id : str | int
             The item's id in ``self``.
         target : TaskliList
-            The list to move the item into.
+            The list to move the item into; may be ``self``.
+        root_id : str | None, optional
+            The item's new top-level id, required for a subtask. By
+            default none, keeping a top-level item's own id.
 
         Returns
         -------
         TaskliItem
-            The newly created root item in ``target``.
+            The moved item.
         """
 
-        return self.move_item_ref(self.get_item(item_id), target)
+        return self.move_item_ref(self.get_item(item_id), target, root_id)
 
     def attach_item_ref(
-        self, item: TaskliItem, parent: TaskliItem | None
+        self,
+        item: TaskliItem,
+        parent: TaskliItem | None,
+        root_id: str | None = None,
     ) -> TaskliItem:
         """Append a detached item and its subtree, then reindex.
 
         The same ``TaskliItem`` object is appended, so its status and
-        timestamps are left untouched; only ids are renumbered.
+        timestamps are left untouched; only ids change.
 
         Parameters
         ----------
@@ -854,6 +931,10 @@ class TaskliList(BaseModel):
         parent : TaskliItem | None
             The item to nest ``item`` under, or ``None`` for the top
             level.
+        root_id : str | None, optional
+            The item's id at the top level, required when its own id is
+            a subtask's. By default none, keeping its own id. Ignored
+            with a ``parent``.
 
         Returns
         -------
@@ -861,21 +942,27 @@ class TaskliList(BaseModel):
             The attached item.
         """
 
-        destination = self.items if parent is None else parent.children
-        destination.append(item)
+        if parent is None:
+            item.id = _resolve_root_id(item, root_id)
+            self.items.append(item)
+        else:
+            parent.children.append(item)
         self.reindex()
 
         return item
 
     def reparent_item_ref(
-        self, item: TaskliItem, parent: TaskliItem | None
+        self,
+        item: TaskliItem,
+        parent: TaskliItem | None,
+        root_id: str | None = None,
     ) -> TaskliItem:
         """Re-nest a resolved item under ``parent``, then reindex.
 
         This is an identity splice: the same ``TaskliItem`` object (and
         its whole subtree) is detached and re-appended, so ``status``,
         ``completed_at``, ``modified_at``, and ``created_at`` are all
-        left untouched; only ``item.id`` is renumbered by ``reindex``.
+        left untouched; only ids change.
 
         Parameters
         ----------
@@ -884,6 +971,10 @@ class TaskliList(BaseModel):
         parent : TaskliItem | None
             The item to nest ``item`` under, or ``None`` for the top
             level.
+        root_id : str | None, optional
+            The item's new top-level id, required to un-nest a subtask.
+            By default none, keeping a top-level item's own id. Ignored
+            with a ``parent``.
 
         Returns
         -------
@@ -900,6 +991,8 @@ class TaskliList(BaseModel):
                 "a task cannot be its own ancestor."
             )
             raise InvalidReparentError(message)
+        if parent is None:
+            root_id = _resolve_root_id(item, root_id)
         container = _find_container(self.items, item)
         if container is None:
             raise ValueError("item is not in the list.")
@@ -907,10 +1000,13 @@ class TaskliList(BaseModel):
             existing for existing in container if existing is not item
         ]
 
-        return self.attach_item_ref(item, parent)
+        return self.attach_item_ref(item, parent, root_id)
 
     def reparent_item(
-        self, item_id: str | int, parent_path: str | None
+        self,
+        item_id: str | int,
+        parent_path: str | None,
+        root_id: str | None = None,
     ) -> TaskliItem:
         """Re-nest an item under another item in the same list.
 
@@ -921,6 +1017,10 @@ class TaskliList(BaseModel):
         parent_path : str | None
             The dotted path of the item to nest under, or ``None`` to
             un-nest to the top level.
+        root_id : str | None, optional
+            The item's new top-level id, required to un-nest a subtask.
+            By default none, keeping a top-level item's own id. Ignored
+            with a ``parent_path``.
 
         Returns
         -------
@@ -934,4 +1034,4 @@ class TaskliList(BaseModel):
         else:
             parent = self.get_item(parent_path)
 
-        return self.reparent_item_ref(item, parent)
+        return self.reparent_item_ref(item, parent, root_id)

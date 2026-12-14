@@ -40,7 +40,7 @@ def recording_err_console(monkeypatch):
 class TestRenderItems:
     def test_child_renders_as_own_row(self, capsys):
         todo = TaskliList(name="chores")
-        todo.add_item("alpha")
+        add_item(todo, "alpha")
         add_subtask(todo, "1", "beta")
 
         render_items("chores", todo.items)
@@ -52,7 +52,7 @@ class TestRenderItems:
 
     def test_child_row_indented_past_parent(self, capsys):
         todo = TaskliList(name="chores")
-        todo.add_item("alpha")
+        add_item(todo, "alpha")
         add_subtask(todo, "1", "beta")
 
         render_items("chores", todo.items)
@@ -65,7 +65,7 @@ class TestRenderItems:
 
     def test_grandchild_indented_past_child(self, capsys):
         todo = TaskliList(name="chores")
-        todo.add_item("alpha")
+        add_item(todo, "alpha")
         add_subtask(todo, "1", "beta")
         add_subtask(todo, "1.1", "gamma")
 
@@ -106,7 +106,7 @@ class TestRenderItems:
 
     def test_child_branch_glyphs(self, recording_console):
         todo = TaskliList(name="chores")
-        todo.add_item("root")
+        add_item(todo, "root")
         add_subtask(todo, "1", "first")
         add_subtask(todo, "1", "last")
 
@@ -294,7 +294,13 @@ class TestRenderChange:
     def test_plain_line(self, capsys):
         render_change("done", "2.1", "Write report", "work")
 
-        assert capsys.readouterr().out == "✓ done 2.1 Write report (work)\n"
+        assert capsys.readouterr().out == "✓ done #2.1 Write report (work)\n"
+
+    def test_hash_styled_with_id(self, recording_console):
+        render_change("done", "142", "Write report", "work")
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[36m#142\x1b[0m" in out
 
     def test_bracket_text_printed_verbatim(self, capsys):
         render_change("added", "1", "fix [bug]", "work")
@@ -318,7 +324,7 @@ class TestRenderAgenda:
 
     def test_row_content(self, capsys):
         work = TaskliList(name="work")
-        work.add_item("chores")
+        add_item(work, "chores")
         item = add_subtask(work, "1", "ship", due_date=datetime(2026, 9, 10))
 
         render_agenda([("work", item)], [])
@@ -615,7 +621,7 @@ class TestRenderItemDetails:
 
     def test_subtask_block_lists_children(self, recording_console):
         work = TaskliList(name="work")
-        work.add_item("parent")
+        add_item(work, "parent")
         add_subtask(work, "1", "first child")
         add_subtask(work, "1", "second child")
 

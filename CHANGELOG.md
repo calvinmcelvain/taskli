@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** an item id is no longer a position in a list. Every top-level
+  item now has a number that is unique across all lists and stays the same when
+  items are sorted, moved, or removed. `tk -d 5` marks item 5 done in whichever
+  list it is, where it used to mean the fifth item of the default list. Subtasks
+  are still numbered by position under their parent (`5.1`, `5.2`).
+- **Breaking:** list and trash files must be upgraded once with `tk --migrate`,
+  which gives every item, including those in the trash, its new id. Migrating
+  can't be undone, so back up your storage directory first (`tk --path` prints
+  it).
+- **Breaking:** `-mv` keeps the status and completion time of an item and its
+  subtasks. It used to reset them to not started. `--copy` still does.
+- **Breaking:** `-e` no longer accepts a `LIST` after the ids. In
+  `tk -e 1 work -p high`, `work` is now read as an id. Put `LIST` first, or
+  leave it out.
+- Confirmation lines show an id with a `#` (`✓ done #5.1 Write report (work)`).
+- A restored top-level item gets its old id back if it is still free.
+
+### Added
+
+- `-d`, `-i`, `-u`, `-rm`, `-e`, `-D`, `-mv`, and `--copy` find an item by its
+  id in any list, so they no longer need `LIST`. With a `LIST`, they look only
+  there.
+- One command can act on items in different lists (`tk -d 5 12`).
+- `tk -a "..." --under 5` adds a subtask to item 5 without naming its list.
+- `-e --under` can nest an item under one in another list. The item moves to
+  that list, and a warning says so.
+
+### Fixed
+
+- Moving an item to the list it is already in (`tk work -mv work 2`) duplicated
+  it.
+- Changing a list whose file had been copied by hand under a new name saved over
+  the original file. The copy is now a list of its own.
+- `--prune --all` pruned a list twice, and put its items in the trash twice, when
+  two names reached the same file, e.g. through a symlink.
+- A list file that isn't valid UTF-8 no longer crashes taskli. It is now a
+  normal error.
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

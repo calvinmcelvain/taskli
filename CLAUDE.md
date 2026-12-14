@@ -43,8 +43,8 @@ any layer may import — and `migrations` a third (stdlib-only, operating
 on raw parsed file dicts before model validation; imported by `storage`).
 `env` is a fourth (`os` + `pathlib` only — `resolve_storage_dir` /
 `scan_list_names` / `CONFIG_FILE_NAME` / `LAST_VIEW_FILE_NAME` /
-`TRASH_FILE_NAME` / `LOCK_FILE_NAME` / `UNDO_DIR_NAME`; the one leaf that
-touches the filesystem, imported by `storage`, `logic`, and `cli`).
+`TRASH_FILE_NAME` / `LOCK_FILE_NAME` / `NEXT_ID_FILE_NAME` /
+`UNDO_DIR_NAME`; the one leaf that touches the filesystem, imported by `storage`, `logic`, and `cli`).
 `models` is itself a small sub-package rather than one file (with
 `attributes.py`, `dates.py`, `paths.py`, and `undo.py` the leaves inside it
 and `registry.py` layered on `attributes.py` + `dates.py`, `dates.py`
@@ -139,7 +139,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `attributes.py` / `dates.py` (imports nothing): `path_key(path: str) ->
   tuple[int, ...]` splits a dotted item path into its integer segments
   (`"1.10" -> (1, 10)`, so it sorts after `"1.2"`), the one shared
-  sibling-ordering key. It lives here, not in `hierarchy.py`, because
+  sibling-ordering key; its first element is the item's global root id. It lives here, not in `hierarchy.py`, because
   `hierarchy.py` is list-name math (`int(s)` per segment would raise on a
   real name like `work.meetings`) and `models/tasks.py` can't import
   `hierarchy` under Rule 1 — `paths.py` is imported by `tasks.py`.
@@ -175,8 +175,11 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   The argparse vocabulary (flags / `nargs` / `metavar` / `dest`) for the
   same attributes lives in `cli.MODIFIER_FLAGS`, not here (see
   ARCHITECTURE.md Rule 2).
-  `TaskliItem` is a **recursive tree**: `id: str` is the full dotted
-  positional path (`"1"`, `"1.2"`, `"1.10"` — was an `int`), and
+  `TaskliItem` is a **recursive tree**: `id: str` is, for a root (top-level)
+  item, a **global id** — a number unique across every list (`"142"`) — and, for a
+  subtask, its root's id followed by its dotted position (`"142.1"`,
+  `"142.1.2"`). The `is_root` property is "no `.` in the id". The model never
+  allocates a global id: callers pass one in (`logic._new_ids`), and
   `children: list[TaskliItem]` (default `[]`, last field, needs
   `TaskliItem.model_rebuild()` for the self-reference) holds nested
   subtasks at **arbitrary depth** (the 2-level cap is a *list-name*
@@ -229,18 +232,19 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `registry.ATTRIBUTES["description"]` render facet, so it shows in both
   the items table and (since `render_agenda` shares `_task_cell`, #116)
   the `--agenda` table for free.
-  **Invariant: sibling order is id order** — within each sibling group
-  ids are assigned by position (`reindex`), and only a sort
-  (`sort_by`) changes position.
-  `reindex` walks the tree renumbering dotted paths positionally
-  (top-level `"1".."N"`, a child of `"1"` becoming `"1.1".."1.k"`,
+  **Invariant: within a root, sibling order is id order** — each group of
+  subtasks gets its ids by position (`reindex`), and only a sort
+  (`sort_by`) changes position. It does not hold for roots: a root's id never
+  depends on its place in `items`, whose stored order is kept as is.
+  `reindex` renumbers only each root's descendants
+  (the children of `"142"` become `"142.1".."142.k"`,
   recursively — mutating `item.id` in place so held refs survive); it
   runs after any
   removal, after every add (via `resort`, see `cli.py` below), and on every
   load. `resort(sort)` is `sort_by(sort)` + `reindex()` in one call — the
   two always travel together, so every caller that needs "sort then
   renumber" (adding an item, changing `default_sort`) goes through this
-  instead of duplicating the pair. Both take a `Sort` value object
+  instead of duplicating the pair. It can move roots, but they keep their ids. Both take a `Sort` value object
   (`query.py`): `sort_by` is no longer a `match` on the `SortBy` string,
   it sorts each sibling group with `sorted(..., key=sort.key,
   reverse=sort.descending)` and recurses into `children`,
@@ -254,12 +258,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   (kept for the package export / call sites), and `Config.default_sort` is
   a `str` field with a `field_validator` rejecting anything not in
   `registry.sortable()`. The `str → Sort` conversion is
-  `Sort.from_default_sort`, called in `logic.py` at the `add`/`move`/
-  `copy`/`set_config` call sites (`storage.resort_all_lists` just
+  `Sort.from_default_sort`, called in `logic.py` at the `add`/`edit --under`/
+  `restore`/`move`/`copy`/`set_config` call sites (`storage.resort_all_lists` just
   receives the resulting `Sort`).
   `sort_by_index` is the inverse — it
-  reorders each sibling group to match existing `id` values (keyed on
-  `paths.path_key`), recursively — and exists solely so
+  reorders each group of subtasks (not the roots) to match existing `id` values
+  (keyed on `paths.path_key`), recursively — and exists solely so
   `storage.py` can enforce the invariant before writing, without touching
   `.items` directly. Editing an item's `priority`/`tags`/`due_date` does *not*
   trigger a resort, so under a non-`created_at` `default_sort` (including
@@ -272,7 +276,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `copy_item`, `move_item`) accepts `str | int` and normalises via
   `str()`, so existing int-passing call sites keep working; `get_item`
   searches `walk_items(self.items)` and raises `ItemNotFoundError` for a
-  missing id — there's no plural/batch variant on the model.
+  missing id, or `AmbiguousItemError` for one that several items in the list have
+  (only a hand-edited file can) — there's no plural/batch variant on the model.
   `remove_item`/`copy_item`/`move_item`/`mark_*` are thin wrappers that
   `get_item` the id and delegate to a `*_ref` variant
   (`remove_item_ref`/`copy_item_ref`/`move_item_ref`/`mark_*_ref`) taking
@@ -281,21 +286,26 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   subtree (cascade), then `reindex()`es. `reparent_item` /
   `reparent_item_ref` are the same wrapper/`*_ref` pair: an identity
   splice that detaches the item + subtree and re-appends it under the
-  new parent (or `self.items` when `parent_path` is `None`), preserving
+  new parent (or `self.items` when `parent_path` / `parent` is `None`), preserving
   `status` / `completed_at` / `modified_at`, with a cycle guard raising
   `InvalidReparentError` when the target is the item itself or one of
-  its descendants — `-mv`/`--move` stays cross-list only.
-  `attach_item_ref(item, parent)` is its tail, shared with
-  `logic.restore`: append a detached item + subtree under `parent` (or the
+  its descendants. Both work within one list; `logic.edit` handles a parent in
+  another list with `remove_item_ref` + `attach_item_ref`.
+  `attach_item_ref(item, parent, root_id=None)` is its tail, shared with
+  `move_item_ref` and `logic.restore`: append a detached item + subtree under
+  `parent` (or the
   top level when `None`) and `reindex()`, leaving status and timestamps
-  alone. Held refs
+  alone. `attach_item_ref`, `reparent_item(_ref)`, and `move_item(_ref)` all end
+  with that `root_id: str | None = None`, the item's id at the top level: `None`
+  keeps its own id, which raises `ValueError` if that is a subtask's, so
+  un-nesting a subtask needs a new global id. It is ignored with a parent. Held refs
   survive `reindex()` (it
   mutates `item.id` in place, not identity). `logic`'s batch commands
   (`-d`/`-u`/`-i`/`-rm`/`-e`/`-mv`/`--copy`) resolve every id to a ref up
   front via `_resolve_items` and then mutate the resolved items, rather than
   looping raw ids and catching per id (see below).
-  `add_item(text, attrs=None, *, created_at=None, modified_at=None,
-  parent_path=None)` and
+  `add_item(text, attrs=None, *, item_id=None, created_at=None,
+  modified_at=None, parent_path=None)` and
   `edit_item(item_id, attrs)` take one typed mapping of field name →
   value instead of per-field kwargs: `add_item` splats it into the
   `TaskliItem(...)` constructor (full pydantic validation), `edit_item`
@@ -305,9 +315,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   an empty `attrs` on `edit_item` is a no-op that leaves `modified_at`
   untouched. `add_item`'s `parent_path` (a dotted item path) nests the
   new item under that parent's `children` instead of at the top level,
-  with a provisional child id the following `resort`/`reindex` finalises.
+  with a provisional child id the following `resort`/`reindex` finalises. Without
+  one, `item_id` is required (`ValueError` otherwise), so a caller that forgets
+  it can't cause a silent id collision; the caller must make sure it is unused.
   `edit_item` itself has no `parent_path` — re-parenting is a separate
-  `reparent_item` call `logic.edit` makes after its `edit_item` loop.
+  `reparent_item_ref` (or cross-list attach) call `logic.edit` makes after its
+  `edit_item` loop.
   `copy_item_ref` builds its attr mapping generically from
   `registry.modifiable("add")` (re-copying the `tags` list into a fresh
   object), so a new settable field is copied with no `copy_item_ref`
@@ -343,11 +356,14 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   tags)` appends new tags to an item's
   existing tags (deduplicated, order-preserving) — this backs `-e/--edit`'s
   `--add-tag`, as opposed to passing `tags` in `edit_item`'s mapping,
-  which replaces the whole list. `copy_item(item_id, target)` recreates an
-  item and its whole subtree in another
-  `TaskliList` as fresh items (new dotted ids, status reset) via
-  `add_item` + `_copy_subtree`; `move_item(item_id, target)` does the
-  same and then removes the original subtree from `self`. Neither resorts
+  which replaces the whole list. `copy_item(item_id, target, new_id)` recreates an
+  item and its whole subtree at the top level of a
+  `TaskliList` as fresh items (root id `new_id`, status reset) via
+  `add_item` + `_copy_subtree`. `move_item(item_id, target, root_id=None)` is
+  **not** copy + remove: it detaches the same `TaskliItem` object
+  (`remove_item_ref`), stamps its `modified_at`, and `attach_item_ref`s it to the
+  top level of `target`, so every status, `completed_at`, and child timestamp
+  survives, and `target` may be `self`. Neither resorts
   `target` — callers resort once
   after a whole batch, same as `add_item`. `modified_at` defaults to
   `created_at` on `add_item`, and is bumped to `datetime.now()` by
@@ -359,7 +375,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `completed_at`; `mark_in_progress` sets `status` to `IN_PROGRESS` and
   also clears `completed_at`; `mark_done` sets `status` to `DONE` and
   stamps `completed_at`. All three set `status` unconditionally, with no
-  guard on the item's prior state. `copy_item` (and `move_item`, via delegation)
+  guard on the item's prior state. `copy_item`
   deliberately deviates from `add_item`'s normal "everything is now"
   default: it passes the **source** item's `created_at` through to the
   new item but leaves `modified_at` to be stamped with the copy time,
@@ -367,10 +383,15 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `trash.py` (#153; imports only `.tasks` from the package) models the
   trash file. `TrashEntry` holds `item` (the removed root with its
   subtree), `list_name` (dotted), `parent_path` / `parent_created_at`
-  (both `None` for a top-level item), and `removed_at`.
+  (both `None` for a top-level item; migrating the trash clears only
+  `parent_path`, so it can be `None` while `parent_created_at` is set), and
+  `removed_at`.
   `TrashEntry.from_item(task_list, item, removed_at)` runs while the item
   is still in its list and deep-copies it, so a later `reindex` can't
-  change the recorded path. `find_parent(task_list)` matches the parent on
+  change the recorded path. It finds a subtask's parent by identity, as the item
+  whose `children` hold it, so an id that another root shares doesn't matter; a
+  top-level item needs no walk, which keeps pruning thousands of them fast.
+  `find_parent(task_list)` matches the parent on
   `created_at`, since its path may have shifted; when several items share
   that time (a same-list `--copy`) the one still at `parent_path` wins,
   else the first; no match gives `None`, i.e. the top level. `Trash`
@@ -380,7 +401,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   order (so a parent is re-attached before a child that was removed
   earlier), `purge(days, now)` drops entries older than the window (`0`
   is a no-op), and `rename_lists(renames)` returns whether anything
-  changed. Numbers are strings throughout, ready for #149's ids.
+  changed. Trash numbers are strings throughout, and unrelated to item ids.
   `undo.py` (#154; imports nothing from the package) models one undo entry,
   working on raw file contents rather than parsed lists. `FileState` is a
   file's `text` (its bytes decoded as latin-1, which maps every byte to one
@@ -411,54 +432,65 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   have no non-test callers yet but move with the family.
 - **`migrations.py`** — versioned schema migrations for on-disk files, a
   stdlib-only leaf beside `hierarchy.py` / `exceptions.py` that operates
-  on already-parsed dicts (no `json`, no package imports). Every list and
-  config file carries a top-level `version` key; `file_version(raw)`
-  reads it (absent/`null`/non-int → 0). Two ordered chains,
-  `_LIST_MIGRATIONS` / `_CONFIG_MIGRATIONS` (index *i* migrates version
-  *i* → *i*+1), currently one step each (`base → v1`):
+  on already-parsed dicts (no `json`, no package imports). Every list, config,
+  and trash file carries a top-level `version` key; `file_version(raw)`
+  reads it (absent/`null`/non-int → 0). Three ordered chains:
+  `_LIST_MIGRATIONS` (`base → v1 → v2`) and `_CONFIG_MIGRATIONS` (`base → v1`),
+  where index *i* migrates version *i* → *i*+1, and `_TRASH_MIGRATIONS`
+  (`v1 → v2`), where it migrates *i*+1 → *i*+2, since the trash started at v1.
+  List and trash steps take `(raw, next_id)`, with `next_id` the first unused
+  global id; config steps take only `raw`.
   `_list_base_to_v1` folds a legacy `done: bool` into `status`, fills a
   missing `modified_at` from `created_at`, unwraps a `priority` /
   `status` dict to its `"label"`, and (for the subtasks shape)
   stringifies each `item["id"]` and adds `item["children"] = []`;
   `_config_base_to_v1` unwraps a `default_priority` dict. The subtasks
-  change rides this existing step with **no `CURRENT_LIST_VERSION` bump**
-  (still `1`) — v1 is redefined to be the subtasks shape because no real
-  data is on v1 yet. It needs a migration step at all — unlike the
+  change rode that first list step with no version bump, because no real
+  data was on v1 yet. It needed a migration step at all — unlike the
   purely-additive `due_date` / `start_date` / `description`, which pydantic just
   back-fills on `model_validate` — because `id` changing type (`int ->
-  str`) fails `model_validate` on an int-id file. `migrate_list` / `migrate_config` deep-copy
+  str`) fails `model_validate` on an int-id file.
+  `_list_v1_to_v2` (#149) replaces positional root ids with global ones, numbering
+  the roots from `next_id` in file order and rewriting their descendants' paths.
+  `_trash_v1_to_v2` does the same for each entry's item, one fresh root id per
+  entry, so a trashed v1 item `2` can't collide with global item 2. It also sets
+  `parent_path` to `None`, since the old path no longer names the parent;
+  `parent_created_at` stays, and restoring finds the parent by it.
+  `migrate_list(raw, next_id=1)` / `migrate_config(raw)` /
+  `migrate_trash(raw, next_id=1)` deep-copy
   their input, apply every step above the file's version, stamp
-  `version = CURRENT_LIST_VERSION` / `CURRENT_CONFIG_VERSION` (both `1`),
-  and are idempotent. `list_needs_migration` / `config_needs_migration`
+  `version = CURRENT_LIST_VERSION` (`2`) / `CURRENT_CONFIG_VERSION` (`1`) /
+  `CURRENT_TRASH_VERSION` (`2`),
+  and are idempotent. They stay pure functions: `storage.migrate_all` looks up
+  `next_id`. `list_needs_migration` / `config_needs_migration` /
+  `trash_needs_migration`
   are `file_version(raw) < CURRENT_*_VERSION`. The historical label
   strings (`"done"`, `"todo"`, `"high"`, …) are hard-coded, not imported
   from `attributes.py` — a migration freezes a past on-disk shape, so a
   later enum-label rename must not retroactively change what it means.
   `tk --migrate` (`storage.migrate_all` → `logic.migrate`) is the only
   thing that rewrites an outdated file; `load_*` raises instead of
-  healing. `CURRENT_TRASH_VERSION` (`1`) is only a stamp: the trash file
-  has no chain, `load_trash` doesn't check its version, and `--migrate`
-  doesn't touch it. But trash entries embed the list item shape, so a
-  future `CURRENT_LIST_VERSION` bump that changes items **must also
-  migrate `.trash.json`**. `CURRENT_UNDO_VERSION` (`1`) is only a stamp too,
-  and undo entries never need a migration: they hold copies of files on the
+  healing. Trash entries embed the list item shape, so a
+  future `CURRENT_LIST_VERSION` bump that changes items **needs a matching
+  trash step**. `CURRENT_UNDO_VERSION` (`1`) is only a stamp:
+  undo entries never need a migration, since they hold copies of files on the
   old schema, so `logic.migrate` deletes them all whenever it migrated a
-  file. It decides that from `migrate_all`'s outcomes, so if the trash ever
-  gets a migration, migrating it **must trigger that clear too**.
+  file. It decides that from `migrate_all`'s outcomes, which include the trash.
 - **`env.py`** — stdlib-only leaf beside `hierarchy.py` / `migrations.py` /
   `exceptions.py` (imports only `os` / `pathlib`, nothing from the package),
   and the one leaf that touches the filesystem: `CONFIG_FILE_NAME`
   (`.taskli.json`), `LAST_VIEW_FILE_NAME` (`.taskli-last-view.json`, the
   `after_change last-view` state file), `TRASH_FILE_NAME` (`.trash.json`),
   `LOCK_FILE_NAME` (`.taskli.lock`, the file `storage.storage_lock` locks),
+  `NEXT_ID_FILE_NAME` (`.taskli.next-id`, the global id counter),
   `UNDO_DIR_NAME` (`.undo`, the folder of undo entries),
   `resolve_storage_dir() -> Path`
   (expands `TASKLI_PATH` or `~/.taskli` and `mkdir`s it), and
   `scan_list_names(storage_dir) -> list[str]` (a sorted `glob("*.json")`
   stem scan excluding the config, last-view, and trash files — so
   `list_all_lists`, `tk -l`, tab completion, and `migrate_all` never see
-  them as lists; the lock file and the undo folder need no exclusion, since
-  neither name matches `*.json` and the glob doesn't look inside folders). It exists so `cli.py`'s parser / tab-completion path
+  them as lists; the lock file, the id counter, and the undo folder need no
+  exclusion, since none of their names match `*.json` and the glob doesn't look inside folders). It exists so `cli.py`'s parser / tab-completion path
   (`import taskli.cli`) can resolve the storage dir and enumerate list
   names without importing `storage.py` — and therefore pydantic.
   `storage.config_file_path` / `storage.list_all_lists` delegate to it, and
@@ -490,8 +522,38 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   calls `sort_by_index()` before
   writing and `load_list` calls `reindex()` right after parsing — together
   these are the two points that enforce the id-order invariant above, so a
-  hand-edited file with non-contiguous ids self-heals on next load.
-  `load_list` and `load_config` now `json.loads` the file first and gate
+  hand-edited file with non-contiguous subtask ids self-heals on next load. Root ids
+  and root order are stored and loaded as they are.
+  `load_list` also names the list after its file when the stored name isn't the one
+  asked for, since a file copied by hand still holds the original's name, and
+  saving under that would overwrite the original. The private `_name_on_disk` gives
+  the file's spelling on disk, as another one can reach it too (a case-insensitive
+  filesystem, accents): the exact `scan_list_names` entry, else the one that is the
+  same file. When the names match there is no scan.
+  `is_same_list(storage_dir, name, other) -> bool` tells whether two names reach one
+  file (`os.path.samefile`, so symlinks count), comparing the names when either file
+  is missing. Use it, not `==`, to decide whether two loaded lists are the same.
+  **Global ids (#149):** `.taskli.next-id` holds the next one as a plain integer.
+  It is a file of its own so that an `-a` doesn't rewrite the config.
+  `load_next_id(storage_dir) -> int` returns the larger of that counter and one
+  more than the highest root id in the lists and the trash (at least 1), so a lost,
+  stale, or damaged counter can't lead to an id an existing item has. Accepted
+  limit: without the file, the id of a permanently deleted item can come back. It
+  reserves nothing; `logic._new_ids` counts up from it. `root_ids(storage_dir) ->
+  set[int]` is the ids in use by lists. Both read the files as plain JSON via
+  `_file_root_ids`, skipping unreadable files and those on an older schema, whose
+  ids are positions. `save_list` advances the counter past the highest root id in
+  the list and in the file it replaces, **before** writing the list, so stopping in
+  between only skips a number. Counting the old file keeps a removed item's id from
+  being reused even when the counter was behind (a list copied or synced in). It
+  doesn't scan the other lists, and doesn't touch the counter when neither has
+  items, which is what makes creating a missing default list
+  unlocked safe. `delete_list` does the same for every file it is about to delete,
+  before the first one goes, and `save_trash` for the trash file it replaces, so an
+  expired entry's id isn't reused either. All three use `_retire_ids`. `migrate_all`
+  is the only other writer (`apply_undo` restores the
+  file like any other), so removing, pruning, deleting, or expiring never frees an id.
+  `load_list` and `load_config` `json.loads` the file first and gate
   the raw dict through `migrations.list_needs_migration` /
   `config_needs_migration` **before** `model_validate`: an older-schema
   file **raises** `OutdatedListFileError` / `OutdatedConfigFileError`
@@ -501,10 +563,11 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   why the field stays `Optional` on the model despite always being set
   going forward). `save_list` / `save_config` inject a top-level `version`
   key (`migrations.CURRENT_LIST_VERSION` / `CURRENT_CONFIG_VERSION`) into
-  the dumped JSON. **Every write goes through
+  the dumped JSON. `load_list` reports invalid UTF-8 as `CorruptedListFileError`,
+  like bad JSON. **Every write goes through
   `_atomic_write(path, data: bytes, mode=None)`**
   (#174) — `save_list`, `save_config`, `save_last_view`, `save_trash`,
-  `migrate_all`, and the undo functions — so a file holds either its old or
+  `migrate_all`, `_advance_counter`, and the undo functions — so a file holds either its old or
   its new contents, never
   part of one. It resolves symlinks first (`os.path.realpath`), so a linked
   file stays a link and its target is replaced; writes a sibling
@@ -537,14 +600,18 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   default list unlocked. `logic` decides what runs under the lock (see
   **Locking** below).
   `migrate_all(storage_dir) -> list[tuple[str, str]]` walks the config
-  file then every list from `list_all_lists`, returning `(name, outcome)`
+  file, then every list from `list_all_lists`, then the trash (named `"trash"`),
+  returning `(name, outcome)`
   pairs where `outcome` is `"migrated"` (a pending migration applied),
-  `"current"` (already up to date), or `"unreadable"` (JSON parse
-  failure); it is idempotent and is the only thing that rewrites an
-  outdated file — load never auto-heals. It backs `tk --migrate` via
-  `logic.migrate`. It skips the last-view state file, the trash
-  file, and the undo entries only because `scan_list_names` never returns
-  them.
+  `"current"` (already up to date), or `"unreadable"` (it couldn't be read,
+  parsed, or migrated); it is idempotent and is the only thing that rewrites an
+  outdated file — load never auto-heals. Global ids are handed out in that order.
+  `load_next_id` is called again for each outdated list or trash file, and counts
+  only files that are already current, so a run that stopped partway can be
+  repeated without collisions. It saves the counter at the end, and only if a file
+  was migrated, so a run with nothing to do writes nothing. It backs `tk
+  --migrate` via `logic.migrate`. It skips the last-view state file and the undo
+  entries.
   `last_view_file_path(storage_dir)` / `save_last_view(storage_dir, view:
   dict[str, object])` / `load_last_view(storage_dir) -> dict[str, object] |
   None` persist the `after_change last-view` state — the parameters of the
@@ -559,7 +626,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   not throwaway state, so both sides raise: `load_trash` returns an empty
   `Trash` for a missing file (without creating it) but raises
   `CorruptedTrashFileError` for bad JSON, invalid UTF-8, a non-object, or
-  a failed validation, and `save_trash` stamps `version`
+  a failed validation, and `OutdatedTrashFileError` for an older schema, and `save_trash` stamps `version`
   (`migrations.CURRENT_TRASH_VERSION`), writes via `_atomic_write`, and
   lets an `OSError` propagate — the caller must not go on to drop an item
   whose only other copy wasn't written.
@@ -568,8 +635,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   ignored), in a folder created with mode `0700` because they hold copies of
   possibly private lists. None of these functions take the lock; the caller
   must hold it. `read_file_states(storage_dir, names=None) -> dict[str,
-  FileState | None]` snapshots the config, the trash, and every list, but not
-  the last-view file; given `names`, it reads only those files.
+  FileState | None]` snapshots the config, the id counter, the trash, and every
+  list, but not the last-view file; given `names`, it reads only those files.
   `record_undo(storage_dir, before, messages, depth) -> bool`
   re-reads them all, diffs against `before`, writes one entry if anything
   differs, and deletes all but the newest `depth` entries (every entry when
@@ -623,7 +690,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `_task_cell` assembles that prefix, the `status.marker` glyph (painted
   `status.marker_style` — a `Status` property returning `"dim"` for a done
   item, else the status color), the trailing-dot id (built inline,
-  `"2.1" -> "2.1."`), the item text (`"dim strike"` when done), the `¶`
+  `"142.1" -> "142.1."`), the item text (`"dim strike"` when done), the `¶`
   marker, and, for a planned item, a dim ` (starts 2026-12-20)` (#156;
   `show_start=False` leaves it off) as one
   `Text` of independently-styled `.append` spans. The
@@ -662,8 +729,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `render_change(action, path, text, list_name)` (#150) prints the
   `after_change` `line`-mode confirmation to `_console` (stdout) as one
   `Text.assemble` — `("✓", "bold green")`, the action (`"bold"`), the
-  path (`"cyan"`), the plain text, and `(f"({list_name})", "dim")`,
-  space-separated: `✓ done 2.1 Write report (work)`. It takes four plain
+  id after a `#` (`"cyan"`), the plain text, and `(f"({list_name})", "dim")`,
+  space-separated: `✓ done #142.1 Write report (work)`. It takes four plain
   strings rather than a `logic.Change` because `render` can't import
   `logic` (Rule 1); `cli._emit` splats each `Change` into it. Being all
   `Text`, a `[`-containing item text survives unmangled.
@@ -729,18 +796,20 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   (takes no `Config` — it may be repairing it), `list_entries`,
   `list_view`, `all_views`, `storage_path`, `check_reminders`, `agenda`,
   `item_details` (returns plain `tuple[TaskliList, TaskliItem]` —
-  `load_list` + `get_item`, letting `ItemNotFoundError` propagate to
+  `_search_lists` + `_resolve_one`, letting `ItemNotFoundError` /
+  `AmbiguousItemError` propagate to
   `cli._dispatch`'s `@_handle_errors`; precedent = `agenda`),
   `record_view` / `last_view` (thin delegators over
   `storage.save_last_view` / `load_last_view` at `resolve_storage_dir()`,
   backing `cli`'s `after_change last-view` replay);
   plus private `_mutate` / `_grouped_lists` /
-  `_resolve_modifiers` / `_per_item` / `_all_lists` / `_send_to_trash` /
+  `_resolve_modifiers` / `_per_item` / `_new_ids` / `_send_to_trash` /
   `_purge_and_save_trash` / `_prune_list` / `_load_pruned` / `_undo_depth` /
-  `_record_changes`, and the `_locked` and `_undoable` decorators). `_mutate` (load,
+  `_record_changes`, the lookup helpers under **Looking up ids** below, and the
+  `_locked` and `_undoable` decorators). `_mutate` (load,
   apply a `mutate_fn` returning the message, save, echo the list) now has
   one caller, `set_list_color` — `edit` loads/saves inline so it can
-  return each edited `TaskliItem`'s post-edit path and text as a `Change`.
+  return each edited `TaskliItem`'s post-edit id and text as a `Change`.
   Each loads via
   `storage`, mutates via `TaskliList` methods, saves, and returns either
   a `CommandResult` (`messages`/`warnings`/`changes`/`undo_messages`/`exit_code` + at
@@ -757,6 +826,32 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `planned_count(item_filter)` over the same lists, before empty ones are
   dropped, so a hint isn't lost with its list; it is `0` when `planned` is
   set. `planned` drops empty lists just as an active filter does.
+  **Looking up ids (#149):** `add`, `edit`, `batch_actions` (and its delegators),
+  `move`, `copy`, and `item_details` take `list_name: str | None`. `None` finds
+  each id in any list, so one call can span lists; a name limits the lookup to that
+  list, `--under`'s parent included. `None` is only valid with ids: `add` needs a
+  `parent_path`, and `_resolve_transfer` asserts that a `move` / `copy` without a
+  list has some, since otherwise it would take every item of every list. There is
+  no saved index; every list is loaded.
+  `_search_lists(storage_dir, list_name)` returns `(lists, load_errors)`: the named
+  list, or `_all_lists`, which returns every loadable list plus a `(name, error)`
+  pair for each other one. `_find_item` looks one id up in them, raising
+  `ItemNotFoundError`, or `AmbiguousItemError` naming the lists when several have it
+  (a file copied by hand, an interrupted `-mv`). `get_item` raises that error too, with
+  or without a `LIST`, when one list has the id twice. `_resolve_items(lists, item_ids,
+  list_name, *, drop_covered=False)` returns a `_Found(given_id, item, task_list)`
+  per item plus the failures as exceptions. `_settle_failures` turns those into
+  warnings, or raises them with `required=True`. The load errors count only when an
+  id wasn't found: an `OutdatedListFileError` is then raised, before anything is
+  written, so an un-migrated user is told to run `tk --migrate`, and any other
+  unreadable list adds a warning that it wasn't searched. `_resolve_one` is the
+  single-id version, which raises on any failure. `_touched_lists` lists the affected
+  lists once each, and `_set_view` shows one as `item_view` and several as
+  `tree_view`. `exit_code` comes from the **failures, not from `warnings`**, so
+  `edit`'s cross-list warning exits 0.
+  `_new_ids(storage_dir)` yields fresh global ids from `load_next_id`, read when the
+  first is needed. Nothing is reserved until a list is saved, so one call must use a
+  single iterator.
   **Locking (#173):** `_undoable` runs a whole function, load to save, inside
   `storage_lock(resolve_storage_dir())` and records an undo entry for it (see
   **Undo** below). It decorates `add`,
@@ -777,7 +872,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   `done_subtrees()` is empty, and otherwise takes the lock, **reloads** (the
   first copy may be stale by then), runs `_prune_list`, and saves if anything
   was removed. A `finally` then always calls `extend_undo`, so even a prune that
-  failed partway is added to the newest undo entry. Such a view can therefore
+  failed partway is added to the newest undo entry. It snapshots the list's file,
+  the trash, and the id counter, which saving advances when it is behind the list's
+  or the trash's ids. Such a view can therefore
   time out like any other change.
   Known, accepted gaps: `cli` loads the config before `logic` takes the lock,
   so a `--rename` that updates `default_list` can still overwrite a
@@ -798,30 +895,31 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   (`"moved"` / `"copied"`), `prune` (`"pruned"`), and `restore`
   (`"restored"`), and by nothing else.
   `list_name` is the **display** name (`display_name(delimiter)`), and for
-  `move` / `copy` it is the *target* list. Path rules: marks and removals
-  carry the raw id the user gave (the pre-removal path); `add` reads
-  `item.id` back **after** the `resort` (reindex can renumber new items);
+  `move` / `copy` it is the *target* list. `path` holds the item's id. Id rules:
+  marks and removals
+  carry the raw id the user gave (the pre-removal id); `add` reads
+  `item.id` back **after** the `resort` (reindex can renumber new subtasks);
   `edit` reads each item's after any `--under` reparent + resort; `move` /
-  `copy` keep the `TaskliItem` that `move_item_ref` / `copy_item_ref` returns and
-  read its `.id` after `target_list.resort(...)`, i.e. the new item's path
-  in the target; `restore` likewise reads each re-attached item's `.id`
+  `copy` report the item's root id in the target, which the later resort can't
+  change; `restore` reads each re-attached item's `.id`
   after the resort; `prune` uses each item `TaskliList.prune()` returns,
-  whose id is its pre-prune path (detached before `reindex`).
+  whose id is its pre-prune one (detached before `reindex`).
   Batch handlers (`batch_actions`, `edit`, `move`, `copy`) collect one
-  message per id and one warning per missing id, and set
-  `exit_code = 1 if warnings else 0` (except that `edit` raises when its
-  only id is missing, see below) — the split `messages`/`warnings`
+  message per id and one warning per failed id, and set
+  `exit_code = 1 if failures else 0` (except that `edit` raises when its
+  only id fails, see below) — the split `messages`/`warnings`
   lists mean the CLI emits all successes then all warnings (the pre-split
   code interleaved them in id order). `batch_actions(list_name, config, *,
   done=None, undone=None, in_progress=None, remove=None)` is the single
   entrypoint for `-d`/`-i`/`-u`/`-rm` (combinable in one invocation, see
-  `cli.py` below): one `load_list`, then `_resolve_items` per group
-  (`drop_covered=False` for the three marks, `True` for `remove`), then
+  `cli.py` below): one `_search_lists`, then `_resolve_items` for all four groups
+  (`drop_covered=False` for the three marks, `True` for `remove`) before anything
+  is changed, then
   **all marks, then all removals** (so a removed subtree's cascade +
-  `reindex` can't strand a just-marked ref), then one `save_list` and one
-  `item_view`. Between the two it builds one `TrashEntry` per resolved
+  `reindex` can't strand a just-marked ref), then one `save_list` per touched
+  list. Between the two it builds one `TrashEntry` per resolved
   removal, before the first removal renumbers anything, and writes them
-  with `_send_to_trash`; a corrupted trash file therefore raises with the
+  with `_send_to_trash`. A corrupted trash file therefore raises with every
   list file untouched, and a call with nothing to remove never reads it.
   The four `mark_done`/`mark_undone`/`mark_in_progress`/`remove_items`
   names remain as one-line delegators (call sites and tests unchanged). An
@@ -829,14 +927,23 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   the CLI rejects the same raw string under two of the four flags.
   All batch handlers resolve
   their ids to `TaskliItem` refs up front via `_resolve_items`
-  (identity-deduped, one warning per missing id), then mutate the
+  (identity-deduped, one failure per id that wasn't found or that several items
+  have), then mutate the
   resolved items in user-supplied order — iteration order no longer matters
   (`reindex` mutates `item.id`, not identity), and duplicate ids
   collapse to a single action. Messages now come out in user order
   (previously descending for `remove_items`/`move`). Their id params are
-  `list[str]` (dotted item paths) now, not `list[int]`; `move`/`copy`
+  `list[str]` (item ids, dotted for subtasks), not `list[int]`; `move`/`copy`
   still default an empty id list to the source's **top-level** items
   only, each subtree travelling with its root.
+  `move` and `copy` share `_resolve_transfer`, which finds the items and then loads
+  or creates the target. When the target was also searched (`is_same_list`, as the
+  names can differ) it uses that same loaded
+  object, since saving two copies of one list would lose changes; moving within one
+  list relies on this. `move` keeps a root's id, unless another item in the target
+  already has it, and gives a subtask a new one. It saves the **target before the
+  sources**, so an interruption leaves a duplicate, never a loss. `copy` always
+  takes new ids.
   `add(list_name, texts, modifiers, config, parent_path=None)` and
   `edit(list_name, item_ids: list[str],
   modifiers, config, parent_path=None)` take one raw
@@ -854,19 +961,26 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   before anything changes and wins over a missing id), then runs
   `_resolve_items` with `drop_covered` off (editing doesn't cascade) and
   applies a `_per_item` copy, plus any `add_tag`, to each resolved item.
-  When exactly one id was given and it is missing it raises
-  `ItemNotFoundError` before saving; with several, missing ids are
-  warnings (exit 1) and the rest are saved in one `save_list`.
+  When exactly one id was given and it fails it raises
+  `ItemNotFoundError` or `AmbiguousItemError` before saving; with several, failed
+  ids are
+  warnings (exit 1) and the rest are saved, each touched list once.
   `add` threads one `parent_path` (from `cli`'s `--under`) into every
   `add_item` call, so a repeated `-a` nests every new item under the
-  same parent. `edit` likewise takes `parent_path` (single id only,
-  enforced by `cli._validate`) — when not `None` it
-  calls `TaskliList.reparent_item(item.id, parent_path or None)` (so
-  `--under ""` un-nests) then `resort`s before reading the id back for
-  the message; a plain `-e` with no `--under` still does not resort.
+  same parent; with `list_name=None` they go in the parent's list. Without a
+  parent each item gets an id from `_new_ids`. `edit` likewise takes `parent_path`
+  (single id only, enforced by `cli._validate`) — when not `None` it looks the
+  parent up in the same lists and
+  calls `TaskliList.reparent_item_ref` (`--under ""` un-nests, with a new global id
+  unless the item is already a root) then `resort`s before reading the id back for
+  the message; a plain `-e` with no `--under` still does not resort. If the parent is
+  in another list, the item moves there instead (`remove_item_ref` +
+  `attach_item_ref`, target saved first), with a `moved #150 from 'work' to 'home'
+  as #142.3.` warning that leaves the exit code at 0. A nested root's old number is
+  retired.
   **Trash (#153):** the write order is the invariant — the trash is saved
   before a list loses an item, and the list before the trash loses an
-  entry, so an interrupted command leaves a duplicate, never a loss.
+  entry, so (as with the target-first order of `move`) an interrupted command leaves a duplicate, never a loss.
   `_send_to_trash(storage_dir, entries, config)` loads, adds, and saves
   via `_purge_and_save_trash` (`purge` then `save_trash`), and returns
   without reading the file when `entries` is empty. Expiry happens only in
@@ -880,9 +994,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   items raise. `trash_entries()` returns the entries, plain data like
   `agenda`. `restore(numbers, config)` runs `take`, then
   `load_or_create_list`s each origin list once (recreating a deleted
-  one), re-attaches every entry with `attach_item_ref` under
+  one, and sharing one object between names that are the same file, by
+  `is_same_list`), re-attaches every entry with `attach_item_ref` under
   `find_parent`, `resort`s each list, builds messages / `Change`s from the
-  new ids, saves the lists, then purges and saves the trash. Affected
+  resulting ids, saves the lists, then purges and saves the trash. An item restored
+  to the top level gets its old id back, unless it was a subtask (its parent is
+  gone) or a list already uses that id (`root_ids`), when it gets a new one. Affected
   lists come back as `tree_view`; unknown numbers are warnings (exit 1),
   and nothing is written when none match. `rename` loads the trash
   **before** `rename_list`, so a corrupted file fails with nothing renamed
@@ -914,23 +1031,30 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
   Views never create an entry. An `auto_prune` in `_load_pruned` goes through
   `extend_undo` instead, so it is undone together with the last command, even
   when it fails partway. It
-  snapshots only the trash and the list's own file, named by `task_list.name`
-  because that is the file `save_list` writes.
+  snapshots only the trash, the id counter, and the list's own file, named by
+  `task_list.name` because that is the file `save_list` writes.
+  The id counter is recorded and restored like any other file, so after undoing an
+  `-a` the next item gets the same id.
   `undo()` loads the newest entry (`NothingToUndoError` when there is none),
   raises `UndoConflictError` naming any `UndoEntry.conflicts`, i.e. files
   changed since the last recorded command, with nothing changed, and otherwise
   runs `apply_undo`, turning an `OSError` into `UndoInterruptedError`, which
   says to run `tk --undo` again. The conflict check reads the entry's own file
   names rather than a folder scan's, which can differ in case from the file
-  they reach. It returns one `undid: …` message per recorded message (or
+  they reach. It leaves out the id counter, which nobody edits: a command whose entry
+  couldn't be saved still moves it, and that must not block undoing an earlier one.
+  Restoring an old counter is safe, since `load_next_id` skips every id in use. It returns one `undid: …` message per recorded message (or
   one generic message when there were none), no `changes`, and the affected
   lists still on disk as `tree_view`. It isn't recorded itself, so there is
   no redo and repeating it steps further back. `migrate` can't be undone, and
   calls `clear_undo` only when some file's outcome was `"migrated"`.
-  `_all_lists(storage_dir) -> list[tuple[str, TaskliList]]` is the
-  shared, filter-free load both `check_reminders` and `agenda` build on:
-  every list once, skipping one that fails to
-  load (`TaskliError`, same pattern as `list_entries`/`resort_all_lists`).
+  `_all_lists(storage_dir) -> tuple[list[TaskliList], list[tuple[str,
+  OSError | TaskliError]]]` is the
+  shared, filter-free load that `check_reminders`, `agenda`, and the id lookup build
+  on: every list once, with the ones that fail to load returned separately
+  (`TaskliError`, or `OSError`, e.g. for a file without read permission). The first
+  two ignore those, much like `list_entries`/`resort_all_lists`, which skip only a
+  `TaskliError`.
   Deliberately filter-free rather than filter-taking, so a caller needing
   two filters, or two `started_items` cutoffs (`agenda`), doesn't reparse
   every list file twice.
@@ -975,8 +1099,10 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     quoted forward refs under `TYPE_CHECKING`. `_complete_list_names`
     enumerates list names via `env.scan_list_names(resolve_storage_dir())`,
     not `logic`.
-  - `list` is the only positional (defaults to `config.default_list`
-    when omitted). Flags fall into four **option groups**, each backed
+  - `list` is the only positional. When omitted it defaults to
+    `config.default_list`, except where an id decides the list: `_lookup_list_name`
+    then returns `None` (`-d`/`-i`/`-u`/`-rm`/`-e`/`-D`, `-mv`/`--copy` with ids, and
+    `-a` with `--under`), which has `logic` look in every list. Flags fall into four **option groups**, each backed
     by its own enum: list management (`ListCommands` —
     `-n/--new`, `--delete`, `-l/--lists`, `--prune`, `--rename`,
     `--migrate`, `--agenda`, `--trash`, `--restore`, `--undo`), item action
@@ -992,9 +1118,10 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     `--desc`, `--color`) are a separate,
     non-mutually-exclusive group layered on top of whichever op is
     resolved. Every modifier except `--all` and `--under` (both scope
-    flags, not attributes — `--under PATH` works with `-a`, naming the
+    flags, not attributes — `--under ID` works with `-a`, naming the
     parent item for a new subtask, **and** with `-e`, re-nesting an
-    existing item + subtree under `PATH`, where `--under ""` un-nests to
+    existing item + subtree under item `ID`, even in another list when no
+    `LIST` is given, where `--under ""` un-nests to
     the top level) is declared in one module-level
     `MODIFIER_FLAGS` table
     keyed by the same field-name strings the registry uses
@@ -1063,14 +1190,9 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     list-management flag) resolves to `ListCommands.COLOR` — recoloring
     an existing list; `--color` alongside `--new` still resolves to
     `NEW`, with color as the creation modifier.
-  - `_restore_trailing_list(namespace)` runs in `main` between the
-    `--path` check and `_resolve_op`. `-e`'s `nargs="+"` would swallow a
-    `LIST` typed after the ids (`tk -e 1 2 work -p high`), so when no
-    `LIST` was given, `-e` has two or more values, and the last one fails
-    `path_key`, it pops that value into `namespace.list`. An all-digit list
-    name there (`tk -e 1 2024`) reads as an id, so `LIST` has to come
-    first. `-e` only — `-d`/`-i`/`-u`/`-rm` have no such shim — and #149's
-    global ids retire it.
+  - `LIST` has to come before the flags that take ids: their `nargs="+"` reads
+    anything after them as another id, so `tk -e 1 work` looks for an item
+    `work`.
   - `_validate` is a `match/case` over the resolved op (mutually
     exclusive by construction, since `_resolve_op` already picked one),
     rejecting modifiers that don't apply via `parser.error(...)` (exit
@@ -1112,11 +1234,11 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     single id."` / `"--under takes a single id."`, exit 2; tested with
     `is not None`, since `--under ""` is a real value); `-mv`/`--copy`
     reject every modifier too and additionally validate that every id
-    after `TARGET_LIST` parses as a dotted item path via `models.paths.path_key` (error "ID must be an
-    item path like 1 or 1.2.", exit 2), since `nargs="+"` can't
+    after `TARGET_LIST` parses as an item id via `models.paths.path_key` (error "ID must be an
+    item id like 142 or 142.1.", exit 2), since `nargs="+"` can't
     type-check the list itself.
-  - `-d`/`-u`/`-i`/`-rm` (and `-e`/`-D`) no longer carry `type=int` — an id is
-    a dotted item path (`1.2`), and a malformed one falls through to
+  - `-d`/`-u`/`-i`/`-rm` (and `-e`/`-D`) carry no `type=int` — a subtask's id
+    is dotted (`142.1`), and a malformed one falls through to
     `ItemNotFoundError` (exit 1), not an argparse error (exit 2);
     `-mv`/`--copy` keep an explicit `path_key` check in `_validate`
     (exit 2).
@@ -1136,34 +1258,39 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     with
     partial-success semantics: it resolves each group's ids to `TaskliItem`
     refs up front (`_resolve_items`, one `CommandResult.warnings` entry
-    per missing id), applies **all marks then all removals**, then mutates
-    by reference, and sets `exit_code` to 1
+    per failed id), applies **all marks then all removals** by reference, and
+    sets `exit_code` to 1
     if any id failed. Because the mutation targets a held ref, not a
     re-looked-up id, iteration order is irrelevant even though
     `remove_item_ref` reindexes on every call.
   - `-mv/--move`/`--copy` take `TARGET_LIST` plus zero or more ids
     (`nargs="+"`, first token is the list, the rest are ids) — omitting
-    every id acts on the whole source list. `logic.move`/`logic.copy`
+    every id acts on the whole source list (`LIST`, or the default list), and with
+    ids each resolves to its own list. `logic.move`/`logic.copy`
     auto-create `TARGET_LIST` via `load_or_create_list`, same as `-a`.
     Both resolve ids to `TaskliItem` refs up front (`_resolve_items`)
     before mutating, so iteration order doesn't matter. Both resort the
     target once after the batch, and return the target as `item_view`
-    (source is also saved for `-mv`, since it changed).
+    (the sources are also saved for `-mv`, after the target, since they changed).
+    `-mv` keeps a root's id and every status; `--copy` makes fresh, not-started
+    items with new ids.
   - `-a` is repeatable (`nargs="+", action="append"`); each occurrence
     is one item, and a single `-p`/`--tag` pool applies to every item
     added in the same invocation — there's no per-`-a` priority/tags. A
-    single `--under PATH` (threaded as `logic.add`'s `parent_path`)
+    single `--under ID` (threaded as `logic.add`'s `parent_path`)
     likewise nests every item from that invocation under the same
-    parent item.
+    parent item, in that item's list when no `LIST` is given.
   - `--prune` supports `--all`, scoped the same way as the default
     view's `--all`: without it, prunes just `list`; with it and an
     explicit `LIST`, prunes `list` plus every descendant
     (`descendant_list_names`) — a missing explicit `list` still raises,
     same as without `--all`; with it and no `LIST` given (falls back to
     `default_list`), prunes the default list plus every other list on
-    disk, each loaded once. Every list is loaded before any is pruned, so
-    one that fails to load raises with nothing changed. `logic.prune`
-    prunes each list through `_prune_list` (so `config.prune_to_trash`
+    disk. Each file is loaded once, even when several names reach it (a
+    symlink, or `default_list` in another case): `logic.prune` skips a name
+    that `is_same_list` matches to a list it already has. Every list is
+    loaded before any is pruned, so one that fails to load raises with
+    nothing changed. `logic.prune` prunes each list through `_prune_list` (so `config.prune_to_trash`
     applies) and returns one summary line per list in
     `messages`, one `"pruned"` `Change` per removed item, and every
     pruned list in `tree_view` — except when `config.silent_prune` is
@@ -1196,7 +1323,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     error-handling decorator (the changing ones carry `_undoable` or
     `_locked`, whose `StorageLockedError` lands here too). `_dispatch` resolves the list name via `_list_name(namespace,
     config)` (`namespace.list or config.default_list`, delimiter mapped to
-    `.`), calls the `logic.*` function for the resolved
+    `.`), or via `_lookup_list_name` for item actions, calls the `logic.*` function for the resolved
     op, then `_emit(result, config, mode="list")` turns the returned
     `CommandResult` into `render_*` calls per `mode` (see the
     `after_change` bullet below); in the default `"list"` mode that is
@@ -1335,10 +1462,12 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
     `line` output standing, no warning, exit code unchanged. Replay
     neither re-records nor re-runs the reminder banner.
 - **`exceptions.py`** — flat `TaskliError` subclass hierarchy; every
-  domain-level failure (missing list, missing item, invalid name,
+  domain-level failure (missing list, missing item, an item id found in more
+  than one list or twice in one — `AmbiguousItemError`, invalid name,
   nesting too deep, corrupted JSON — including the trash file's
   `CorruptedTrashFileError` and an undo entry's `CorruptedUndoFileError`,
-  outdated schema version, invalid
+  outdated schema version — `OutdatedListFileError`, `OutdatedConfigFileError`,
+  `OutdatedTrashFileError`, invalid
   modifier value — `InvalidModifierValueError`, invalid re-parent —
   `InvalidReparentError`, no recorded change to undo —
   `NothingToUndoError`, an undo that would overwrite changes made since the
@@ -1358,7 +1487,8 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
 - The `taskli_env` fixture (`tests/conftest.py`) points `TASKLI_PATH` at
   `tmp_path` via `monkeypatch` — always use it (or an equivalent override)
   in any test touching storage, so tests never read/write the real
-  `~/.taskli`.
+  `~/.taskli`. `case_insensitive_env` (same file) is `taskli_env`, but skips the
+  test on a case-sensitive filesystem.
 - The `after_change_list` fixture (`tests/conftest.py`, built on
   `taskli_env`) saves `Config(after_change="list")` so a test sees the
   pre-#150 output (status messages + re-rendered list). CLI tests that
@@ -1371,7 +1501,7 @@ leaf module directly (`from .models.tasks import TaskliItem`), though the
 - CLI tests call `taskli.cli.main(argv)` directly and assert on its return
   code plus `capsys` output, rather than shelling out to the `tk`/`taskli`
   binary.
-- `tests/resources/` holds JSON fixtures (e.g. the legacy vs. v1 list /
-  config files the migration tests exercise), loaded through
+- `tests/resources/` holds JSON fixtures (e.g. the list, config, and trash files
+  on older and current schemas that the migration tests exercise), loaded through
   `tests/utils.py`'s `resource_text` / `resource_dict` helpers rather
   than inlined in the test modules.

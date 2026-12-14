@@ -41,13 +41,14 @@ DEMO_SETUP = [
         "--desc",
         "Cut the branch, tag the build, then announce in #general.",
     ],
-    ["work", "-a", "Write changelog", "--under", "1"],
-    ["work", "-a", "Cut release branch", "--under", "1"],
-    ["work", "-a", "Tag the build", "--under", "1", "--due", "today"],
+    # ids are numbered across every list, so "Ship v2 release" is item 6.
+    ["-a", "Write changelog", "--under", "6"],
+    ["-a", "Cut release branch", "--under", "6"],
+    ["-a", "Tag the build", "--under", "6", "--due", "today"],
     ["work", "-a", "Submit timesheet", "-p", "low", "--due", "friday"],
     ["work", "-a", "Draft Q2 plan", "--tag", "planning", "--due", "2 weeks"],
-    ["work", "-d", "1.1"],
-    ["work", "-i", "1.2"],
+    ["-d", "6.1"],
+    ["-i", "6.2"],
     ["work.meetings", "-a", "Review roadmap", "--due", "tomorrow"],
     [
         "work.meetings",
@@ -175,10 +176,10 @@ def generate() -> None:
         ["work", "-a", "Draft spec", "-a", "Review PR", "-a", "Fix typo"]
     ]
     with storage(states_setup):
-        shot("states", [["work", "-i", "2"], ["work", "-d", "3"], ["work"]])
+        shot("states", [["-i", "2"], ["-d", "3"], ["work"]])
 
     with storage(states_setup):
-        shot("undo", [["work", "-rm", "2"], ["--trash"], ["--undo"]])
+        shot("undo", [["-rm", "2"], ["--trash"], ["--undo"]])
 
     planned_setup = [
         ["--config", "show_reminders", "false"],
@@ -206,7 +207,7 @@ def generate() -> None:
         shot("hero", [["work", "--all"]])
         shot("agenda", [["--agenda"]])
         shot("filter", [["work", "--all", "-p", "high"]])
-        shot("details", [["work", "-D", "1"]], width=72)
+        shot("details", [["-D", "6"]], width=72)
         shot("lists", [["--lists"]])
 
     return None

@@ -10,6 +10,11 @@ you can ignore it. A command that is killed while saving can leave a
 `.taskli-*.tmp` file next to the list. Your list is intact, and the leftover is
 safe to delete when no `tk` command is running.
 
+The `.taskli.next-id` file holds the next [item id](reference.md#item-ids). Keep
+it with your lists when you back them up or copy them. Without it, taskli
+continues from the highest id still in your lists or trash, so the id of a
+permanently deleted item can come back.
+
 ## Creating lists
 
 Lists are created the first time you add to them:
@@ -40,8 +45,8 @@ tk work.meetings -a "Review roadmap"
 
 ![Tree view](assets/hero.svg)
 
-- Section headers show the **full dotted name** (`work.meetings`), so you
-  can act on it directly: `tk work.meetings -d 1`.
+- Item ids are unique across lists, so you can act on anything in the tree by
+  its id alone: `tk -d 9`.
 - Filters apply to every section: `tk work --all -p high` filters `work`
   *and* its sublists. A sublist with no matches still renders, just empty.
 
@@ -83,13 +88,20 @@ A new sublist inherits the nearest ancestor's color unless you pass
 ## Moving and copying items
 
 ```bash
-tk work -mv later 2 3     # move items 2 and 3 into 'later'
-tk work --copy later      # copy every item (omit ids for the whole list)
+tk -mv later 6 9       # move items 6 and 9 into 'later', from any list
+tk work --copy later   # copy everything in 'work' (omit ids for the whole list)
 ```
 
-The target list (and any missing parents) is created on demand. Copied and
-moved items keep their original creation time, so under the default sort
-they land by that time rather than always last.
+- A moved item keeps its id, status, and completion time, and so do its
+  subtasks. If you move a subtask by itself, it becomes a top-level item with a
+  new id.
+- A copy gets a new id and starts as not started, and so do its subtasks.
+- The target list (and any missing parents) is created on demand.
+- Copied and moved items keep their original creation time, so under the default
+  sort they land by that time rather than always last.
+
+If the target already has another item with the same id, which can happen after
+copying a list file by hand, the moved item gets a new one.
 
 ## Pruning
 
@@ -108,26 +120,30 @@ there from every list, newest first, and `tk --restore` puts items back by
 number:
 
 ```console
-$ tk work -rm 2
-✓ removed 2 Ship v2 (work)
+$ tk -rm 6
+✓ removed #6 Ship v2 (work)
 
 $ tk --trash
 ┏━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┓
 ┃ # ┃ Task       ┃ From          ┃ Removed          ┃
 ┡━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━┩
-│ 1 │ ☐ Ship v2  │ work / 2      │ 2026-12-12 14:03 │
+│ 1 │ ☐ Ship v2  │ work / 6      │ 2026-12-12 14:03 │
 │ 2 │ ☐ Oat milk │ groceries / 1 │ 2026-12-11 09:40 │
 └───┴────────────┴───────────────┴──────────────────┘
 
 $ tk --restore 1
-✓ restored 2 Ship v2 (work)
+✓ restored #6 Ship v2 (work)
 ```
 
-- `1` is the most recent removal; items removed in one call are numbered in the
-  order you gave them. Numbers shift as the trash changes. Give several to
-  restore them together: `tk --restore 1 3`.
-- An item returns under its original parent if that still exists, or to the
-  top level if not. It keeps its status and dates.
+- `--restore` takes the number in the `#` column, not the item's id. `1` is the
+  most recent removal; items removed in one call are numbered in the order you
+  gave them. Numbers shift as the trash changes. Give several to restore them
+  together: `tk --restore 1 3`.
+- A top-level item gets its old id back, unless an item in one of your lists has
+  that id now.
+- A subtask returns under its original parent if that still exists, or to the
+  top level with a new id if not.
+- A restored item keeps its status and dates.
 - If its list was deleted, the list is created again. If the list was renamed
   with `--rename`, the item goes to the new name.
 - Items stay in the trash for 30 days. Change that with
@@ -144,11 +160,11 @@ $ tk --restore 1
 [config](config.md):
 
 ```console
-$ tk work -rm 3
-✓ removed 3 Ship v2 (work)
+$ tk -rm 6
+✓ removed #6 Ship v2 (work)
 
 $ tk --undo
-undid: removed #3 from 'work'.
+undid: removed #6 from 'work'.
 ```
 
 It puts back every file that command changed and deletes any list it created.
@@ -156,6 +172,8 @@ Run it again to step back further. There is no redo.
 
 - The last 10 commands can be undone. Change that with
   [`undo_depth`](config.md).
+- Undoing an `-a` also takes back the new item's id, so the next item you add
+  gets that id.
 - Viewing a list isn't a step of its own. If `auto_prune` removes items while
   you view a list, the next `--undo` brings them back together with the last
   command's changes.

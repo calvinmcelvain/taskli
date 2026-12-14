@@ -11,7 +11,7 @@ tk --config default_priority high    # change one
 
 | Key | Values | Default | Description |
 |---|---|---|---|
-| `default_list` | any name | `inbox` | List used when `LIST` is omitted. |
+| `default_list` | any name | `inbox` | List used when `LIST` is omitted and there is no item id to find the list by. |
 | `default_priority` | `low` `medium` `high` | `medium` | Priority for new items when `-p` is omitted. |
 | `default_color` | a [color](lists.md#colors) | `white` | Color for lists created without `--color`. |
 | `default_sort` | `created_at` `priority` `tags` `due_date` | `created_at` | Sort key for items. Changing it re-sorts every list. `due_date` puts undated items last. |
@@ -62,23 +62,24 @@ error: 'sortof' is not a valid value for 'auto_prune'.
 |---|---|
 | `quiet` | Warnings only. |
 | `line` | One line per changed item, then warnings. |
-| `list` | Status messages, warnings, then the changed list (every pruned or restored list for `--prune` and `--restore`, every changed list that still exists for `--undo`). |
+| `list` | Status messages, warnings, then every changed list (only the target for `-mv` and `--copy`, every pruned list for `--prune`, every changed list that still exists for `--undo`). |
 | `last-view` | The `line` output, then your last default view or `--agenda` again. |
 
 Warnings and exit codes are the same in every mode. A `line` reads action,
-path, text, then list:
+id, text, then list:
 
 ```console
-$ tk work -d 2.1
-✓ done 2.1 Write report (work)
+$ tk -d 6.1
+✓ done #6.1 Write report (work)
 ```
 
-`-d`/`-i`/`-u`/`-rm` show the path you gave. `-a`, `-e`, `-mv`, `--copy`, and
-`--restore` show where the item is now (for `-mv`/`--copy`, its path and list
-in the target). `--prune` shows each removed item's path before the prune. When
-nothing changed (a `--prune` with no done items), the summary line prints
-instead. `--undo` prints an `undid:` line for each message of the command it
-reverted, such as `undid: removed #3 from 'work'.`
+`-d`/`-i`/`-u`/`-rm` show the [id](reference.md#item-ids) you gave. `-a`, `-e`,
+`-mv`, `--copy`, and `--restore` show the id the item has now (for
+`-mv`/`--copy`, its id and list in the target). `--prune` shows the id each
+removed item had before the prune. When nothing changed (a `--prune` with no
+done items), the summary line prints instead. `--undo` prints an `undid:` line
+for each message of the command it reverted, such as
+`undid: removed #6 from 'work'.`
 
 `last-view` replays the last default view (with its `LIST`, `--all`, and
 filters) or `--agenda` (with its window) you ran. With no recorded view, or
@@ -89,6 +90,26 @@ brought back.
 
 ## Upgrading files
 
-If you upgrade taskli and a list or config file uses an older schema, taskli
-stops with an error telling you to run `tk --migrate`. It never rewrites your
-files on its own.
+If you upgrade taskli and a list, config, or trash file uses an older schema,
+taskli stops with an error telling you to run `tk --migrate`. It never rewrites
+your files on its own.
+
+> [!WARNING]
+> Migrating can't be undone, and it clears the [`--undo`](lists.md#undo)
+> history. Copy your storage directory first. `tk --path` prints where it is.
+
+Files written by taskli 1.x get new item ids when you migrate them. An id used
+to be an item's position in its list, so every list had its own item 1. Now each
+top-level item has a number that is
+[unique across all lists](reference.md#item-ids).
+
+- Items are numbered one list after another, with the lists in name order. Item
+  2 of `work` might become item 14. Subtasks are renumbered under the new id of
+  their parent.
+- Items in the trash get new ids too. `tk --restore` still puts them back in the
+  same list and under the same parent.
+- This happens once. Afterwards an item keeps its id, so check your lists for
+  the new ids and update any scripts or notes that use the old ones.
+
+Running `tk --migrate` again is safe: it skips files that are already current.
+If it was interrupted, run it again to finish.

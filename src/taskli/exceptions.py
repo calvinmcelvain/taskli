@@ -8,6 +8,7 @@ __all__ = [
     "OutdatedListFileError",
     "InvalidListNameError",
     "ItemNotFoundError",
+    "AmbiguousItemError",
     "TooManyAncestorListsError",
     "UnknownConfigKeyError",
     "InvalidConfigValueError",
@@ -16,6 +17,7 @@ __all__ = [
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
     "CorruptedTrashFileError",
+    "OutdatedTrashFileError",
     "StorageLockedError",
     "CorruptedUndoFileError",
     "NothingToUndoError",
@@ -52,6 +54,10 @@ class ItemNotFoundError(TaskliError):
     """Raised when a task item id does not exist in a list."""
 
 
+class AmbiguousItemError(TaskliError):
+    """Raised when more than one task item has the requested id."""
+
+
 class TooManyAncestorListsError(TaskliError):
     """Raised when a list name is nested more than 2 levels deep."""
 
@@ -82,6 +88,10 @@ class OutdatedConfigFileError(TaskliError):
 
 class CorruptedTrashFileError(TaskliError):
     """Raised when the trash file exists but cannot be parsed."""
+
+
+class OutdatedTrashFileError(TaskliError):
+    """Raised when the trash file uses an outdated schema version."""
 
 
 class StorageLockedError(TaskliError):

@@ -135,6 +135,7 @@ def add_item(
     task_list: TaskliList,
     text: str,
     *,
+    item_id: str | None = None,
     created_at: datetime | None = None,
     modified_at: datetime | None = None,
     **attrs: object,
@@ -151,6 +152,9 @@ def add_item(
         The list to append to.
     text : str
         The item text.
+    item_id : str | None
+        An explicit top-level id, or ``None`` for one more than the
+        highest top-level id in the list.
     created_at : datetime | None
         An explicit creation timestamp, or ``None`` for "now".
     modified_at : datetime | None
@@ -164,8 +168,16 @@ def add_item(
         The newly added item.
     """
 
+    if item_id is None:
+        highest = max((int(item.id) for item in task_list.items), default=0)
+        item_id = str(highest + 1)
+
     return task_list.add_item(
-        text, attrs or None, created_at=created_at, modified_at=modified_at
+        text,
+        attrs or None,
+        item_id=item_id,
+        created_at=created_at,
+        modified_at=modified_at,
     )
 
 

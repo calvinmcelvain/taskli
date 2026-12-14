@@ -48,18 +48,42 @@ class TestTrashEntry:
         assert entry.parent_path == "1.1"
         assert entry.parent_created_at == parent.created_at
 
-    def test_from_item_survives_reindex(self):
+    def test_from_item_records_parent_with_shared_id(self):
         task_list = TaskliList(name="work")
-        add_item(task_list, "first")
-        item = add_item(task_list, "second")
-        add_subtask(task_list, "2", "child")
+        add_item(task_list, "parent", created_at=datetime(2026, 1, 2))
+        item = add_subtask(task_list, "1", "child")
+        add_item(
+            task_list, "other", item_id="1", created_at=datetime(2026, 1, 1)
+        )
+        task_list.items.reverse()
+
+        entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
+
+        assert entry.parent_path == "1"
+        assert entry.parent_created_at == datetime(2026, 1, 2)
+
+    def test_from_item_dotted_top_level_id(self):
+        task_list = TaskliList(name="work")
+        item = add_item(task_list, "hand-edited", item_id="7.1")
 
         entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 2))
-        task_list.remove_item("1")
 
-        assert item.id == "1"
-        assert entry.item.id == "2"
-        assert entry.item.children[0].id == "2.1"
+        assert entry.parent_created_at is None
+        assert entry.find_parent(task_list) is None
+
+    def test_from_item_survives_reindex(self):
+        task_list = TaskliList(name="work")
+        add_item(task_list, "root")
+        add_subtask(task_list, "1", "first")
+        item = add_subtask(task_list, "1", "second")
+        add_subtask(task_list, "1.2", "child")
+
+        entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 2))
+        task_list.remove_item("1.1")
+
+        assert item.id == "1.1"
+        assert entry.item.id == "1.2"
+        assert entry.item.children[0].id == "1.2.1"
 
     def test_survives_json_round_trip(self):
         task_list = TaskliList(name="work")
@@ -75,12 +99,25 @@ class TestTrashEntry:
 
     def test_find_parent_after_renumber(self):
         task_list = TaskliList(name="work")
-        add_item(task_list, "first", created_at=datetime(2026, 1, 1))
-        parent = add_item(task_list, "parent", created_at=datetime(2026, 1, 2))
-        item = add_subtask(task_list, "2", "child")
+        add_item(task_list, "root", created_at=datetime(2026, 1, 1))
+        add_subtask(task_list, "1", "first")
+        parent = add_subtask(task_list, "1", "parent")
+        parent.created_at = datetime(2026, 1, 2)
+        item = add_subtask(task_list, "1.2", "child")
         entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
-        task_list.remove_item("1")
+        task_list.remove_item("1.1")
 
+        assert parent.id == "1.1"
+        assert entry.find_parent(task_list) is parent
+
+    def test_find_parent_without_recorded_path(self):
+        task_list = TaskliList(name="work")
+        add_item(task_list, "other", created_at=datetime(2026, 1, 1))
+        parent = add_item(task_list, "parent", created_at=datetime(2026, 1, 2))
+        entry = build_entry("child")
+        entry.parent_created_at = datetime(2026, 1, 2)
+
+        assert entry.parent_path is None
         assert entry.find_parent(task_list) is parent
 
     def test_find_parent_prefers_recorded_path(self):
