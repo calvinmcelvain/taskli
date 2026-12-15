@@ -2323,6 +2323,87 @@ class TestAgenda:
         assert "child" in captured.out
 
 
+class TestFind:
+    def test_matches_across_lists(self, taskli_env, capsys):
+        main(["work", "-a", "quarterly review"])
+        main(["home", "-a", "qrev notes"])
+        main(["home", "-a", "unrelated"])
+        capsys.readouterr()
+
+        exit_code = main(["--find", "qrev"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "quarterly" in captured.out
+        assert "notes" in captured.out
+        assert "unrelated" not in captured.out
+        assert "work" in captured.out
+        assert "home" in captured.out
+
+    def test_found_id_works_without_list(self, taskli_env, capsys):
+        main(["work", "-a", "quarterly review"])
+        main(["--find", "qrev"])
+        capsys.readouterr()
+
+        exit_code = main(["-d", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "done #1" in captured.out
+
+    def test_no_match(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+
+        exit_code = main(["--find", "zzzz"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert 'no items match "zzzz".' in captured.out
+
+    @pytest.mark.parametrize("text", ["", "  "], ids=["empty", "blank"])
+    def test_empty_text_is_an_error(self, taskli_env, capsys, text):
+        exit_code = main(["--find", text])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "--find needs text." in captured.err
+
+    def test_rejects_modifiers(self, taskli_env, capsys):
+        exit_code = main(["--find", "x", "--priority", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "--priority is not valid with --find." in captured.err
+
+    def test_ignores_list(self, taskli_env, capsys):
+        main(["home", "-a", "alpha"])
+        main(["work", "-a", "alpha too"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--find", "alpha"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "home" in captured.out
+        assert "alpha too" in captured.out
+
+    def test_last_view_replays_find_after_done(self, taskli_env, capsys):
+        main(["work", "-a", "alpha one"])
+        main(["work", "-a", "alpha two"])
+        main(["--find", "alpha"])
+        main(["--config", "after_change", "last-view"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-d", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.startswith("✓ done #1 alpha one (work)\n")
+        assert "alpha two" in captured.out
+        assert captured.out.count("alpha one") == 2
+
+
 @pytest.mark.usefixtures("after_change_list")
 class TestDesc:
     def test_add_sets_description(self, taskli_env, capsys):

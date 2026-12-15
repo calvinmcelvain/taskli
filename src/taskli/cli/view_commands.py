@@ -1,4 +1,4 @@
-"""The default view, `--agenda`, and replaying the last view."""
+"""The default view, `--agenda`, `--find`, and replaying the last view."""
 
 from argparse import ArgumentParser, Namespace
 from typing import TYPE_CHECKING
@@ -14,9 +14,9 @@ if TYPE_CHECKING:
 
 
 def _view_dests() -> list[str]:
-    # the namespace slice a default view or --agenda render reads: the
+    # the namespace slice a default view, --agenda, or --find render reads: the
     # scope flags plus every filter dest and filter-word flag.
-    dests = ["list", "all", "planned", "agenda"]
+    dests = ["list", "all", "planned", "agenda", "find"]
     for spec in MODIFIER_FLAGS.values():
         if spec.filter_dest:
             dests.append(spec.filter_dest)
@@ -47,6 +47,15 @@ def _render_agenda(args: Namespace, config: "Config") -> None:
 
     due, planned = agenda(args.agenda or None)
     render_agenda(due, planned, config.sublist_delimiter)
+
+    return None
+
+
+def _render_find(args: Namespace, config: "Config") -> None:
+    from ..commands.find import find
+    from ._render.find import render_find
+
+    render_find(find(args.find), args.find, config.sublist_delimiter)
 
     return None
 
@@ -139,6 +148,20 @@ def _run_agenda(args: Namespace, config: "Config") -> "CommandResult | None":
     return None
 
 
+def _run_find(args: Namespace, config: "Config") -> "CommandResult | None":
+    _render_find(args, config)
+    _record_view(FIND.name, args, config)
+
+    return None
+
+
+def _check_find(args: Namespace, parser: ArgumentParser) -> None:
+    if not args.find.strip():
+        parser.error("--find needs text.")
+
+    return None
+
+
 def _run_view(args: Namespace, config: "Config") -> "CommandResult | None":
     _render_view(args, config)
     _record_view(VIEW.name, args, config)
@@ -173,6 +196,8 @@ def replay_last_view(parser: ArgumentParser, config: "Config") -> None:
             _render_view(args, config)
         elif view.get("op") == AGENDA.name:
             _render_agenda(args, config)
+        elif view.get("op") == FIND.name:
+            _render_find(args, config)
     except (
         TaskliError,
         AttributeError,
@@ -209,6 +234,28 @@ AGENDA = Command(
         ),
     ),
     banner=False,
+)
+
+FIND = Command(
+    name="find",
+    label="--find",
+    group=LIST_GROUP,
+    run=_run_find,
+    flags=(
+        Flag(
+            names=("--find",),
+            dest="find",
+            kwargs={
+                "default": None,
+                "metavar": "TEXT",
+                "help": (
+                    "Fuzzy-search item text and descriptions across every"
+                    " list, best match first. Ignores LIST."
+                ),
+            },
+        ),
+    ),
+    check=_check_find,
 )
 
 # no flags and no selected_by: it is the fallback when nothing else is chosen.

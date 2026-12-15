@@ -11,12 +11,12 @@ prints.
    point down, and leaves import nothing from the package. Inside `cli/` the
    order is `app`, then `parser`, then the command files, then `modifiers` and
    `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
-   then `agenda`, `config`, `details`, `items`, `messages`, and `trash`, then
+   then `agenda`, `config`, `details`, `find`, `items`, `messages`, and `trash`, then
    `cells` and `console`. Inside
    `storage/` it is `lists` and `trash`, then `config` and `ids`, then
    `documents`, `last_view`, and `undo`, then `files` and `lock`. Inside
    `models/` it is `trash`, then `lists`, then `tree`, then `config` and `query`, then
-   `registry`, then `items` and `dates`, then `attributes`, `ids`, and `undo`.
+   `registry`, then `items` and `dates`, then `attributes`, `fuzzy`, `ids`, and `undo`.
    Only `_render` uses `rich`, and it imports only `models` and the leaves from
    the rest of the package. Only `cli` uses `argparse` and `argcomplete`,
    only `storage` imports `migrations`, and `models` doesn't import `env`,

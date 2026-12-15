@@ -2,12 +2,14 @@
 
 from collections.abc import Iterator
 
+from rich.table import Table
 from rich.text import Text
 
 from ... import clock
 from ...models import registry
 from ...models.attributes import Color
 from ...models.items import TaskliItem
+from ...models.lists import TaskliList
 
 
 def span(text: str, style: str = "") -> Text:
@@ -90,3 +92,45 @@ def due_display(item: TaskliItem) -> tuple[str, str | None]:
     """Return an item's formatted due date and its rich style."""
 
     return attr_display("due_date", item)
+
+
+def cross_list_table(
+    rows: list[tuple[str, TaskliItem]],
+    delimiter: str,
+    *,
+    planned: bool = False,
+) -> Table:
+    """Build a cross-list table of items, with a Start column if planned."""
+
+    priority_attr = registry.ATTRIBUTES["priority"]
+    assert priority_attr.column_header is not None
+
+    table = Table()
+    table.add_column("List")
+    table.add_column("Task")
+    table.add_column(
+        priority_attr.column_header, justify=priority_attr.column_justify
+    )
+    if planned:
+        table.add_column("Start")
+    table.add_column("Due")
+
+    display_names: dict[str, str] = {}
+    for name, item in rows:
+        if name not in display_names:
+            display_names[name] = TaskliList(name=name).display_name(delimiter)
+
+        priority, priority_style = attr_display("priority", item)
+        cells: list[str | Text] = [
+            display_names[name],
+            task_cell(item, "", show_start=not planned),
+            span(priority, priority_style) if priority_style else priority,
+        ]
+        if planned:
+            start, _ = attr_display("start_date", item)
+            cells.append(start)
+        formatted, style = due_display(item)
+        cells.append(span(formatted, style) if style else formatted)
+        table.add_row(*cells)
+
+    return table

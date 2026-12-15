@@ -229,7 +229,7 @@ layers = [
     "config | query",
     "registry",
     "items | dates",
-    "attributes | ids | undo",
+    "attributes | fuzzy | ids | undo",
 ]
 
 [[tool.importlinter.contracts]]
@@ -253,7 +253,7 @@ containers = ["taskli.cli._render"]
 exhaustive = true
 layers = [
     "lists",
-    "agenda | config | details | items | messages | trash",
+    "agenda | config | details | find | items | messages | trash",
     "cells | console",
 ]
 
