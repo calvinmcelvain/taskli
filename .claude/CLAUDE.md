@@ -49,7 +49,7 @@ structure. The modules in `src/taskli/`:
 | `cli/app.py` | `main`, error handling, and dispatch |
 | `cli/parser.py` | `COMMANDS`, the parser, choosing and validating a command |
 | `cli/command.py` | `Command`, `Flag`, `Group` |
-| `cli/modifiers.py` | `MODIFIER_FLAGS` and completers |
+| `cli/modifiers.py` | `MODIFIER_FLAGS`, completers, and binding modifiers to an `-a` |
 | `cli/output.py` | Passing results to `_render` |
 | `cli/_render/console.py` | The two consoles, `print_out`, `print_err` |
 | `cli/_render/cells.py` | Cell helpers shared by the views |

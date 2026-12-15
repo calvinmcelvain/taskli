@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from taskli.commands.add import add
+from taskli.commands.add import NewItem, add
 from taskli.commands.config import set_config
 from taskli.commands.edit import edit
 from taskli.commands.history import undo
@@ -39,6 +39,9 @@ class TestUndo:
         [
             lambda config: add("work", ["new"], {}),
             lambda config: add("home.garden", ["new"], {}),
+            lambda config: add(
+                None, [NewItem("a", {}, "1"), NewItem("b", {}, "5")], {}
+            ),
             lambda config: set_list_color("work", "teal"),
             lambda config: edit("work", ["1"], {"text": "new"}),
             lambda config: batch_actions("work", undone=["2"], remove=["1"]),
@@ -54,6 +57,7 @@ class TestUndo:
         ids=[
             "add",
             "add-new-sublist",
+            "add-two-lists",
             "set-list-color",
             "edit",
             "batch-actions",

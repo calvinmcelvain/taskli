@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `-e` no longer accepts a `LIST` after the ids. In
   `tk -e 1 work -p high`, `work` is now read as an id. Put `LIST` first, or
   leave it out.
+- **Breaking:** with several `-a`, a modifier now applies to the `-a` before it.
+  It used to apply to every item, wherever it stood. `tk work -a x -a y -p high`
+  now gives `high` to `y` only, and `tk -a x -a y --under 5` nests only `y`.
+  Put the modifiers before the first `-a` (`tk work -p high -a x -a y`,
+  `tk --under 5 -a x -a y`) to get the old result. A `--tag` after an `-a`
+  adds to the shared tags, and `--due none` after an `-a` drops a shared due
+  date.
 - Confirmation lines show an id with a `#` (`✓ done #5.1 Write report (work)`).
 - A restored top-level item gets its old id back if it is still free.
 - `after_change list` prints the same item lines as `line`, then the lists.

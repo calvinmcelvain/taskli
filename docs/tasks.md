@@ -31,6 +31,16 @@ so `-e` and the other flags that take one don't need the list name.
 
 Change the default with [`default_priority`](config.md).
 
+To add several items with different settings in one call, put each modifier
+after its `-a`:
+
+```bash
+tk work -a "call bob" -p high --due fri -a "milk" -p low
+```
+
+Modifiers before the first `-a` are shared. See
+[several `-a`](reference.md#modifiers-with-several--a) for the rules.
+
 ## Tags
 
 Items carry any number of free-form tags. `--tag` is **dual-purpose**:
@@ -89,7 +99,8 @@ tk -e 7 --due
 `none` and a blank value are case-insensitive and ignore surrounding
 whitespace. The bare form exists because some Windows shells drop an
 empty-string argument, so `--due ""` can arrive as a bare `--due`. On `-a`
-these forms are accepted and do nothing: the item is added undated.
+these forms are accepted: the item is added undated, and after an `-a` they drop
+a shared due date for that item.
 
 The `Due` column turns **red** when an item is overdue and **yellow** when
 it's due today (done items are never highlighted).
@@ -169,7 +180,8 @@ To **clear** a start date and show the task again, use `-e` with `--start none`,
 tk -e 12 --start none
 ```
 
-On `-a` these forms do nothing: the task is added without a start date.
+On `-a` these forms add the task without a start date, and after an `-a` they
+drop a shared start date for that task.
 
 ## Descriptions
 
@@ -192,7 +204,7 @@ tk -e 6 --desc none
 > [!NOTE]
 > Because `none` clears, a description that is literally the word "none"
 > can't be set. On `-a` a clear value is accepted and the item is added
-> without a description.
+> without a description, dropping a shared one if it follows an `-a`.
 
 ![Details](assets/details.svg)
 
@@ -207,6 +219,15 @@ tk -a "Tag the build" --under 6         # becomes 6.2
 ```
 
 The new subtask goes in its parent's list, so `--under` needs no `LIST`.
+
+With several `-a`, put `--under` before the first one to nest every item:
+
+```bash
+tk --under 6 -a "Cut release branch" -a "Tag the build"
+```
+
+After an `-a`, it nests only that item. See
+[several `-a`](reference.md#modifiers-with-several--a).
 
 A subtask's id is its parent's id plus its position under it (`6.1`, `6.2`,
 `6.2.1`), and every id-taking flag accepts it (`tk -d 6.2`). Unlike the number

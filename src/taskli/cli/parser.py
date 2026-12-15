@@ -168,6 +168,8 @@ def _reject_multi_values(
 ) -> None:
     from ..models import registry
 
+    # set only by -a, which takes one value per item.
+    parts = getattr(args, "bound", [args])
     for name, spec in MODIFIER_FLAGS.items():
         if not spec.multi:
             continue
@@ -177,7 +179,7 @@ def _reject_multi_values(
 
         assert dest is not None  # multi specs set it.
 
-        if len(getattr(args, dest)) > 1:
+        if any(len(getattr(part, dest)) > 1 for part in parts):
             parser.error(
                 f"{command.label} takes one {spec.args[0].names[0]} value."
             )

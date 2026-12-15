@@ -15,7 +15,7 @@ bare word, so a list can be named anything, including `add` or `config`.
 
 | Flag | Purpose | Example |
 |---|---|---|
-| `-a, --add TEXT` | Add an item (repeatable). Creates the list if needed. | `tk work -a "Ship v2" -p high` |
+| `-a, --add TEXT` | Add an item (repeatable). Creates the list if needed. Modifiers after an `-a` apply to that item; see [several `-a`](#modifiers-with-several--a). | `tk work -a "Ship v2" -p high` |
 | `-d, --done ID...` | Mark items done. | `tk -d 6 7` |
 | `-i, --in-progress ID...` | Mark items in progress. | `tk -i 8` |
 | `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk -u 6` |
@@ -46,20 +46,45 @@ Modifiers layer on top of an action.
 | Modifier | Meaning |
 |---|---|
 | `-p, --priority {low,medium,high}` | Set on `-a`/`-e`; filter on the default view. |
-| `--tag TAG` (repeatable) | Set on `-a`; **replace** tags on `-e`; filter on the default view. |
+| `--tag TAG` (repeatable) | Set on `-a` (with several `-a`, it adds to the shared tags); **replace** tags on `-e`; filter on the default view. |
 | `--add-tag TAG` (repeatable) | Append tags on `-e`. Cannot be combined with `--tag`. |
-| `--due WHEN` | Set on `-a`/`-e` (one value); filter on the default view (repeatable, OR-combined). On `-e`, `none`, `""`, or a bare `--due` clears the due date (a no-op on `-a`). A bare `--due` is an error on the default view. See [due dates](tasks.md#due-dates). |
+| `--due WHEN` | Set on `-a`/`-e` (one value); filter on the default view (repeatable, OR-combined). On `-e`, `none`, `""`, or a bare `--due` clears the due date (on `-a` it adds the item undated, or drops a shared due date). A bare `--due` is an error on the default view. See [due dates](tasks.md#due-dates). |
 | `--today` | Default view only: shorthand for `--due today`. |
 | `--undated` | Default view only: shorthand for `--due none`. |
-| `--start WHEN` | Set a start date on `-a`/`-e`, with the same values as `--due`. The item is hidden until that day. On `-e`, `none`, `""`, or a bare `--start` clears it (a no-op on `-a`). See [start dates](tasks.md#start-dates). |
+| `--start WHEN` | Set a start date on `-a`/`-e`, with the same values as `--due`. The item is hidden until that day. On `-e`, `none`, `""`, or a bare `--start` clears it (on `-a` it adds the item without one, or drops a shared start date). See [start dates](tasks.md#start-dates). |
 | `--planned` | Default view only: show only not-done items that start after today, with their subtasks and parents. Combines with the other filters and `--all`. |
 | `-t, --text TEXT` | New text for `-e` (single id only). |
-| `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (a no-op on `-a`). |
-| `--under ID` | With `-a`: nest the new item under item `ID`, in that item's list if you give no `LIST`. With `-e` (single id only): nest the item under item `ID`, moving it to that item's list if needed; `--under ""` moves it to the top level. With a `LIST`, `ID` must be in it. See [subtasks](tasks.md#subtasks). |
+| `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (on `-a` it adds the item without one, or drops a shared description). |
+| `--under ID` | With `-a`: nest the new item under item `ID`, in that item's list if you give no `LIST`. With `-e` (single id only): nest the item under item `ID`, moving it to that item's list if needed; `--under ""` moves it to the top level. With a `LIST`, `ID` must be in it. With several `-a`, it nests every item only when it comes before the first `-a`. See [subtasks](tasks.md#subtasks). |
 | `--all` | Default view or `--prune`: include sublists (or every list when no `LIST`). |
 
 A modifier that doesn't apply to the chosen action is an argument error
 (exit 2), e.g. `tk -d 6 --tag urgent`.
+
+### Modifiers with several `-a`
+
+When `-a` is repeated, a modifier applies to the `-a` before it. Modifiers
+before the first `-a` are shared by every item.
+
+```bash
+tk work -a "call bob" -p high --due fri -a "milk" -p low
+tk work -p low --tag home -a "milk" -a "eggs" --due tomorrow
+```
+
+In the second call, `milk` is low priority and tagged `home`. `eggs` is also low
+and tagged `home`, and is due tomorrow.
+
+- A value after an `-a` replaces the shared one, except `--tag`, which adds to
+  the shared tags: `tk work --tag work -a "x" --tag urgent` gives `x` the tags
+  `work` and `urgent`.
+- `--under` binds the same way. `tk --under 5 -a "Cut branch" -a "Tag build"`
+  nests both items under 5. With `--under 5` last, only `Tag build` is nested.
+- A clear value (`--due none`, `--start none`, `--desc none`) after an `-a`
+  drops the shared value for that item.
+- Two `--due` in the same spot are an error (exit 2), also when both come before
+  the first `-a`.
+- Without a `LIST`, items with `--under` go to their parent's list and the rest
+  go to the default list. With a `LIST`, every `--under` id must be in it.
 
 ## `--agenda`
 
@@ -93,6 +118,7 @@ The due table leaves out items that haven't started yet, and their subtasks.
 | `tk work -a "Ship it"` | add to `work` | explicit `-a` |
 | `tk -a "x" -a "y"` | add two items to `inbox` | no `LIST` or id: `inbox`; `-a` is repeatable |
 | `tk -a "x" --under 5` | add a subtask to item 5, in its list | `--under` takes an id |
+| `tk -a "x" -p high -a "y"` | add `x` as high, `y` as medium | a modifier binds to the `-a` before it; see [several `-a`](#modifiers-with-several--a) |
 | `tk -mv later 5` | move item 5 to `later` | an id needs no `LIST` |
 | `tk -mv later` | move everything in `inbox` to `later` | no `LIST` or id: `inbox` |
 | `tk buy milk` | error (exit 2) | `buy` fills `LIST`; `milk` has nowhere to go |

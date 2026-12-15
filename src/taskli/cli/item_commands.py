@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from .command import ITEM_GROUP, Command, Flag, dotted_name, list_name
-from .modifiers import MODIFIER_FLAGS
+from .modifiers import MODIFIER_FLAGS, BindingAppend
 from .output import after_change
 
 if TYPE_CHECKING:
@@ -52,17 +52,19 @@ def _lookup_name(
 
 
 def _run_add(args: Namespace, config: "Config") -> "CommandResult | None":
-    from ..commands.add import add
+    from ..commands.add import NewItem, add
 
-    texts = [" ".join(words) for words in args.add]
-    # not a truthiness check: --under "" is a value.
-    has_id = args.under is not None
+    shared, *own = args.bound
+    items = [
+        NewItem(" ".join(words), _modifier_values(ADD.name, part), part.under)
+        for words, part in zip(args.add, own, strict=True)
+    ]
 
     return add(
-        _lookup_name(args, config, has_id),
-        texts,
-        _modifier_values(ADD.name, args),
-        parent_id=args.under,
+        _lookup_name(args, config),
+        items,
+        _modifier_values(ADD.name, shared),
+        parent_id=shared.under,
     )
 
 
@@ -199,9 +201,13 @@ ADD = Command(
             dest="add",
             kwargs={
                 "nargs": "+",
-                "action": "append",
+                "action": BindingAppend,
                 "metavar": "TEXT",
-                "help": "Add an item to LIST. Repeatable for multiple items.",
+                "help": (
+                    "Add an item to LIST. Repeatable. Modifiers after an -a"
+                    " apply to that item; modifiers before the first -a"
+                    " apply to every item."
+                ),
             },
         ),
     ),

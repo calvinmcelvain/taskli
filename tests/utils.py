@@ -2,6 +2,8 @@
 
 import json
 import os
+import subprocess
+import sys
 from contextlib import contextmanager
 from datetime import date, datetime, time
 from pathlib import Path
@@ -263,3 +265,30 @@ def failing_writes(monkeypatch, file_name):
     with monkeypatch.context() as patch:
         patch.setattr("taskli.storage.files.os.replace", fail_on_file)
         yield
+
+
+def complete_line(line: str, tmp_path: Path) -> list[str]:
+    """Return what tab completion offers at the end of a command line."""
+
+    # argcomplete ends in os._exit, so it runs in its own process.
+    out_file = tmp_path / "completions.txt"
+    result = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            "from taskli.cli import main; main()",
+        ],
+        capture_output=True,
+        env={
+            **os.environ,
+            "_ARGCOMPLETE": "1",
+            "_ARGCOMPLETE_IFS": "\n",
+            "_ARGCOMPLETE_STDOUT_FILENAME": str(out_file),
+            "COMP_LINE": line,
+            "COMP_POINT": str(len(line)),
+        },
+    )
+
+    assert result.returncode == 0, result.stderr.decode()
+
+    return out_file.read_text(encoding="utf-8").split("\n")
