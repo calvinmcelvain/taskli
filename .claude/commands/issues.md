@@ -1,6 +1,8 @@
 ---
 description: Browse open GitHub issues for this repo
 argument-hint: [search terms | label:refactor | assignee:@me]
+model: claude-haiku-5-5
+effort: low
 ---
 
 List the open issues so we can pick what to work on. Filter: **$ARGUMENTS** (all

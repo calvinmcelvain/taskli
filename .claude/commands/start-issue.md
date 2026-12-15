@@ -1,6 +1,8 @@
 ---
 description: Record the GitHub issue(s) for this work and cut the branch
 argument-hint: <issue-number> [more-issue-numbers...]
+model: claude-opus-5-5
+effort: high
 ---
 
 Start work on issue(s): **$ARGUMENTS**
@@ -130,7 +132,7 @@ outright (`.claude/**` is exempt). Run this first, every time.
    conventions in `.claude/CLAUDE.md` if the repo has one, and **must end with
    `/check`**. Nothing is checked while you write — there is no write-time hook — so
    a plan without `/check` ships unverified code. Present it with `ExitPlanMode` for
-   approval.
+   approval. The plan -> implement -> `/check` loop is capped at 3 rounds (see `/check`).
 
    **Break the plan into isolated tasks**, each written with this structure so
    parallel-dispatch eligibility is obvious at a glance:

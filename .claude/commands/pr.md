@@ -1,5 +1,7 @@
 ---
 description: Prepare a PR body and hand the push/create commands back to the user
+model: claude-haiku-5-5
+effort: low
 ---
 
 **This command never touches the remote.** `git push` and `git commit` are denied
@@ -16,17 +18,8 @@ attribution guidance. Draft both as the user would write them.
    tell the user to run `/start-issue <number>` — a PR without a linked issue is not
    allowed here.
 
-2. **Confirm `/check` is current.** Recompute the same hash `/check` stamps --
-   the file set is `find_expr` from `.claude/project.json`:
-
-   ```bash
-   FIND=$(python3 -c "import json;print(json.load(open('.claude/project.json')).get('find_expr',''))")
-   eval "$FIND" | sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1
-   ```
-
-   Compare it to `.claude/.last-check` (gitignored, written by `/check`). If the file
-   is missing, or the hash differs, stop — tell the user source has changed since
-   `/check` last passed (or `/check` has never run here) and to run it before `/pr`.
+2. **Confirm `/check` is current.** Run `python3 .claude/scripts/check.py stale`.
+   If it exits non-zero, stop and tell the user to run `/check` before `/pr`.
 
 3. **Verify the branch.** Confirm `git rev-parse --abbrev-ref HEAD` matches the
    recorded branch, and that it is not the default branch.

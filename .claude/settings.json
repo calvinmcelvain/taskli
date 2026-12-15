@@ -1,16 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "deny": [
-      "Bash(git commit)",
-      "Bash(git commit *)",
-      "Bash(git push)",
-      "Bash(git push *)",
-      "PowerShell(git commit)",
-      "PowerShell(git commit *)",
-      "PowerShell(git push)",
-      "PowerShell(git push *)"
-    ],
     "allow": [
       "Bash(git status*)",
       "Bash(git diff*)",
@@ -23,6 +13,16 @@
       "Bash(gh issue create*)",
       "Bash(gh issue edit*)",
       "Bash(python3 -m json.tool*)"
+    ],
+    "deny": [
+      "Bash(git commit)",
+      "Bash(git commit *)",
+      "Bash(git push)",
+      "Bash(git push *)",
+      "PowerShell(git commit)",
+      "PowerShell(git commit *)",
+      "PowerShell(git push)",
+      "PowerShell(git push *)"
     ]
   },
   "hooks": {
@@ -33,9 +33,9 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/issue_gate.py\" || python \"$CLAUDE_PROJECT_DIR/.claude/hooks/issue_gate.py\"",
+            "shell": "bash",
             "timeout": 15,
-            "statusMessage": "Checking issue gate...",
-            "shell": "bash"
+            "statusMessage": "Checking issue gate..."
           }
         ]
       }
@@ -46,8 +46,8 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/issue_gate.py\" --session-start || python \"$CLAUDE_PROJECT_DIR/.claude/hooks/issue_gate.py\" --session-start",
-            "timeout": 15,
-            "shell": "bash"
+            "shell": "bash",
+            "timeout": 15
           }
         ]
       },
@@ -56,8 +56,8 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow_notify.py\" || python \"$CLAUDE_PROJECT_DIR/.claude/hooks/workflow_notify.py\"",
-            "timeout": 15,
-            "shell": "bash"
+            "shell": "bash",
+            "timeout": 15
           }
         ]
       }
@@ -68,12 +68,18 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/doc_drift.py\" || python \"$CLAUDE_PROJECT_DIR/.claude/hooks/doc_drift.py\"",
+            "shell": "bash",
             "timeout": 20,
-            "statusMessage": "Checking .claude/CLAUDE.md drift...",
-            "shell": "bash"
+            "statusMessage": "Checking .claude/CLAUDE.md drift..."
           }
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "pyright-lsp@claude-plugins-official": true,
+    "caveman@caveman": true,
+    "code-simplifier@anthropic-plugin-directory": true,
+    "superpowers@anthropic-plugin-directory": true
   }
 }
