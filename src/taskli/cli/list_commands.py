@@ -35,12 +35,10 @@ def _run_delete(args: Namespace, config: "Config") -> "CommandResult | None":
 
 
 def _run_lists(args: Namespace, config: "Config") -> "CommandResult | None":
-    from .. import render
     from ..commands.lists import list_entries
+    from ._render.lists import render_list_names
 
-    render.render_list_names(
-        list_entries(), dotted_name(config.default_list, config)
-    )
+    render_list_names(list_entries(), dotted_name(config.default_list, config))
 
     return None
 

@@ -1,6 +1,6 @@
 import pytest
 
-from taskli import render
+from taskli.cli._render.messages import render_change
 from taskli.commands.result import Change
 
 
@@ -20,7 +20,7 @@ class TestChange:
         ids=["added", "nested", "moved"],
     )
     def test_summary_matches_rendered_line(self, change, capsys):
-        render.render_change(
+        render_change(
             action=change.action,
             item_id=change.item_id,
             text=change.text,

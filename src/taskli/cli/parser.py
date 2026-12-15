@@ -130,10 +130,10 @@ def resolve_command(args: argparse.Namespace) -> Command:
     # only allow one option. take first & warn.
     winner, *others = chosen
     if others:
-        from .. import render
+        from ._render.messages import render_warning
 
         ignored = ", ".join(c.group.label for c in others)
-        render.render_warning(
+        render_warning(
             f"multiple option groups given; using {winner.group.label} "
             f"('{winner.name}'), ignoring {ignored}."
         )

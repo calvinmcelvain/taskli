@@ -13,8 +13,8 @@ from rich.cells import cell_len
 from rich.console import Console
 from rich.text import Text
 
-from taskli import render
 from taskli.cli import main
+from taskli.cli._render import console as render_console
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "docs" / "assets"
 
@@ -86,8 +86,10 @@ def run(argv: list[str], console: Console) -> None:
     """Run the CLI in-process with all output routed to ``console``."""
 
     with ExitStack() as stack:
-        stack.enter_context(patch.object(render, "_console", console))
-        stack.enter_context(patch.object(render, "_err_console", console))
+        stack.enter_context(patch.object(render_console, "_console", console))
+        stack.enter_context(
+            patch.object(render_console, "_err_console", console)
+        )
         main(argv)
 
     return None

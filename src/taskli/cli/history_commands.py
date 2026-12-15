@@ -12,10 +12,10 @@ if TYPE_CHECKING:
 
 
 def _run_trash(args: Namespace, config: "Config") -> "CommandResult | None":
-    from .. import render
     from ..commands.trash import trash_entries
+    from ._render.trash import render_trash
 
-    render.render_trash(trash_entries(), config.sublist_delimiter)
+    render_trash(trash_entries(), config.sublist_delimiter)
 
     return None
 

@@ -22,12 +22,12 @@ if TYPE_CHECKING:
 def _handle_errors(func: Callable[..., int]) -> Callable[..., int]:
     @functools.wraps(func)
     def wrapper(*args: object, **kwargs: object) -> int:
-        from .. import render
+        from ._render.messages import render_error
 
         try:
             return func(*args, **kwargs)
         except TaskliError as e:
-            render.render_error(str(e))
+            render_error(str(e))
 
             return 1
 
@@ -41,12 +41,12 @@ def _show_banner(command: Command, config: "Config") -> None:
     if not (command.banner and config.show_reminders and not replays):
         return None
 
-    from .. import render
     from ..commands.agenda import check_reminders
+    from ._render.messages import render_reminder
 
     overdue, due_today = check_reminders()
     if overdue or due_today:
-        render.render_reminder(overdue, due_today)
+        render_reminder(overdue, due_today)
 
     return None
 
@@ -92,10 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(raw_argv)
 
         if args.path:
-            from .. import render
             from ..commands.session import storage_path
+            from ._render.messages import render_value
 
-            render.render_value(str(storage_path()))
+            render_value(str(storage_path()))
 
             return 0
 

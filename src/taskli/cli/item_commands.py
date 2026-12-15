@@ -133,11 +133,11 @@ def _check_edit(args: Namespace, parser: ArgumentParser) -> None:
 
 
 def _run_details(args: Namespace, config: "Config") -> "CommandResult | None":
-    from .. import render
     from ..commands.details import item_details
+    from ._render.details import render_item_details
 
     task_list, item = item_details(_lookup_name(args, config), args.details[0])
-    render.render_item_details(task_list, item, config.sublist_delimiter)
+    render_item_details(task_list, item, config.sublist_delimiter)
 
     return None
 

@@ -43,7 +43,7 @@ Drop `--check` / `--check-only` to auto-fix formatting.
 ## Layout
 
 - `src/taskli/`: the package. Dependencies flow one way,
-  `cli` → `commands` → `workspace` → `{render, storage}` → `models/` →
+  `cli` → `commands` → `workspace` → `storage` → `models/` →
   `exceptions`; see
   [`ARCHITECTURE.md`](.claude/ARCHITECTURE.md) for the rules.
 - `tests/unit/` mirrors `src/taskli/`. Tests that touch storage use the

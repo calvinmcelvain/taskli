@@ -18,18 +18,19 @@ def _check_config(args: Namespace, parser: ArgumentParser) -> None:
 
 
 def _run_config(args: Namespace, config: "Config") -> "CommandResult | None":
-    from .. import render
     from ..commands.config import set_config
+    from ._render.config import render_config
+    from ._render.messages import render_value
 
     key = args.config[0] if args.config else None
     value = args.config[1] if len(args.config) > 1 else None
 
     if key is None:
-        render.render_config(config)
+        render_config(config)
 
         return None
     if value is None:
-        render.render_value(str(config.get_value(key)))
+        render_value(str(config.get_value(key)))
 
         return None
 
