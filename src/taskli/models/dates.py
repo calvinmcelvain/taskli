@@ -63,19 +63,7 @@ MAX_AGENDA_DAYS = 36500
 
 
 def midnight(value: date) -> datetime:
-    """Return ``value`` as a datetime at that calendar day's midnight.
-
-    Parameters
-    ----------
-    value : date
-        The calendar day to normalize (a ``datetime`` is also accepted;
-        its time component is dropped).
-
-    Returns
-    -------
-    datetime
-        ``value`` with hour, minute, second, and microsecond zeroed.
-    """
+    """Return midnight of ``value``'s day; a datetime's time is dropped."""
 
     return datetime(value.year, value.month, value.day)
 
@@ -156,21 +144,7 @@ def _resolve_day(keyword: str) -> date | None:
 
 
 def parse_due_date(raw: str) -> datetime | None:
-    """Parse a due-date modifier value to a midnight datetime.
-
-    Parameters
-    ----------
-    raw : str
-        The user-supplied value, e.g. ``"tomorrow"``, ``"in 3 days"``,
-        ``"eow"``, ``"next fri"``, ``"dec 20"``, or ``"04-15-2026"``;
-        ``""`` or ``"none"`` means clear the date.
-
-    Returns
-    -------
-    datetime | None
-        The resolved calendar day at midnight (no time component), or
-        ``None`` when ``raw`` is a clear token.
-    """
+    """Parse a due-date value to a midnight datetime, or None to clear it."""
 
     if is_clear_token(raw):
         return None
@@ -194,21 +168,7 @@ def parse_due_date(raw: str) -> datetime | None:
 
 
 def parse_agenda_window(raw: str) -> str:
-    """Validate and normalize an agenda window token.
-
-    Parameters
-    ----------
-    raw : str
-        The user-supplied value, e.g. ``"today"``, ``"week"``,
-        ``"overdue"``, or a number of days from 1 to `MAX_AGENDA_DAYS`
-        as a string.
-
-    Returns
-    -------
-    str
-        The normalized token: ``"today"``, ``"week"``, ``"overdue"``,
-        or the digit string unchanged.
-    """
+    """Validate and normalize an agenda window token."""
 
     keyword = raw.strip().casefold()
     if keyword in {"today", "week", "overdue"}:

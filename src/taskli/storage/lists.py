@@ -15,9 +15,9 @@ from ..exceptions import (
 from ..hierarchy import ancestor_chain, descendant_list_names
 from ..models.attributes import Color
 from ..models.config import Config
-from ..models.paths import path_key
+from ..models.ids import id_key
+from ..models.lists import TaskliList
 from ..models.query import Sort
-from ..models.tasks import TaskliList
 from .config import load_config
 from .documents import LIST
 from .ids import list_root_ids, retire_ids
@@ -314,7 +314,7 @@ def save_list(storage_dir: Path, task_list: TaskliList) -> None:
 
     # the counter goes first, so stopping in between only skips a number. no
     # ids leave it alone, so a new empty list can be saved without the lock.
-    new_ids = {path_key(item.id)[0] for item in task_list.items}
+    new_ids = {id_key(item.id)[0] for item in task_list.items}
     retire_ids(storage_dir, new_ids | list_root_ids(path))
     LIST.write(path, task_list)
 

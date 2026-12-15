@@ -38,15 +38,11 @@ from taskli.logic import (
     last_view,
     list_entries,
     list_view,
-    mark_done,
-    mark_in_progress,
-    mark_undone,
     migrate,
     move,
     new_list,
     prune,
     record_view,
-    remove_items,
     rename,
     restore,
     set_config,
@@ -56,8 +52,9 @@ from taskli.logic import (
     undo,
 )
 from taskli.models.attributes import Color, Priority, Status
+from taskli.models.items import TaskliItem
+from taskli.models.lists import TaskliList
 from taskli.models.query import Filter
-from taskli.models.tasks import TaskliItem, TaskliList
 from taskli.models.trash import TrashEntry
 from taskli.storage.config import config_file_path, load_config
 from taskli.storage.ids import load_next_id
@@ -194,10 +191,10 @@ class TestAdd:
 
         assert load_list(taskli_env, "work.meetings").color is Color.BLUE
 
-    def test_parent_path_nests_item(self, taskli_env, config):
+    def test_parent_id_nests_item(self, taskli_env, config):
         add("work", ["parent"], {}, config)
 
-        result = add("work", ["child"], {}, config, parent_path="1")
+        result = add("work", ["child"], {}, config, parent_id="1")
 
         assert result.messages == ["added #1.1 to 'work'."]
         child = result.item_view.items[0].children[0]
@@ -211,7 +208,7 @@ class TestAdd:
 
         assert all(isinstance(c, Change) for c in result.changes)
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [
             ("added", "1", "a", "work/sub"),
             ("added", "2", "b", "work/sub"),
@@ -220,13 +217,15 @@ class TestAdd:
     def test_change_path_is_post_sort(self, taskli_env, config):
         config.default_sort = "priority"
         add("work", ["parent"], {}, config)
-        add("work", ["low"], {"priority": "low"}, config, parent_path="1")
+        add("work", ["low"], {"priority": "low"}, config, parent_id="1")
 
         result = add(
-            "work", ["high"], {"priority": "high"}, config, parent_path="1"
+            "work", ["high"], {"priority": "high"}, config, parent_id="1"
         )
 
-        assert [(c.path, c.text) for c in result.changes] == [("1.1", "high")]
+        assert [(c.item_id, c.text) for c in result.changes] == [
+            ("1.1", "high")
+        ]
 
     def test_sorted_first_keeps_new_id(self, taskli_env, config):
         config.default_sort = "priority"
@@ -249,7 +248,7 @@ class TestAdd:
 
     def test_subtask_uses_no_global_id(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
         result = add("work", ["next"], {}, config)
 
@@ -258,7 +257,7 @@ class TestAdd:
     @pytest.mark.parametrize(
         "command",
         [
-            lambda config: remove_items("work", ["2"], config),
+            lambda config: batch_actions("work", config, remove=["2"]),
             lambda config: prune("work", False, True, config),
             lambda config: delete_confirmed("work", config),
         ],
@@ -266,7 +265,7 @@ class TestAdd:
     )
     def test_never_reuses_id(self, taskli_env, config, command):
         add("work", ["a", "b"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         command(config)
 
         result = add("home", ["c"], {}, config)
@@ -276,9 +275,9 @@ class TestAdd:
     @pytest.mark.parametrize(
         "command",
         [
-            lambda config: remove_items("work", ["2"], config),
+            lambda config: batch_actions("work", config, remove=["2"]),
             lambda config: prune("work", False, True, config),
-            lambda config: edit("work", ["2"], {}, config, parent_path="1"),
+            lambda config: edit("work", ["2"], {}, config, parent_id="1"),
             lambda config: delete_confirmed("work", config),
         ],
         ids=["removed", "pruned", "nested", "deleted"],
@@ -287,7 +286,7 @@ class TestAdd:
         self, taskli_env, config, command
     ):
         add("work", ["a", "b"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         (taskli_env / ".taskli.next-id").unlink()
         command(config)
 
@@ -298,11 +297,11 @@ class TestAdd:
 
         assert result.messages == ["added #3 to 'home'."]
 
-    def test_parent_path_finds_list(self, taskli_env, config):
+    def test_parent_id_finds_list(self, taskli_env, config):
         add("work", ["a"], {}, config)
         add("home", ["b"], {}, config)
 
-        result = add(None, ["child"], {}, config, parent_path="2")
+        result = add(None, ["child"], {}, config, parent_id="2")
 
         assert result.messages == ["added #2.1 to 'home'."]
         assert result.item_view.name == "home"
@@ -314,7 +313,7 @@ class TestAdd:
         before = file_contents(taskli_env)
 
         with pytest.raises(ItemNotFoundError, match="no item with id 9\\.$"):
-            add(None, ["child"], {}, config, parent_path="9")
+            add(None, ["child"], {}, config, parent_id="9")
 
         assert file_contents(taskli_env) == before
 
@@ -342,17 +341,17 @@ class TestEdit:
         result = edit("work", ["1"], {"text": "new"}, config)
 
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("updated", "1", "new", "work")]
         assert load_list(taskli_env, "work").items[0].text == "new"
 
-    def test_parent_path_change_has_nested_path(self, taskli_env, config):
+    def test_parent_id_change_has_nested_id(self, taskli_env, config):
         add("work", ["a", "b"], {}, config)
 
-        result = edit("work", ["2"], {"text": "b2"}, config, parent_path="1")
+        result = edit("work", ["2"], {"text": "b2"}, config, parent_id="1")
 
         assert result.messages == ["updated #1.1 in 'work'."]
-        assert [(c.path, c.text) for c in result.changes] == [("1.1", "b2")]
+        assert [(c.item_id, c.text) for c in result.changes] == [("1.1", "b2")]
 
     def test_several_ids_keep_user_order(self, taskli_env, config):
         add("work", ["a", "b", "c"], {}, config)
@@ -365,7 +364,7 @@ class TestEdit:
             "updated #3 in 'work'.",
             "updated #1 in 'work'.",
         ]
-        assert [(c.action, c.path, c.text) for c in result.changes] == [
+        assert [(c.action, c.item_id, c.text) for c in result.changes] == [
             ("updated", "3", "c"),
             ("updated", "1", "a"),
         ]
@@ -469,10 +468,10 @@ class TestEdit:
         config.sublist_delimiter = "/"
         add("work.sub", ["a"], {}, config)
         add("home", ["parent"], {}, config)
-        add("home", ["first"], {}, config, parent_path="2")
-        mark_done("work.sub", ["1"], config)
+        add("home", ["first"], {}, config, parent_id="2")
+        batch_actions("work.sub", config, done=["1"])
 
-        result = edit(None, ["1"], {"text": "new"}, config, parent_path="2")
+        result = edit(None, ["1"], {"text": "new"}, config, parent_id="2")
 
         assert result.exit_code == 0
         assert result.warnings == [
@@ -480,7 +479,7 @@ class TestEdit:
         ]
         assert result.messages == ["updated #2.1 in 'home'."]
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("updated", "2.1", "new", "home")]
         assert [view.name for view in result.tree_view] == ["home", "work.sub"]
         assert load_list(taskli_env, "work.sub").items == []
@@ -498,7 +497,7 @@ class TestEdit:
 
         with failing_writes(monkeypatch, "work.json"):
             with pytest.raises(OSError, match="disk full"):
-                edit(None, ["1"], {}, config, parent_path="2")
+                edit(None, ["1"], {}, config, parent_id="2")
 
         assert ids_and_texts(taskli_env, "work") == [("1", "a")]
         [parent] = load_list(taskli_env, "home").items
@@ -506,14 +505,14 @@ class TestEdit:
 
     def test_nested_id_is_retired(self, taskli_env, config):
         add("work", ["a", "b"], {}, config)
-        edit(None, ["2"], {}, config, parent_path="1")
+        edit(None, ["2"], {}, config, parent_id="1")
 
         result = add("work", ["c"], {}, config)
 
         assert result.messages == ["added #3 to 'work'."]
 
     @pytest.mark.parametrize(
-        ("list_name", "parent_path", "error"),
+        ("list_name", "parent_id", "error"),
         [
             ("work", "2", ItemNotFoundError),
             (None, "99", ItemNotFoundError),
@@ -522,30 +521,30 @@ class TestEdit:
         ids=["outside-named-list", "missing", "ambiguous"],
     )
     def test_bad_parent_changes_nothing(
-        self, taskli_env, config, list_name, parent_path, error
+        self, taskli_env, config, list_name, parent_id, error
     ):
         add("work", ["a"], {}, config)
         add("home", ["b"], {}, config)
         copy_file(taskli_env, "home", "away")
         before = file_contents(taskli_env)
 
-        with pytest.raises(error, match=f"id {parent_path}\\b"):
+        with pytest.raises(error, match=f"id {parent_id}\\b"):
             edit(
                 list_name,
                 ["1"],
                 {"text": "new"},
                 config,
-                parent_path=parent_path,
+                parent_id=parent_id,
             )
 
         assert file_contents(taskli_env) == before
 
     def test_unnested_subtask_gets_new_id(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
         add("home", ["other"], {}, config)
 
-        result = edit(None, ["1.1"], {}, config, parent_path="")
+        result = edit(None, ["1.1"], {}, config, parent_id="")
 
         assert result.messages == ["updated #3 in 'work'."]
         assert result.item_view.items[0].children == []
@@ -558,7 +557,7 @@ class TestEdit:
         add("work", ["a"], {}, config)
         add("work", ["b"], {}, config)
 
-        result = edit("work", ["1"], {}, config, parent_path="")
+        result = edit("work", ["1"], {}, config, parent_id="")
 
         assert result.messages == ["updated #1 in 'work'."]
         assert ids_and_texts(taskli_env, "work") == [("1", "a"), ("2", "b")]
@@ -568,7 +567,7 @@ class TestMarkDone:
     def test_marks_and_returns_view(self, taskli_env, config):
         add("work", ["task"], {}, config)
 
-        result = mark_done("work", ["1"], config)
+        result = batch_actions("work", config, done=["1"])
 
         assert result.exit_code == 0
         assert result.messages == ["marked #1 done in 'work'."]
@@ -577,7 +576,7 @@ class TestMarkDone:
     def test_missing_id_taints_exit_and_warns(self, taskli_env, config):
         add("work", ["task"], {}, config)
 
-        result = mark_done("work", ["1", "99"], config)
+        result = batch_actions("work", config, done=["1", "99"])
 
         assert result.exit_code == 1
         assert result.messages == ["marked #1 done in 'work'."]
@@ -586,9 +585,9 @@ class TestMarkDone:
 
     def test_marks_nested_path_partial_success(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
-        result = mark_done("work", ["1.1", "1.9"], config)
+        result = batch_actions("work", config, done=["1.1", "1.9"])
 
         assert result.exit_code == 1
         assert result.messages == ["marked #1.1 done in 'work'."]
@@ -597,9 +596,9 @@ class TestMarkDone:
 
     def test_marks_ancestor_and_descendant_both(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
-        result = mark_done("work", ["1", "1.1"], config)
+        result = batch_actions("work", config, done=["1", "1.1"])
 
         assert result.exit_code == 0
         assert result.messages == [
@@ -614,9 +613,9 @@ class TestMarkDone:
 class TestMarkUndone:
     def test_resets_status_to_todo(self, taskli_env, config):
         add("work", ["task"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
 
-        result = mark_undone("work", ["1"], config)
+        result = batch_actions("work", config, undone=["1"])
 
         assert result.item_view.items[0].status is Status.TODO
 
@@ -625,7 +624,7 @@ class TestMarkInProgress:
     def test_sets_status(self, taskli_env, config):
         add("work", ["task"], {}, config)
 
-        result = mark_in_progress("work", ["1"], config)
+        result = batch_actions("work", config, in_progress=["1"])
 
         assert result.item_view.items[0].status is Status.IN_PROGRESS
 
@@ -634,7 +633,7 @@ class TestRemoveItems:
     def test_removes_named_ids(self, taskli_env, config):
         add("work", ["a", "b", "c"], {}, config)
 
-        result = remove_items("work", ["1", "2"], config)
+        result = batch_actions("work", config, remove=["1", "2"])
 
         assert result.exit_code == 0
         assert [item.text for item in result.item_view.items] == ["c"]
@@ -642,16 +641,16 @@ class TestRemoveItems:
     def test_missing_id_taints_exit(self, taskli_env, config):
         add("work", ["a"], {}, config)
 
-        result = remove_items("work", ["99"], config)
+        result = batch_actions("work", config, remove=["99"])
 
         assert result.exit_code == 1
         assert len(result.warnings) == 1
 
     def test_removes_nested_path(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
-        result = remove_items("work", ["1.1"], config)
+        result = batch_actions("work", config, remove=["1.1"])
 
         assert result.exit_code == 0
         assert result.messages == ["removed #1.1 from 'work'."]
@@ -660,7 +659,7 @@ class TestRemoveItems:
     def test_non_adjacent_ids_keep_user_order(self, taskli_env, config):
         add("work", ["a", "b", "c", "d"], {}, config)
 
-        result = remove_items("work", ["1", "3"], config)
+        result = batch_actions("work", config, remove=["1", "3"])
 
         assert result.exit_code == 0
         assert [item.text for item in result.item_view.items] == ["b", "d"]
@@ -672,7 +671,7 @@ class TestRemoveItems:
     def test_duplicate_id_acts_once(self, taskli_env, config):
         add("work", ["a", "b", "c"], {}, config)
 
-        result = remove_items("work", ["1", "1"], config)
+        result = batch_actions("work", config, remove=["1", "1"])
 
         assert result.exit_code == 0
         assert [item.text for item in result.item_view.items] == ["b", "c"]
@@ -681,9 +680,9 @@ class TestRemoveItems:
 
     def test_ancestor_covers_descendant(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
-        result = remove_items("work", ["1", "1.1"], config)
+        result = batch_actions("work", config, remove=["1", "1.1"])
 
         assert result.exit_code == 0
         assert result.messages == ["removed #1 from 'work'."]
@@ -692,9 +691,9 @@ class TestRemoveItems:
 
     def test_ancestor_covers_descendant_reverse(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
-        result = remove_items("work", ["1.1", "1"], config)
+        result = batch_actions("work", config, remove=["1.1", "1"])
 
         assert result.exit_code == 0
         assert result.messages == ["removed #1 from 'work'."]
@@ -703,9 +702,9 @@ class TestRemoveItems:
     def test_subtree_goes_to_trash(self, taskli_env, config):
         add("work", ["a"], {}, config)
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="2")
+        add("work", ["child"], {}, config, parent_id="2")
 
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["2"])
 
         [entry] = trash_entries()
         assert entry.item.id == "2"
@@ -718,10 +717,10 @@ class TestRemoveItems:
 
     def test_trash_keeps_pre_removal_paths(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["a", "b", "c", "d"], {}, config, parent_path="1")
+        add("work", ["a", "b", "c", "d"], {}, config, parent_id="1")
 
-        remove_items("work", ["1.1", "1.3"], config)
-        remove_items("work", ["1.1"], config)
+        batch_actions("work", config, remove=["1.1", "1.3"])
+        batch_actions("work", config, remove=["1.1"])
 
         assert [(e.item.id, e.item.text) for e in trash_entries()] == [
             ("1.1", "b"),
@@ -732,14 +731,14 @@ class TestRemoveItems:
     def test_other_items_keep_ids(self, taskli_env, config):
         add("work", ["a", "b", "c"], {}, config)
 
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
 
         assert ids_and_texts(taskli_env, "work") == [("2", "b"), ("3", "c")]
 
     def test_missing_id_writes_no_trash(self, taskli_env, config):
         add("work", ["a"], {}, config)
 
-        remove_items("work", ["99"], config)
+        batch_actions("work", config, remove=["99"])
 
         assert not trash_file_path(taskli_env).exists()
 
@@ -750,7 +749,7 @@ class TestRemoveItems:
         trash_file_path(taskli_env).write_text("not json")
 
         with pytest.raises(CorruptedTrashFileError):
-            remove_items("work", ["1"], config)
+            batch_actions("work", config, remove=["1"])
 
         assert list_path.read_text() == before
 
@@ -762,8 +761,8 @@ class TestTrashEntries:
     def test_newest_removal_first(self, taskli_env, config):
         add("work", ["a"], {}, config)
         add("home", ["b"], {}, config)
-        remove_items("work", ["1"], config)
-        remove_items("home", ["2"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("home", config, remove=["2"])
 
         entries = trash_entries()
 
@@ -775,12 +774,12 @@ class TestTrashEntries:
 
     def test_expired_entry_kept_until_next_write(self, taskli_env, config):
         add("work", ["old", "new"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         age_trash(taskli_env, 31)
 
         assert trashed_texts() == ["old"]
 
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["2"])
 
         assert trashed_texts() == ["new"]
 
@@ -788,10 +787,10 @@ class TestTrashEntries:
         self, taskli_env, config
     ):
         add("work", ["new", "old"], {}, config)
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["2"])
         age_trash(taskli_env, 31)
         (taskli_env / ".taskli.next-id").unlink()
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         assert trashed_texts() == ["new"]
 
         result = add("work", ["c"], {}, config)
@@ -801,10 +800,10 @@ class TestTrashEntries:
     def test_zero_retention_keeps_entries(self, taskli_env, config):
         config.trash_retention_days = 0
         add("work", ["old", "new"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         age_trash(taskli_env, 1000)
 
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["2"])
 
         assert trashed_texts() == ["new", "old"]
 
@@ -818,11 +817,11 @@ class TestRestore:
             "description": "the details",
         }
         add("work", ["parent"], modifiers, config)
-        add("work", ["child"], {}, config, parent_path="1")
-        mark_in_progress("work", ["1"], config)
-        mark_done("work", ["1.1"], config)
+        add("work", ["child"], {}, config, parent_id="1")
+        batch_actions("work", config, in_progress=["1"])
+        batch_actions("work", config, done=["1.1"])
         [original] = load_list(taskli_env, "work").items
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
 
         restore(["1"], config)
 
@@ -842,7 +841,7 @@ class TestRestore:
     def test_reports_and_empties_trash(self, taskli_env, config):
         config.sublist_delimiter = "/"
         add("work.sub", ["a"], {}, config)
-        remove_items("work.sub", ["1"], config)
+        batch_actions("work.sub", config, remove=["1"])
 
         result = restore(["1"], config)
 
@@ -851,21 +850,21 @@ class TestRestore:
         assert result.warnings == []
         assert result.messages == ["restored #1 to 'work/sub'."]
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("restored", "1", "a", "work/sub")]
         assert [tl.name for tl in result.tree_view] == ["work.sub"]
         assert trash_entries() == []
 
     def test_finds_renumbered_parent(self, taskli_env, config):
         add("work", ["root"], {}, config)
-        add("work", ["first", "parent"], {}, config, parent_path="1")
-        add("work", ["child"], {}, config, parent_path="1.2")
-        remove_items("work", ["1.2.1"], config)
-        remove_items("work", ["1.1"], config)
+        add("work", ["first", "parent"], {}, config, parent_id="1")
+        add("work", ["child"], {}, config, parent_id="1.2")
+        batch_actions("work", config, remove=["1.2.1"])
+        batch_actions("work", config, remove=["1.1"])
 
         result = restore(["2"], config)
 
-        assert [(c.path, c.text) for c in result.changes] == [
+        assert [(c.item_id, c.text) for c in result.changes] == [
             ("1.1.1", "child")
         ]
         [root] = load_list(taskli_env, "work").items
@@ -876,7 +875,7 @@ class TestRestore:
     def test_item_gets_old_id_back(self, taskli_env, config):
         add("work", ["a"], {}, config)
         add("work", ["b"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         add("work", ["c"], {}, config)
 
         result = restore(["1"], config)
@@ -890,7 +889,7 @@ class TestRestore:
 
     def test_used_id_is_replaced(self, taskli_env, config):
         add("work", ["a"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         home = TaskliList(name="home")
         add_item(home, "other", item_id="1")
         save_list(taskli_env, home)
@@ -904,12 +903,12 @@ class TestRestore:
     def test_id_shared_in_one_call_is_replaced(self, taskli_env, config):
         add("work", ["a"], {}, config)
         copy_file(taskli_env, "work", "home")
-        remove_items("work", ["1"], config)
-        remove_items("home", ["1"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("home", config, remove=["1"])
 
         result = restore(["1", "2"], config)
 
-        assert [(c.path, c.list_name) for c in result.changes] == [
+        assert [(c.item_id, c.list_name) for c in result.changes] == [
             ("1", "home"),
             ("2", "work"),
         ]
@@ -921,7 +920,7 @@ class TestRestore:
 
         result = restore(["1", "2"], config)
 
-        assert [(c.path, c.text) for c in result.changes] == [
+        assert [(c.item_id, c.text) for c in result.changes] == [
             ("4", "plan the offsite"),
             ("1.2", "announce the release"),
         ]
@@ -931,13 +930,15 @@ class TestRestore:
 
     def test_parent_gone_goes_to_top_level(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
-        remove_items("work", ["1.1"], config)
-        remove_items("work", ["1"], config)
+        add("work", ["child"], {}, config, parent_id="1")
+        batch_actions("work", config, remove=["1.1"])
+        batch_actions("work", config, remove=["1"])
 
         result = restore(["2"], config)
 
-        assert [(c.path, c.text) for c in result.changes] == [("2", "child")]
+        assert [(c.item_id, c.text) for c in result.changes] == [
+            ("2", "child")
+        ]
         assert trashed_texts() == ["parent"]
 
     @pytest.mark.parametrize(
@@ -947,13 +948,13 @@ class TestRestore:
     )
     def test_parent_and_child_end_up_nested(self, taskli_env, config, numbers):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
-        remove_items("work", ["1.1"], config)
-        remove_items("work", ["1"], config)
+        add("work", ["child"], {}, config, parent_id="1")
+        batch_actions("work", config, remove=["1.1"])
+        batch_actions("work", config, remove=["1"])
 
         result = restore(numbers, config)
 
-        assert [(c.path, c.text) for c in result.changes] == [
+        assert [(c.item_id, c.text) for c in result.changes] == [
             ("1", "parent"),
             ("1.1", "child"),
         ]
@@ -962,7 +963,7 @@ class TestRestore:
 
     def test_unknown_number_writes_nothing(self, taskli_env, config):
         add("work", ["a", "b"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         age_trash(taskli_env, 31)
         paths = [
             list_file_path(taskli_env, "work"),
@@ -981,7 +982,7 @@ class TestRestore:
 
     def test_unknown_number_among_valid_warns(self, taskli_env, config):
         add("work", ["a"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
 
         result = restore(["9", "1"], config)
 
@@ -993,7 +994,7 @@ class TestRestore:
 
     def test_recreates_deleted_list(self, taskli_env, config):
         add("work.sub", ["a"], {}, config)
-        remove_items("work.sub", ["1"], config)
+        batch_actions("work.sub", config, remove=["1"])
         delete_confirmed("work", config)
 
         restore(["1"], config)
@@ -1006,13 +1007,13 @@ class TestRestore:
         add("work", ["a"], {}, config)
         add("work", ["b"], {}, config)
         add("home", ["c"], {}, config)
-        remove_items("work", ["1", "2"], config)
-        remove_items("home", ["3"], config)
+        batch_actions("work", config, remove=["1", "2"])
+        batch_actions("home", config, remove=["3"])
 
         result = restore(["1", "2", "3"], config)
 
         assert [tl.name for tl in result.tree_view] == ["home", "work"]
-        assert [(c.path, c.text, c.list_name) for c in result.changes] == [
+        assert [(c.item_id, c.text, c.list_name) for c in result.changes] == [
             ("3", "c", "home"),
             ("1", "a", "work"),
             ("2", "b", "work"),
@@ -1024,11 +1025,11 @@ class TestRestore:
         config.default_sort = "priority"
         add("work", ["low task"], {"priority": "low"}, config)
         add("work", ["high task"], {"priority": "high"}, config)
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["2"])
 
         result = restore(["1"], config)
 
-        assert [(c.path, c.text) for c in result.changes] == [
+        assert [(c.item_id, c.text) for c in result.changes] == [
             ("2", "high task")
         ]
         items = load_list(taskli_env, "work").items
@@ -1037,8 +1038,8 @@ class TestRestore:
     def test_follows_renamed_list(self, taskli_env, config):
         add("work", ["a"], {}, config)
         add("work.sub", ["b"], {}, config)
-        remove_items("work", ["1"], config)
-        remove_items("work.sub", ["2"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("work.sub", config, remove=["2"])
         rename("work", "office", config)
 
         restore(["1", "2"], config)
@@ -1051,7 +1052,7 @@ class TestRestore:
 
     def test_expired_entry_restores_and_purges_rest(self, taskli_env, config):
         add("work", ["a", "b"], {}, config)
-        remove_items("work", ["1", "2"], config)
+        batch_actions("work", config, remove=["1", "2"])
         age_trash(taskli_env, 31)
 
         result = restore(["1"], config)
@@ -1063,8 +1064,8 @@ class TestRestore:
     def test_one_list_in_two_spellings(self, case_insensitive_env, config):
         add("work", ["a"], {}, config)
         add("work", ["b"], {}, config)
-        remove_items("work", ["1"], config)
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("work", config, remove=["2"])
         relabel_newest_entry(case_insensitive_env, "Work")
 
         result = restore(["1", "2"], config)
@@ -1079,8 +1080,8 @@ class TestRestore:
         add("work", ["a"], {}, config)
         add("work", ["b"], {}, config)
         link_list(taskli_env, "home", "work")
-        remove_items("work", ["1"], config)
-        remove_items("work", ["2"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("work", config, remove=["2"])
         relabel_newest_entry(taskli_env, "home")
 
         result = restore(["1", "2"], config)
@@ -1122,7 +1123,7 @@ class TestBatchActions:
 
     def test_ancestor_removal_after_descendant_mark(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
         result = batch_actions("work", config, done=["1.1"], remove=["1"])
 
@@ -1148,7 +1149,7 @@ class TestBatchActions:
         result = batch_actions("work", config, remove=["1", "2"])
 
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [
             ("removed", "1", "a", "work"),
             ("removed", "2", "b", "work"),
@@ -1156,13 +1157,13 @@ class TestBatchActions:
 
     def test_mark_changes_carry_labels(self, taskli_env, config):
         add("work", ["a", "b", "c"], {}, config)
-        mark_done("work", ["3"], config)
+        batch_actions("work", config, done=["3"])
 
         result = batch_actions(
             "work", config, done=["1"], in_progress=["2"], undone=["3"]
         )
 
-        assert [(c.action, c.path, c.text) for c in result.changes] == [
+        assert [(c.action, c.item_id, c.text) for c in result.changes] == [
             ("done", "1", "a"),
             ("in progress", "2", "b"),
             ("not done", "3", "c"),
@@ -1173,11 +1174,13 @@ class TestBatchActions:
 
         result = batch_actions("work", config, done=["1", "99"])
 
-        assert [(c.action, c.path) for c in result.changes] == [("done", "1")]
+        assert [(c.action, c.item_id) for c in result.changes] == [
+            ("done", "1")
+        ]
 
     def test_trash_keeps_mark_from_same_call(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
         batch_actions("work", config, done=["1.1"], remove=["1"])
 
@@ -1232,7 +1235,7 @@ class TestBatchActions:
 
         assert result.exit_code == 1
         assert result.warnings == ["no item with id 99."]
-        assert [(c.action, c.path) for c in result.changes] == [
+        assert [(c.action, c.item_id) for c in result.changes] == [
             ("done", "1"),
             ("removed", "2"),
         ]
@@ -1262,7 +1265,7 @@ class TestLookup:
         add("work", ["a"], {}, config)
         add("home", ["b"], {}, config)
 
-        result = mark_done("work", ["2"], config)
+        result = batch_actions("work", config, done=["2"])
 
         assert result.exit_code == 1
         assert result.warnings == ["no item with id 2 in list 'work'."]
@@ -1275,14 +1278,14 @@ class TestLookup:
         copy_file(taskli_env, "work", "home")
         add("other", ["b"], {}, config)
 
-        result = mark_done(None, ["1", "2"], config)
+        result = batch_actions(None, config, done=["1", "2"])
 
         assert result.exit_code == 1
         assert result.warnings == [
             "id 1 is in more than one list ('home', 'work'); "
             "give LIST to pick one."
         ]
-        assert [(c.path, c.list_name) for c in result.changes] == [
+        assert [(c.item_id, c.list_name) for c in result.changes] == [
             ("2", "other")
         ]
 
@@ -1290,7 +1293,7 @@ class TestLookup:
         add("work", ["a"], {}, config)
         copy_file(taskli_env, "work", "home")
 
-        result = mark_done("home", ["1"], config)
+        result = batch_actions("home", config, done=["1"])
 
         assert result.messages == ["marked #1 done in 'home'."]
         [work_item] = load_list(taskli_env, "work").items
@@ -1301,9 +1304,9 @@ class TestLookup:
     @pytest.mark.parametrize(
         "command",
         [
-            lambda config: add(None, ["new"], {}, config, parent_path="99"),
+            lambda config: add(None, ["new"], {}, config, parent_id="99"),
             lambda config: edit(None, ["1", "99"], {"text": "new"}, config),
-            lambda config: edit(None, ["1"], {}, config, parent_path="99"),
+            lambda config: edit(None, ["1"], {}, config, parent_id="99"),
             lambda config: batch_actions(
                 None, config, done=["99"], remove=["1"]
             ),
@@ -1342,7 +1345,7 @@ class TestLookup:
         add("work", ["a"], {}, config)
         (taskli_env / "broken.json").write_text(contents)
 
-        result = mark_done(None, ["1"], config)
+        result = batch_actions(None, config, done=["1"])
 
         assert result.exit_code == 0
         assert result.warnings == []
@@ -1351,7 +1354,7 @@ class TestLookup:
         add("work", ["a"], {}, config)
         (taskli_env / "broken.json").write_text("not json")
 
-        result = mark_done(None, ["1", "99"], config)
+        result = batch_actions(None, config, done=["1", "99"])
 
         assert result.exit_code == 1
         assert result.messages == ["marked #1 done in 'work'."]
@@ -1364,14 +1367,14 @@ class TestLookup:
         add("work", ["a"], {}, config)
         (taskli_env / "broken.json").write_text("not json")
 
-        result = mark_done("work", ["99"], config)
+        result = batch_actions("work", config, done=["99"])
 
         assert result.warnings == ["no item with id 99 in list 'work'."]
 
     @pytest.mark.parametrize(
         "command",
         [
-            lambda config: add(None, ["new"], {}, config, parent_path="99"),
+            lambda config: add(None, ["new"], {}, config, parent_id="99"),
             lambda config: edit(None, ["99"], {"text": "new"}, config),
             lambda config: item_details(None, "99"),
         ],
@@ -1392,7 +1395,7 @@ class TestLookup:
         add("home", ["b"], {}, config)
         block_reads(monkeypatch, "home.json")
 
-        result = mark_done(None, ["1", "2"], config)
+        result = batch_actions(None, config, done=["1", "2"])
 
         assert result.messages == ["marked #1 done in 'work'."]
         assert result.warnings == [
@@ -1404,20 +1407,20 @@ class TestLookup:
     def test_id_shared_in_one_list_warns(self, taskli_env, config, list_name):
         save_shared_id(taskli_env)
 
-        result = mark_done(list_name, ["1", "2"], config)
+        result = batch_actions(list_name, config, done=["1", "2"])
 
         assert result.exit_code == 1
         assert result.warnings == [
             "id 1 is used more than once in list 'work'; "
             "give each item its own id in the list's file."
         ]
-        assert [(c.path, c.text) for c in result.changes] == [("2", "c")]
+        assert [(c.item_id, c.text) for c in result.changes] == [("2", "c")]
 
     @pytest.mark.parametrize("list_name", ["work", None])
     @pytest.mark.parametrize(
         "command",
         [
-            lambda name, config: add(name, ["x"], {}, config, parent_path="1"),
+            lambda name, config: add(name, ["x"], {}, config, parent_id="1"),
             lambda name, config: edit(name, ["1"], {"text": "x"}, config),
             lambda name, config: edit(name, ["2"], {}, config, "1"),
             lambda name, config: item_details(name, "1"),
@@ -1466,7 +1469,7 @@ class TestMove:
 
     def test_nested_path_partial_success(self, taskli_env, config):
         add("src", ["parent"], {}, config)
-        add("src", ["child"], {}, config, parent_path="1")
+        add("src", ["child"], {}, config, parent_id="1")
 
         result = move("src", "dst", ["1.1", "1.9"], config)
 
@@ -1480,7 +1483,7 @@ class TestMove:
 
     def test_ancestor_and_child_moves_once(self, taskli_env, config):
         add("src", ["parent"], {}, config)
-        add("src", ["child"], {}, config, parent_path="1")
+        add("src", ["child"], {}, config, parent_id="1")
 
         result = move("src", "dst", ["1", "1.1"], config)
 
@@ -1501,12 +1504,12 @@ class TestMove:
 
         assert result.messages == ["moved #2 from 'src' to 'dst/sub'."]
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("moved", "2", "task", "dst/sub")]
 
     def test_keeps_id_and_status(self, taskli_env, config):
         add("src", ["task"], {}, config)
-        mark_done("src", ["1"], config)
+        batch_actions("src", config, done=["1"])
         [original] = load_list(taskli_env, "src").items
 
         move(None, "dst", ["1"], config)
@@ -1518,7 +1521,7 @@ class TestMove:
 
     def test_subtask_gets_new_id(self, taskli_env, config):
         add("src", ["parent"], {}, config)
-        add("src", ["a", "b"], {}, config, parent_path="1")
+        add("src", ["a", "b"], {}, config, parent_id="1")
 
         result = move(None, "dst", ["1.1", "1.2"], config)
 
@@ -1553,11 +1556,11 @@ class TestMove:
     @pytest.mark.parametrize("list_name", ["src", None])
     def test_within_one_list(self, taskli_env, config, list_name):
         add("src", ["a", "b"], {}, config)
-        add("src", ["child"], {}, config, parent_path="1")
+        add("src", ["child"], {}, config, parent_id="1")
 
         result = move(list_name, "src", ["2", "1.1"], config)
 
-        assert [(c.path, c.text) for c in result.changes] == [
+        assert [(c.item_id, c.text) for c in result.changes] == [
             ("2", "b"),
             ("3", "child"),
         ]
@@ -1666,7 +1669,7 @@ class TestCopy:
 
     def test_copies_nested_path_partial_success(self, taskli_env, config):
         add("src", ["parent"], {}, config)
-        add("src", ["child"], {}, config, parent_path="1")
+        add("src", ["child"], {}, config, parent_id="1")
 
         result = copy("src", "dst", ["1.1", "1.9"], config)
 
@@ -1677,7 +1680,7 @@ class TestCopy:
 
     def test_ancestor_and_child_copies_once(self, taskli_env, config):
         add("src", ["parent"], {}, config)
-        add("src", ["child"], {}, config, parent_path="1")
+        add("src", ["child"], {}, config, parent_id="1")
 
         result = copy("src", "dst", ["1", "1.1"], config)
 
@@ -1694,7 +1697,7 @@ class TestCopy:
         result = copy("src", "dst", ["2"], config)
 
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("copied", "3", "task", "dst")]
 
     def test_copies_from_several_lists(self, taskli_env, config):
@@ -1714,8 +1717,8 @@ class TestCopy:
 
     def test_within_one_list(self, taskli_env, config):
         add("src", ["a"], {}, config)
-        add("src", ["child"], {}, config, parent_path="1")
-        mark_done("src", ["1"], config)
+        add("src", ["child"], {}, config, parent_id="1")
+        batch_actions("src", config, done=["1"])
 
         copy(None, "src", ["1"], config)
 
@@ -1738,7 +1741,7 @@ class TestCopy:
 class TestPrune:
     def test_returns_tree_view_and_message(self, taskli_env, config):
         add("work", ["task"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
 
         result = prune("work", False, True, config)
 
@@ -1748,7 +1751,7 @@ class TestPrune:
 
     def test_silent_omits_tree_view(self, taskli_env, config):
         add("work", ["task"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         config.silent_prune = True
 
         result = prune("work", False, True, config)
@@ -1759,9 +1762,9 @@ class TestPrune:
 
     def test_silent_all_omits_tree_view(self, taskli_env, config):
         add("work", ["task"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         add("work.sub", ["child"], {}, config)
-        mark_done("work.sub", ["2"], config)
+        batch_actions("work.sub", config, done=["2"])
         config.silent_prune = True
 
         result = prune("work", True, True, config)
@@ -1772,12 +1775,12 @@ class TestPrune:
 
     def test_changes_keep_pre_prune_paths(self, taskli_env, config):
         add("work", ["a", "b", "c"], {}, config)
-        mark_done("work", ["1", "3"], config)
+        batch_actions("work", config, done=["1", "3"])
 
         result = prune("work", False, True, config)
 
         assert [
-            (c.action, c.path, c.text, c.list_name) for c in result.changes
+            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [
             ("pruned", "1", "a", "work"),
             ("pruned", "3", "c", "work"),
@@ -1787,8 +1790,8 @@ class TestPrune:
         config.prune_to_trash = True
         add("inbox", ["a"], {}, config)
         add("work", ["b"], {}, config)
-        mark_done("inbox", ["1"], config)
-        mark_done("work", ["2"], config)
+        batch_actions("inbox", config, done=["1"])
+        batch_actions("work", config, done=["2"])
 
         result = prune("inbox", True, False, config)
 
@@ -1803,7 +1806,7 @@ class TestPrune:
     def test_all_prunes_symlinked_list_once(self, taskli_env, config):
         config.prune_to_trash = True
         add("work", ["a"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         link_list(taskli_env, "home", "work")
 
         result = prune("inbox", True, False, config)
@@ -1819,7 +1822,7 @@ class TestPrune:
     ):
         config.prune_to_trash = True
         add("notes", ["a"], {}, config)
-        mark_done("notes", ["1"], config)
+        batch_actions("notes", config, done=["1"])
 
         result = prune("Notes", True, False, config)
 
@@ -1830,7 +1833,7 @@ class TestPrune:
 
     def test_skips_trash_by_default(self, taskli_env, config):
         add("work", ["task"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
 
         prune("work", False, True, config)
 
@@ -1840,8 +1843,8 @@ class TestPrune:
         config.prune_to_trash = True
         add("work", ["open"], {}, config)
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="2")
-        mark_done("work", ["2", "2.1"], config)
+        add("work", ["child"], {}, config, parent_id="2")
+        batch_actions("work", config, done=["2", "2.1"])
 
         result = prune("work", False, True, config)
 
@@ -1856,8 +1859,8 @@ class TestPrune:
     def test_nested_item_restores_under_parent(self, taskli_env, config):
         config.prune_to_trash = True
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
-        mark_done("work", ["1.1"], config)
+        add("work", ["child"], {}, config, parent_id="1")
+        batch_actions("work", config, done=["1.1"])
         prune("work", False, True, config)
 
         restore(["1"], config)
@@ -1870,7 +1873,7 @@ class TestPrune:
         work = TaskliList(name="work")
         add_item(work, "parent", item_id="1", created_at=datetime(2026, 1, 2))
         add_subtask(work, "1", "child")
-        work.mark_done("1.1")
+        work.get_item("1.1").mark_done()
         add_item(work, "other", item_id="1", created_at=datetime(2026, 1, 1))
         work.items.reverse()
         save_list(taskli_env, work)
@@ -1886,7 +1889,7 @@ class TestPrune:
     def test_corrupted_trash_leaves_list_untouched(self, taskli_env, config):
         config.prune_to_trash = True
         add("work", ["task"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         trash_file_path(taskli_env).write_text("not json")
 
         with pytest.raises(CorruptedTrashFileError):
@@ -1925,9 +1928,9 @@ class TestRename:
         add("work", ["a"], {}, config)
         add("work.sub", ["b"], {}, config)
         add("home", ["c"], {}, config)
-        remove_items("work", ["1"], config)
-        remove_items("work.sub", ["2"], config)
-        remove_items("home", ["3"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("work.sub", config, remove=["2"])
+        batch_actions("home", config, remove=["3"])
 
         rename("work", "office", config)
 
@@ -1939,7 +1942,7 @@ class TestRename:
 
     def test_deleted_sublist_restores_under_new_name(self, taskli_env, config):
         add("work.sub", ["a"], {}, config)
-        remove_items("work.sub", ["1"], config)
+        batch_actions("work.sub", config, remove=["1"])
         delete_confirmed("work.sub", config)
 
         rename("work", "office", config)
@@ -1952,8 +1955,8 @@ class TestRename:
     def test_too_deep_trashed_name_is_kept(self, taskli_env, config):
         add("work.sub", ["a"], {}, config)
         add("work.sub.deep", ["b"], {}, config)
-        remove_items("work.sub", ["1"], config)
-        remove_items("work.sub.deep", ["2"], config)
+        batch_actions("work.sub", config, remove=["1"])
+        batch_actions("work.sub.deep", config, remove=["2"])
         delete_confirmed("work.sub", config)
 
         rename("work", "office.main", config)
@@ -1972,8 +1975,8 @@ class TestRename:
     def test_shared_prefix_leaves_trash_entry(self, taskli_env, config):
         add("work", ["a"], {}, config)
         add("workshop", ["b"], {}, config)
-        remove_items("work", ["1"], config)
-        remove_items("workshop", ["2"], config)
+        batch_actions("work", config, remove=["1"])
+        batch_actions("workshop", config, remove=["2"])
         delete_confirmed("workshop", config)
 
         rename("work", "office", config)
@@ -1991,7 +1994,7 @@ class TestRename:
 
         config.default_list = "work"
         add("work", ["a"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         monkeypatch.setattr("taskli.logic.save_trash", fail_save)
 
         with pytest.raises(OSError, match="disk full"):
@@ -2117,7 +2120,7 @@ class TestCheckReminders:
     def test_excludes_done_items(self, taskli_env, config):
         past = (date.today() - timedelta(days=1)).strftime("%m-%d-%Y")
         add("work", ["alpha"], {"due_date": past}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
 
         assert check_reminders() == (0, 0)
 
@@ -2129,7 +2132,7 @@ class TestCheckReminders:
             ["child"],
             {"due_date": past},
             config,
-            parent_path="1",
+            parent_id="1",
         )
 
         assert check_reminders() == (1, 0)
@@ -2153,7 +2156,7 @@ class TestCheckReminders:
             {"start_date": "tomorrow", "due_date": "today"},
             config,
         )
-        add("work", ["child"], {"due_date": "today"}, config, parent_path="1")
+        add("work", ["child"], {"due_date": "today"}, config, parent_id="1")
 
         assert check_reminders() == (0, 0)
 
@@ -2164,7 +2167,7 @@ class TestCheckReminders:
             ["child"],
             {"start_date": "tomorrow", "due_date": "today"},
             config,
-            parent_path="1",
+            parent_id="1",
         )
 
         assert check_reminders() == (0, 1)
@@ -2270,7 +2273,7 @@ class TestAgenda:
             ["child"],
             {"due_date": "today"},
             config,
-            parent_path="1",
+            parent_id="1",
         )
 
         rows, _ = agenda("today", config)
@@ -2305,7 +2308,7 @@ class TestAgenda:
             {"start_date": "2 days", "due_date": "3 days"},
             config,
         )
-        add("work", ["child"], {"due_date": "today"}, config, parent_path="1")
+        add("work", ["child"], {"due_date": "today"}, config, parent_id="1")
 
         due, planned = agenda("week", config)
 
@@ -2333,7 +2336,7 @@ class TestAgenda:
         past = (date.today() - timedelta(days=1)).strftime("%m-%d-%Y")
         add("work", ["started"], {"start_date": past}, config)
         add("work", ["done"], {"start_date": "tomorrow"}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
 
         assert agenda("week", config) == ([], [])
 
@@ -2354,7 +2357,7 @@ class TestAgenda:
             ["child"],
             {"start_date": "tomorrow"},
             config,
-            parent_path="1",
+            parent_id="1",
         )
 
         _, planned = agenda("week", config)
@@ -2368,7 +2371,7 @@ class TestAgenda:
             ["child"],
             {"start_date": "tomorrow"},
             config,
-            parent_path="1",
+            parent_id="1",
         )
 
         assert agenda("week", config) == ([], [])
@@ -2397,7 +2400,7 @@ class TestItemDetails:
 
     def test_resolves_subtask_id(self, taskli_env, config):
         add("work", ["parent"], {}, config)
-        add("work", ["child"], {}, config, parent_path="1")
+        add("work", ["child"], {}, config, parent_id="1")
 
         _, item = item_details("work", "1.1")
 
@@ -2527,7 +2530,7 @@ class TestListView:
             ["later child"],
             {"start_date": "2 days"},
             config,
-            parent_path="2",
+            parent_id="2",
         )
 
         [view], hidden = list_view("work", Filter(), False)
@@ -2595,8 +2598,8 @@ class TestAutoPrune:
         set_config("prune_to_trash", "true")
         add("work", ["a"], {}, config)
         add("work.sub", ["b"], {}, config)
-        mark_done("work", ["1"], config)
-        mark_done("work.sub", ["2"], config)
+        batch_actions("work", config, done=["1"])
+        batch_actions("work.sub", config, done=["2"])
 
         views, _ = list_view("work", Filter(), True)
 
@@ -2611,7 +2614,7 @@ class TestAutoPrune:
     def test_skips_trash_by_default(self, taskli_env, config):
         set_config("auto_prune", "true")
         add("work", ["a"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
 
         list_view("work", Filter(), False)
 
@@ -2629,7 +2632,7 @@ class TestAutoPrune:
         set_config("auto_prune", "true")
         add("home", ["a"], {}, config)
         add("work", ["b"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         monkeypatch.setattr(Path, "read_bytes", record_read)
 
         list_view("work", Filter(), False)
@@ -2951,9 +2954,9 @@ class TestUndo:
         add("work", ["open", "done", "removed"], {}, config)
         add("work", ["urgent"], {"priority": "high"}, config)
         add("work.meetings", ["sync"], {}, config)
-        mark_done("work", ["2"], config)
-        mark_done("work.meetings", ["5"], config)
-        remove_items("work", ["3"], config)
+        batch_actions("work", config, done=["2"])
+        batch_actions("work.meetings", config, done=["5"])
+        batch_actions("work", config, remove=["3"])
         before = file_contents(taskli_env)
         command(config)
         assert file_contents(taskli_env) != before
@@ -2966,7 +2969,7 @@ class TestUndo:
 
     def test_steps_back_through_commands(self, taskli_env, config):
         add("work", ["a", "b"], {}, config)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
 
         assert undo().messages == ["undid: removed #1 from 'work'."]
         assert undo().messages == [
@@ -2996,7 +2999,7 @@ class TestUndo:
         add("work", ["a"], {}, config)
         add("home", ["b"], {}, config)
         before = file_contents(taskli_env)
-        edit(None, ["1"], {}, config, parent_path="2")
+        edit(None, ["1"], {}, config, parent_id="2")
 
         undo()
 
@@ -3042,7 +3045,7 @@ class TestUndo:
 
     def test_skips_command_without_changes(self, taskli_env, config):
         add("work", ["a"], {}, config)
-        remove_items("work", ["9"], config)
+        batch_actions("work", config, remove=["9"])
 
         result = undo()
 
@@ -3051,7 +3054,7 @@ class TestUndo:
     def test_reverts_failed_command(self, taskli_env, config):
         before = file_contents(taskli_env)
         with pytest.raises(ItemNotFoundError):
-            add("work", ["a"], {}, config, parent_path="9")
+            add("work", ["a"], {}, config, parent_id="9")
         assert file_contents(taskli_env) != before
 
         result = undo()
@@ -3115,7 +3118,7 @@ class TestUndo:
     ):
         set_config("auto_prune", "true")
         add("away", ["a", "b"], {}, config)
-        mark_done("away", ["1", "2"], config)
+        batch_actions("away", config, done=["1", "2"])
         add("home", ["c"], {}, config)
         before = file_contents(taskli_env)
         move("away", "home", ["1"], config)
@@ -3137,7 +3140,7 @@ class TestUndo:
         set_config("auto_prune", "true")
         add("work", ["a"], {}, config)
         before = file_contents(taskli_env)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         [view], _ = list_view("work", Filter(), False)
         assert view.items == []
 
@@ -3151,7 +3154,7 @@ class TestUndo:
         set_config("prune_to_trash", "true")
         add("work", ["a"], {}, config)
         before = file_contents(taskli_env)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         list_view("work", Filter(), False)
         assert trashed_texts() == ["a"]
 
@@ -3162,7 +3165,7 @@ class TestUndo:
     def test_includes_counter_advanced_by_auto_prune(self, taskli_env, config):
         set_config("auto_prune", "true")
         add("work", ["open", "done"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         before = file_contents(taskli_env)
         add("home", ["a"], {}, config)
 
@@ -3224,7 +3227,7 @@ class TestUndo:
         set_config("auto_prune", "true")
         add("work", ["a"], {}, config)
         before = file_contents(case_insensitive_env)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         [view], _ = list_view("WORK", Filter(), False)
         assert view.items == []
 
@@ -3241,7 +3244,7 @@ class TestUndo:
             list_file_path(case_insensitive_env, "notes")
         )
         before = file_contents(case_insensitive_env)
-        mark_done("Notes", ["1"], config)
+        batch_actions("Notes", config, done=["1"])
         [view], _ = list_view("notes", Filter(), False)
         assert view.items == []
 
@@ -3298,7 +3301,7 @@ class TestUndo:
     def test_names_only_lists_pruned_of_items(self, taskli_env, config):
         add("home", ["a"], {}, config)
         add("work", ["b"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         pruned = prune("work", True, False, config)
         assert len(pruned.messages) == 2
 
@@ -3313,9 +3316,9 @@ class TestUndo:
         set_config("prune_to_trash", "true")
         config = load_config(taskli_env)
         add("work", ["open", "done"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         before = file_contents(taskli_env)
-        remove_items("work", ["1"], config)
+        batch_actions("work", config, remove=["1"])
         with failing_writes(monkeypatch, "work.json"):
             with pytest.raises(OSError, match="disk full"):
                 list_view("work", Filter(), False)
@@ -3344,11 +3347,6 @@ class TestUndo:
 class TestLocking:
     def test_every_changing_function_is_locked(self):
         unlocked = {
-            # run through a locked function.
-            "mark_done",
-            "mark_in_progress",
-            "mark_undone",
-            "remove_items",
             # writes throwaway state.
             "record_view",
             # read-only, apart from auto_prune, which locks for itself.
@@ -3418,8 +3416,8 @@ class TestLocking:
         self, taskli_env, config, monkeypatch, command
     ):
         add("work", ["open", "done", "removed"], {}, config)
-        mark_done("work", ["2"], config)
-        remove_items("work", ["3"], config)
+        batch_actions("work", config, done=["2"])
+        batch_actions("work", config, remove=["3"])
         (taskli_env / "old.json").write_text(
             resource_text("list_v0_legacy.json")
         )
@@ -3439,7 +3437,7 @@ class TestLocking:
 
     def test_view_ignores_lock(self, taskli_env, config, monkeypatch):
         add("work", ["a"], {}, config)
-        mark_done("work", ["1"], config)
+        batch_actions("work", config, done=["1"])
         monkeypatch.setattr("taskli.storage.lock.LOCK_TIMEOUT", 0)
 
         with storage_lock(taskli_env):
@@ -3464,7 +3462,7 @@ class TestLocking:
     ):
         set_config("auto_prune", "true")
         add("work", ["open", "done"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         before = file_contents(taskli_env)
         monkeypatch.setattr("taskli.storage.lock.LOCK_TIMEOUT", 0)
 
@@ -3491,7 +3489,7 @@ class TestLocking:
 
         set_config("auto_prune", "true")
         add("work", ["open", "done"], {}, config)
-        mark_done("work", ["2"], config)
+        batch_actions("work", config, done=["2"])
         monkeypatch.setattr("taskli.logic.storage_lock", add_then_lock)
 
         [view], _ = list_view("work", Filter(), False)

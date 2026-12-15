@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
@@ -16,7 +15,7 @@ from .dates import midnight, parse_agenda_window, parse_due_date
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
 
-    from .tasks import TaskliItem
+    from .items import TaskliItem
 
 __all__ = [
     "Criterion",
@@ -36,18 +35,7 @@ class Criterion:
     operand: object
 
     def matches(self, item: TaskliItem) -> bool:
-        """Whether ``item`` satisfies this criterion.
-
-        Parameters
-        ----------
-        item : TaskliItem
-            The item to test.
-
-        Returns
-        -------
-        bool
-            Whether the item's ``attr_key`` value satisfies the operand.
-        """
+        """Whether ``item``'s ``attr_key`` value satisfies the operand."""
 
         value = getattr(item, self.attr_key)
 
@@ -66,24 +54,7 @@ class Filter:
         return bool(self.criteria or self.any_of)
 
     def matches(self, item: TaskliItem) -> bool:
-        """Whether ``item`` satisfies every criterion and any OR-group.
-
-        ``criteria`` are AND-combined. When ``any_of`` is non-empty, the
-        item must also fully match at least one of its groups, each group
-        being an AND-combined tuple of criteria. An empty filter matches
-        every item.
-
-        Parameters
-        ----------
-        item : TaskliItem
-            The item to test.
-
-        Returns
-        -------
-        bool
-            True when all criteria match and either ``any_of`` is empty or
-            some group fully matches.
-        """
+        """Whether ``item`` meets every criterion and some OR-group, if any."""
 
         if not all(c.matches(item) for c in self.criteria):
             return False
@@ -91,26 +62,6 @@ class Filter:
         return not self.any_of or any(
             all(c.matches(item) for c in group) for group in self.any_of
         )
-
-    def apply(self, items: Iterable[TaskliItem]) -> list[TaskliItem]:
-        """Return the items that satisfy this filter, order preserved.
-
-        Flat: each item is tested on its own, with no descent into
-        ``children``. ``TaskliList.filtered_items`` is the tree-aware
-        entry point that keeps an item whose descendant matches.
-
-        Parameters
-        ----------
-        items : Iterable[TaskliItem]
-            The items to filter.
-
-        Returns
-        -------
-        list[TaskliItem]
-            The matching items.
-        """
-
-        return [i for i in items if self.matches(i)]
 
 
 @dataclass(frozen=True)
@@ -127,18 +78,7 @@ class Sort:
             )
 
     def key(self, item: TaskliItem) -> SupportsRichComparison:
-        """Return ``item``'s sort key under this sort mode.
-
-        Parameters
-        ----------
-        item : TaskliItem
-            The item to derive a sort key for.
-
-        Returns
-        -------
-        SupportsRichComparison
-            The value to sort the item by.
-        """
+        """Return ``item``'s sort key under this sort mode."""
 
         sort_key = registry.ATTRIBUTES[self.attr_key].sort_key
         assert sort_key is not None  # guaranteed by __post_init__.
@@ -147,19 +87,7 @@ class Sort:
 
     @classmethod
     def from_default_sort(cls, value: str) -> Sort:
-        """Build a ``Sort`` from a config ``default_sort`` value.
-
-        Parameters
-        ----------
-        value : str
-            The configured default sort mode.
-
-        Returns
-        -------
-        Sort
-            The matching sort, using the attribute's registered default
-            direction.
-        """
+        """Build a ``Sort`` in its default direction from a config value."""
 
         attr = registry.sortable().get(value)
         if attr is None:
@@ -171,22 +99,7 @@ class Sort:
 
 
 def due_to_criteria(raw: str) -> tuple[Criterion, ...]:
-    """Build the due-date view criteria for a ``--due`` token.
-
-    ``overdue`` matches not-done items due before today; ``none``
-    matches not-done items with no due date; any other token is parsed
-    as a single day and matched exactly.
-
-    Parameters
-    ----------
-    raw : str
-        The user-supplied ``--due`` value.
-
-    Returns
-    -------
-    tuple[Criterion, ...]
-        The criteria a due-date filter should AND together.
-    """
+    """Build the criteria for a ``--due`` day, ``overdue``, or ``none``."""
 
     if raw.strip().casefold() == "overdue":
         return (
@@ -210,19 +123,7 @@ def due_to_criteria(raw: str) -> tuple[Criterion, ...]:
 
 
 def agenda_end(window: str) -> date | None:
-    """Return the last calendar day an ``--agenda`` window includes.
-
-    Parameters
-    ----------
-    window : str
-        The user-supplied ``--agenda`` value.
-
-    Returns
-    -------
-    date | None
-        ``today + N`` days (``today`` is ``N=0``, ``week`` is ``N=7``),
-        or ``None`` for ``overdue``, which has no forward window.
-    """
+    """Return an ``--agenda`` window's last day, or None for ``overdue``."""
 
     keyword = parse_agenda_window(window)
     if keyword == "overdue":
@@ -238,33 +139,14 @@ def agenda_end(window: str) -> date | None:
 def agenda_criteria(
     window: str, *, include_overdue: bool
 ) -> tuple[Criterion, ...]:
-    """Build the criteria for a ``--agenda`` window.
-
-    ``overdue`` matches not-done items due before today. Any other
-    token bounds a forward-looking, inclusive window of not-done items
-    due from today through ``today + N`` days (``today`` is ``N=0``,
-    ``week`` is ``N=7``). When ``include_overdue`` is true, that window
-    also takes in not-done items due before today, so the window's
-    lower bound is dropped and only its upper bound is applied.
-
-    Parameters
-    ----------
-    window : str
-        The user-supplied ``--agenda`` value.
-    include_overdue : bool
-        Whether a non-``overdue`` window also includes items already
-        past due (``Config.agenda_include_overdue``).
-
-    Returns
-    -------
-    tuple[Criterion, ...]
-        The criteria an agenda filter should AND together.
-    """
+    """Build the criteria for not-done items due in an ``--agenda`` window."""
 
     last = agenda_end(window)
     if last is None:
         return due_to_criteria("overdue")
 
+    # with include_overdue the window takes in past-due items too, so only
+    # its upper bound applies.
     lower = (
         ()
         if include_overdue
@@ -278,17 +160,9 @@ def agenda_criteria(
 
 
 def planned_criteria() -> tuple[Criterion, ...]:
-    """Build the criteria for items starting today or later.
+    """Build the criteria for not-done items starting today or later."""
 
-    Only the lower bound is applied; a caller bounds the far end by
-    dropping the subtrees that start after its window.
-
-    Returns
-    -------
-    tuple[Criterion, ...]
-        The criteria a planned-items filter should AND together.
-    """
-
+    # only the lower bound: a caller drops subtrees starting past its window.
     return (
         Criterion("start_date", Operator.GTE, midnight(clock.today())),
         Criterion("done", Operator.EQ, False),

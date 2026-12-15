@@ -2,7 +2,8 @@ from datetime import datetime
 
 import pytest
 
-from taskli.models.tasks import TaskliItem, TaskliList
+from taskli.models.items import TaskliItem
+from taskli.models.lists import TaskliList
 from taskli.models.trash import Trash, TrashEntry
 from utils import add_item, add_subtask
 
@@ -79,7 +80,7 @@ class TestTrashEntry:
         add_subtask(task_list, "1.2", "child")
 
         entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 2))
-        task_list.remove_item("1.1")
+        task_list.remove_item(task_list.get_item("1.1"))
 
         assert item.id == "1.1"
         assert entry.item.id == "1.2"
@@ -105,7 +106,7 @@ class TestTrashEntry:
         parent.created_at = datetime(2026, 1, 2)
         item = add_subtask(task_list, "1.2", "child")
         entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
-        task_list.remove_item("1.1")
+        task_list.remove_item(task_list.get_item("1.1"))
 
         assert parent.id == "1.1"
         assert entry.find_parent(task_list) is parent
@@ -145,7 +146,7 @@ class TestTrashEntry:
         add_item(task_list, "other", created_at=datetime(2026, 1, 2))
         item = add_subtask(task_list, "1", "child")
         entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
-        task_list.remove_item("1")
+        task_list.remove_item(task_list.get_item("1"))
 
         assert entry.find_parent(task_list) is None
 

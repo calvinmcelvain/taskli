@@ -9,8 +9,9 @@ import pytest
 
 from taskli.models.attributes import Operator, Priority
 from taskli.models.config import SortBy
+from taskli.models.items import TaskliItem
+from taskli.models.lists import TaskliList
 from taskli.models.query import Criterion, Sort
-from taskli.models.tasks import TaskliItem, TaskliList
 from taskli.storage.lists import save_list
 
 _RESOURCES = Path(__file__).parent / "resources"
@@ -163,56 +164,14 @@ def add_item(
     )
 
 
-def edit_item(
-    task_list: TaskliList, item_id: str | int, **attrs: object
-) -> TaskliItem:
-    """Edit an item on ``task_list`` from keyword attributes.
-
-    Wraps ``TaskliList.edit_item`` so tests can pass ``text=`` /
-    ``priority=`` / ``tags=`` as keywords instead of the ``attrs``
-    mapping; an empty call forwards ``{}``.
-
-    Parameters
-    ----------
-    task_list : TaskliList
-        The list owning the item.
-    item_id : str | int
-        The id of the item to edit.
-    **attrs : object
-        Field values to apply, forwarded as the ``attrs`` mapping.
-
-    Returns
-    -------
-    TaskliItem
-        The edited item.
-    """
-
-    return task_list.edit_item(item_id, attrs)
-
-
 def add_subtask(
-    task_list: TaskliList, parent_path: str, text: str, **attrs: object
+    task_list: TaskliList, parent_id: str, text: str, **attrs: object
 ) -> TaskliItem:
-    """Add a child item under ``parent_path`` on ``task_list``.
+    """Add a child item under the item ``parent_id`` on ``task_list``."""
 
-    Parameters
-    ----------
-    task_list : TaskliList
-        The list owning the parent item.
-    parent_path : str
-        The dotted path of the parent item.
-    text : str
-        The subtask text.
-    **attrs : object
-        Settable item attributes, forwarded as the ``attrs`` mapping.
+    parent = task_list.get_item(parent_id)
 
-    Returns
-    -------
-    TaskliItem
-        The newly added child item.
-    """
-
-    return task_list.add_item(text, attrs or None, parent_path=parent_path)
+    return task_list.add_item(text, attrs or None, parent=parent)
 
 
 def save_items(storage_dir: Path, name: str, *item_ids: str) -> TaskliList:

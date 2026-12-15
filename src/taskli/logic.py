@@ -25,6 +25,8 @@ from .hierarchy import ancestor_chain, descendant_list_names
 from .models import registry
 from .models.attributes import Color, Operator
 from .models.config import Config
+from .models.items import TaskliItem
+from .models.lists import TaskliList
 from .models.query import (
     Criterion,
     Filter,
@@ -34,8 +36,8 @@ from .models.query import (
     due_to_criteria,
     planned_criteria,
 )
-from .models.tasks import TaskliItem, TaskliList, walk_items
 from .models.trash import Trash, TrashEntry
+from .models.tree import walk_items
 from .models.undo import FileState
 from .storage.config import config_file_path, load_config, save_config
 from .storage.documents import CONFIG, LIST, TRASH
@@ -67,7 +69,7 @@ from .storage.undo import (
 
 class Change(NamedTuple):
     action: str
-    path: str
+    item_id: str
     text: str
     # the display name, not the storage name.
     list_name: str
@@ -431,7 +433,7 @@ def add(
     texts: list[str],
     modifiers: dict[str, object],
     config: Config,
-    parent_path: str | None = None,
+    parent_id: str | None = None,
 ) -> CommandResult:
     """Add one or more items to a list, creating the list if missing.
 
@@ -439,7 +441,7 @@ def add(
     ----------
     list_name : str | None
         The target list, or ``None`` for the list holding
-        ``parent_path``. Only valid as ``None`` with a ``parent_path``.
+        ``parent_id``. Only valid as ``None`` with a ``parent_id``.
     texts : list[str]
         One entry per item to add.
     modifiers : dict[str, object]
@@ -448,7 +450,7 @@ def add(
         config default.
     config : Config
         The active config, for the display name and default sort.
-    parent_path : str | None, optional
+    parent_id : str | None, optional
         The id of an existing item to nest the new items under, or
         ``None`` to add them at the top level, each with a new global
         id.
@@ -470,13 +472,14 @@ def add(
 
     if list_name is not None:
         task_list = load_or_create_list(storage_dir, list_name, config=config)
+        parent = None if parent_id is None else task_list.get_item(parent_id)
     else:
-        assert parent_path is not None
+        assert parent_id is not None
         lists, load_errors = _all_lists(storage_dir)
-        _, task_list = _resolve_one(lists, load_errors, parent_path, None)
+        parent, task_list = _resolve_one(lists, load_errors, parent_id, None)
     display_name = task_list.display_name(config.sublist_delimiter)
 
-    if parent_path is None:
+    if parent is None:
         new_ids = _new_ids(storage_dir)
         added = [
             task_list.add_item(text, _per_item(typed), item_id=next(new_ids))
@@ -484,7 +487,7 @@ def add(
         ]
     else:
         added = [
-            task_list.add_item(text, _per_item(typed), parent_path=parent_path)
+            task_list.add_item(text, _per_item(typed), parent=parent)
             for text in texts
         ]
 
@@ -537,7 +540,7 @@ def edit(
     item_ids: list[str],
     modifiers: dict[str, object],
     config: Config,
-    parent_path: str | None = None,
+    parent_id: str | None = None,
 ) -> CommandResult:
     """Apply the same modifiers to one or more items.
 
@@ -545,7 +548,7 @@ def edit(
     ----------
     list_name : str | None
         The only list to look ids up in, or ``None`` to find each id in
-        any list. This goes for ``parent_path`` too.
+        any list. This goes for ``parent_id`` too.
     item_ids : list[str]
         Ids to edit. Failed lookups are tolerated when several are
         given; a single one is an error and saves nothing.
@@ -555,7 +558,7 @@ def edit(
         replacing them.
     config : Config
         The active config, for the display names and default sort.
-    parent_path : str | None, optional
+    parent_id : str | None, optional
         The id of an existing item to re-nest the item under, or
         ``None`` to leave its position alone. An empty string un-nests
         the item back to the top level, giving a subtask a new global
@@ -589,28 +592,28 @@ def edit(
         failures, load_errors, required=len(item_ids) == 1
     )
 
-    for _, item, task_list in resolved:
-        task_list.edit_item(item.id, _per_item(typed))
+    for _, item, _ in resolved:
+        item.edit(_per_item(typed))
         if add_tag:
-            task_list.add_tags(item.id, add_tag)
+            item.add_tags(add_tag)
 
     touched = _touched_lists(resolved)
-    if parent_path is not None:
+    if parent_id is not None:
         # the cli only allows --under with a single id.
         [(given_id, item, source)] = resolved
         target = source
-        if not parent_path:
+        if not parent_id:
             root_id = None if item.is_root else next(_new_ids(storage_dir))
-            source.reparent_item_ref(item, None, root_id)
+            source.reparent_item(item, None, root_id)
         else:
             parent, target = _resolve_one(
-                lists, load_errors, parent_path, list_name
+                lists, load_errors, parent_id, list_name
             )
             if target is source:
-                source.reparent_item_ref(item, parent)
+                source.reparent_item(item, parent)
             else:
-                source.remove_item_ref(item)
-                target.attach_item_ref(item, parent)
+                source.remove_item(item)
+                target.attach_item(item, parent)
 
         # every branch keeps the same object, so item.id tracks the
         # renumbering; the resort places the item in default_sort order
@@ -645,78 +648,6 @@ def edit(
     _set_view(result, touched, lists, list_name)
 
     return result
-
-
-def mark_done(
-    list_name: str | None, item_ids: list[str], config: Config
-) -> CommandResult:
-    """Mark one or more items done, tolerating missing ids.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The only list to look ids up in, or ``None`` to find each id in
-        any list.
-    item_ids : list[str]
-        Ids to mark done.
-    config : Config
-        The active config, for the display name.
-
-    Returns
-    -------
-    CommandResult
-        One message per marked id, one warning per missing id.
-    """
-
-    return batch_actions(list_name, config, done=item_ids)
-
-
-def mark_undone(
-    list_name: str | None, item_ids: list[str], config: Config
-) -> CommandResult:
-    """Mark one or more items not done, tolerating missing ids.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The only list to look ids up in, or ``None`` to find each id in
-        any list.
-    item_ids : list[str]
-        Ids to mark not done.
-    config : Config
-        The active config, for the display name.
-
-    Returns
-    -------
-    CommandResult
-        One message per marked id, one warning per missing id.
-    """
-
-    return batch_actions(list_name, config, undone=item_ids)
-
-
-def mark_in_progress(
-    list_name: str | None, item_ids: list[str], config: Config
-) -> CommandResult:
-    """Mark one or more items in progress, tolerating missing ids.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The only list to look ids up in, or ``None`` to find each id in
-        any list.
-    item_ids : list[str]
-        Ids to mark in progress.
-    config : Config
-        The active config, for the display name.
-
-    Returns
-    -------
-    CommandResult
-        One message per marked id, one warning per missing id.
-    """
-
-    return batch_actions(list_name, config, in_progress=item_ids)
 
 
 def _purge_and_save_trash(
@@ -791,9 +722,9 @@ def batch_actions(
     """
 
     marks = [
-        (TaskliList.mark_done_ref, "done", done or []),
-        (TaskliList.mark_in_progress_ref, "in progress", in_progress or []),
-        (TaskliList.mark_undone_ref, "not done", undone or []),
+        (TaskliItem.mark_done, "done", done or []),
+        (TaskliItem.mark_in_progress, "in progress", in_progress or []),
+        (TaskliItem.mark_undone, "not done", undone or []),
     ]
 
     storage_dir = resolve_storage_dir()
@@ -820,7 +751,7 @@ def batch_actions(
 
     for mark, label, resolved in marked:
         for item_id, item, task_list in resolved:
-            mark(task_list, item)
+            mark(item)
             display_name = task_list.display_name(config.sublist_delimiter)
             result.messages.append(
                 f"marked #{item_id} {label} in '{display_name}'."
@@ -839,7 +770,7 @@ def batch_actions(
     _send_to_trash(storage_dir, entries, config)
 
     for item_id, item, task_list in removed:
-        task_list.remove_item_ref(item)
+        task_list.remove_item(item)
         display_name = task_list.display_name(config.sublist_delimiter)
         result.messages.append(f"removed #{item_id} from '{display_name}'.")
         result.changes.append(
@@ -851,30 +782,6 @@ def batch_actions(
     _set_view(result, touched, lists, list_name)
 
     return result
-
-
-def remove_items(
-    list_name: str | None, item_ids: list[str], config: Config
-) -> CommandResult:
-    """Move one or more items to the trash, tolerating missing ids.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The only list to look ids up in, or ``None`` to find each id in
-        any list.
-    item_ids : list[str]
-        Ids to remove.
-    config : Config
-        The active config, for the display name and trash retention.
-
-    Returns
-    -------
-    CommandResult
-        One message per removed id, one warning per missing id.
-    """
-
-    return batch_actions(list_name, config, remove=item_ids)
 
 
 def trash_entries() -> list[TrashEntry]:
@@ -954,13 +861,11 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
         task_list = lists[entry.list_name]
         parent = entry.find_parent(task_list)
         if parent is not None:
-            task_list.attach_item_ref(item, parent)
+            task_list.attach_item(item, parent)
             continue
 
         keeps_id = item.is_root and int(item.id) not in used_ids
-        task_list.attach_item_ref(
-            item, None, None if keeps_id else next(new_ids)
-        )
+        task_list.attach_item(item, None, None if keeps_id else next(new_ids))
         used_ids.add(int(item.id))
 
     # resort before reading ids back: reindex can renumber subtasks.
@@ -1076,7 +981,7 @@ def move(
         keeps_id = item.is_root and not any(
             other.id == item.id and other is not item for other in target.items
         )
-        source.move_item_ref(item, target, None if keeps_id else next(new_ids))
+        source.move_item(item, target, None if keeps_id else next(new_ids))
         display_name = source.display_name(config.sublist_delimiter)
         result.messages.append(
             f"moved #{item_id} from '{display_name}' to "
@@ -1138,7 +1043,7 @@ def copy(
     new_ids = _new_ids(storage_dir)
     for item_id, item, source in resolved:
         new_id = next(new_ids)
-        source.copy_item_ref(item, target, new_id)
+        target.copy_item(item, new_id)
         display_name = source.display_name(config.sublist_delimiter)
         result.messages.append(
             f"copied #{item_id} from '{display_name}' to "
