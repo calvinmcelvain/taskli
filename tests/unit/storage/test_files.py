@@ -5,13 +5,8 @@ import pytest
 
 from taskli.models.config import Config
 from taskli.storage.config import config_file_path, save_config
-from taskli.storage.lists import (
-    create_list,
-    list_file_path,
-    load_list,
-    save_list,
-)
-from utils import add_item
+from taskli.storage.lists import list_file_path, load_list, save_list
+from utils import add_item, create_list
 
 
 class TestAtomicWrite:

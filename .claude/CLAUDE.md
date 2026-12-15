@@ -47,14 +47,14 @@ structure. The modules in `src/taskli/`:
 | Module | Holds |
 |---|---|
 | `cli.py` | Argument parsing, validation, and dispatch |
-| `logic.py` | One function per command: load, change, save, return a result |
+| `logic.py` | `Workspace` (what a command loads, finds, and saves through), `@undoable`, and one function per command |
 | `render.py` | All output |
 | `storage/config.py` | The config file |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
 | `storage/files.py` | `atomic_write` |
 | `storage/ids.py` | Item ids in use and the saved counter |
 | `storage/last_view.py` | The record of the most recent view |
-| `storage/lists.py` | The list files |
+| `storage/lists.py` | The list files: paths, load, save, delete, rename |
 | `storage/lock.py` | `storage_lock` |
 | `storage/trash.py` | The trash file |
 | `storage/undo.py` | Undo entries and file snapshots |
@@ -81,8 +81,9 @@ structure. The modules in `src/taskli/`:
   `registry.ATTRIBUTES` and `cli.MODIFIER_FLAGS`. `TestModifierRegistryParity`
   checks it.
 - A new nullable field with a default needs no migration.
-- A command that changes files needs a `logic` function with `@_undoable` that
-  returns a `CommandResult`, and a case in `TestUndo.test_restores_every_file`.
+- A command that changes files needs a `logic` function with `@undoable`, a
+  `ws: Workspace` first argument, and a `CommandResult` return, and a case in
+  `TestUndo.test_restores_every_file`.
 - New domain errors subclass `TaskliError`; the CLI then handles them.
 - Extend an unreleased migration step rather than bumping `CURRENT_*_VERSION`
   when no real data is on the current version.

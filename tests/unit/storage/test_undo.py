@@ -11,7 +11,6 @@ from taskli.models.config import Config
 from taskli.models.trash import Trash
 from taskli.storage.config import save_config
 from taskli.storage.last_view import save_last_view
-from taskli.storage.lists import create_list
 from taskli.storage.trash import save_trash
 from taskli.storage.undo import (
     apply_undo,
@@ -21,7 +20,7 @@ from taskli.storage.undo import (
     read_file_states,
     record_undo,
 )
-from utils import save_items
+from utils import create_list, save_items
 
 
 def record_write(

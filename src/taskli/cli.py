@@ -1000,13 +1000,11 @@ def _run_item_action(
                 list_name,
                 texts,
                 _modifier_values(action, namespace),
-                config,
                 parent_id=namespace.under,
             )
         case ItemActionCommands.STATUS:
             return logic.batch_actions(
                 list_name,
-                config,
                 done=namespace.done,
                 undone=namespace.undone,
                 in_progress=namespace.in_progress,
@@ -1016,12 +1014,12 @@ def _run_item_action(
             target, *ids = namespace.move
             target_name = target.replace(config.sublist_delimiter, ".")
 
-            return logic.move(list_name, target_name, ids, config)
+            return logic.move(list_name, target_name, ids)
         case ItemActionCommands.COPY:
             target, *ids = namespace.copy
             target_name = target.replace(config.sublist_delimiter, ".")
 
-            return logic.copy(list_name, target_name, ids, config)
+            return logic.copy(list_name, target_name, ids)
 
     # only EDIT reaches here: DETAILS is handled in _dispatch, and the
     # match above returns for every other action.
@@ -1029,7 +1027,6 @@ def _run_item_action(
         list_name,
         namespace.edit,
         _modifier_values(ItemActionCommands.EDIT, namespace),
-        config,
         parent_id=namespace.under,
     )
 
@@ -1066,7 +1063,7 @@ def _lookup_list_name(
 def _render_agenda(namespace: argparse.Namespace, config: "Config") -> None:
     from . import logic, render
 
-    due, planned = logic.agenda(namespace.agenda or None, config)
+    due, planned = logic.agenda(namespace.agenda or None)
     render.render_agenda(due, planned, config.sublist_delimiter)
 
     return None
@@ -1270,7 +1267,7 @@ def _dispatch(
             return 0
         case ListCommands.RESTORE:
             return _emit(
-                logic.restore(namespace.restore, config),
+                logic.restore(namespace.restore),
                 config,
                 _bring_back_mode(config),
             )
@@ -1296,37 +1293,30 @@ def _dispatch(
 
             return _emit(logic.set_config(key, value), config)
         case ListCommands.NEW:
-            return _emit(
-                logic.new_list(list_name, namespace.color, config), config
-            )
+            return _emit(logic.new_list(list_name, namespace.color), config)
         case ListCommands.DELETE:
-            prompt = logic.delete_prompt(list_name, config)
+            prompt = logic.delete_prompt(list_name)
             if not _confirm(prompt):
                 render.render_message("aborted.")
 
                 return 1
 
-            return _emit(logic.delete_confirmed(list_name, config), config)
+            return _emit(logic.delete_confirmed(list_name), config)
         case ListCommands.COLOR:
             return _emit(
-                logic.set_list_color(list_name, namespace.color, config),
+                logic.set_list_color(list_name, namespace.color),
                 config,
             )
         case ListCommands.PRUNE:
             return _emit(
-                logic.prune(
-                    list_name,
-                    namespace.all,
-                    bool(namespace.list),
-                    config,
-                ),
+                logic.prune(list_name, namespace.all, bool(namespace.list)),
                 config,
                 config.after_change,
             )
         case ListCommands.RENAME:
             new_name = namespace.rename.replace(config.sublist_delimiter, ".")
 
-            return _emit(logic.rename(list_name, new_name, config), config)
+            return _emit(logic.rename(list_name, new_name), config)
         case ItemActionCommands.DETAILS:
             task_list, item = logic.item_details(
                 _lookup_list_name(

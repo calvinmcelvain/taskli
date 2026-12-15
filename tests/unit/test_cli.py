@@ -21,15 +21,10 @@ from taskli.models.attributes import Color, Priority, Status
 from taskli.models.config import Config
 from taskli.storage.config import config_file_path, load_config, save_config
 from taskli.storage.last_view import save_last_view
-from taskli.storage.lists import (
-    create_list,
-    list_file_path,
-    load_list,
-    save_list,
-)
+from taskli.storage.lists import list_file_path, load_list, save_list
 from taskli.storage.lock import storage_lock
 from taskli.storage.trash import load_trash
-from utils import add_item, freeze_today, resource_text
+from utils import add_item, create_list, freeze_today, resource_text
 
 
 class TestColdImport:

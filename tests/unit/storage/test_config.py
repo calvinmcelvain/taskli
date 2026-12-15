@@ -6,8 +6,8 @@ from taskli.exceptions import CorruptedConfigFileError, OutdatedConfigFileError
 from taskli.migrations import CURRENT_CONFIG_VERSION
 from taskli.models.config import Config
 from taskli.storage.config import config_file_path, load_config, save_config
-from taskli.storage.lists import create_list, list_all_lists
-from utils import resource_text
+from taskli.storage.lists import list_all_lists
+from utils import create_list, resource_text
 
 
 class TestConfigLifecycle:

@@ -6,8 +6,9 @@ import pytest
 
 from taskli.env import LOCK_FILE_NAME
 from taskli.exceptions import StorageLockedError
-from taskli.storage.lists import create_list, list_all_lists
+from taskli.storage.lists import list_all_lists
 from taskli.storage.lock import storage_lock
+from utils import create_list
 
 
 class TestStorageLock:

@@ -1,5 +1,7 @@
 import json
+import os
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,50 +14,22 @@ from taskli.exceptions import (
     TooManyAncestorListsError,
 )
 from taskli.migrations import CURRENT_LIST_VERSION
-from taskli.models.attributes import Color, Priority
-from taskli.models.config import Config
 from taskli.models.lists import TaskliList
-from taskli.storage.config import load_config, save_config
 from taskli.storage.lists import (
-    create_list,
+    apply_rename,
     delete_list,
-    is_same_list,
     list_all_lists,
     list_exists,
     list_file_path,
+    list_identity,
     load_list,
-    load_or_create_list,
-    rename_list,
-    resort_all_lists,
+    plan_rename,
     save_list,
 )
-from utils import add_item, add_subtask, resource_text, save_items, sort
+from utils import add_item, add_subtask, create_list, resource_text, save_items
 
 
 class TestListLifecycle:
-    def test_create_list_persists_empty_list(self, tmp_path):
-        task_list = create_list(tmp_path, "work")
-
-        assert isinstance(task_list, TaskliList)
-        assert list_exists(tmp_path, "work")
-
-    def test_create_list_rejects_duplicate(self, tmp_path):
-        create_list(tmp_path, "work")
-
-        with pytest.raises(ListAlreadyExistsError):
-            create_list(tmp_path, "work")
-
-    def test_create_list_without_color_defaults_to_none(self, tmp_path):
-        task_list = create_list(tmp_path, "work")
-
-        assert task_list.color is None
-
-    def test_create_list_with_color_persists_it(self, tmp_path):
-        task_list = create_list(tmp_path, "work", color=Color.CORAL)
-
-        assert task_list.color is Color.CORAL
-        assert load_list(tmp_path, "work").color is Color.CORAL
-
     @pytest.mark.parametrize(
         "name",
         ["work.", ".meetings", "work..meetings"],
@@ -71,22 +45,6 @@ class TestListLifecycle:
     def test_list_file_path_rejects_excessive_depth(self, tmp_path):
         with pytest.raises(TooManyAncestorListsError):
             list_file_path(tmp_path, "work.meetings.boring.extra")
-
-    def test_create_list_auto_creates_missing_parent(self, tmp_path):
-        create_list(tmp_path, "work.meetings")
-
-        assert list_exists(tmp_path, "work")
-        assert list_exists(tmp_path, "work.meetings")
-        assert load_list(tmp_path, "work").items == []
-
-    def test_create_list_does_not_reset_existing_parent(self, tmp_path):
-        parent = create_list(tmp_path, "work")
-        add_item(parent, "existing task")
-        save_list(tmp_path, parent)
-
-        create_list(tmp_path, "work.meetings")
-
-        assert load_list(tmp_path, "work").items[0].text == "existing task"
 
     def test_delete_list_removes_file(self, tmp_path):
         create_list(tmp_path, "work")
@@ -119,12 +77,12 @@ class TestListLifecycle:
 
         assert list_exists(tmp_path, "workshop")
 
-    def test_rename_list_moves_file(self, tmp_path):
+    def test_apply_rename_moves_file(self, tmp_path):
         task_list = create_list(tmp_path, "work")
         add_item(task_list, "existing task")
         save_list(tmp_path, task_list)
 
-        rename_list(tmp_path, "work", "job")
+        apply_rename(tmp_path, plan_rename(tmp_path, "work", "job"))
 
         assert not list_exists(tmp_path, "work")
         assert list_exists(tmp_path, "job")
@@ -132,30 +90,38 @@ class TestListLifecycle:
         assert renamed.name == "job"
         assert renamed.items[0].text == "existing task"
 
-    def test_rename_list_returns_renamed_pairs(self, tmp_path):
+    def test_plan_rename_returns_renamed_pairs(self, tmp_path):
         create_list(tmp_path, "work")
 
-        renamed = rename_list(tmp_path, "work", "job")
+        renamed = plan_rename(tmp_path, "work", "job")
 
         assert renamed == [("work", "job")]
 
-    def test_rename_list_raises_for_missing_source(self, tmp_path):
-        with pytest.raises(ListNotFoundError):
-            rename_list(tmp_path, "ghost", "job")
+    def test_plan_rename_writes_nothing(self, tmp_path):
+        create_list(tmp_path, "work")
 
-    def test_rename_list_raises_for_existing_target(self, tmp_path):
+        plan_rename(tmp_path, "work", "job")
+
+        assert list_all_lists(tmp_path) == ["work"]
+
+    def test_plan_rename_raises_for_missing_source(self, tmp_path):
+        with pytest.raises(ListNotFoundError):
+            plan_rename(tmp_path, "ghost", "job")
+
+    def test_plan_rename_raises_for_existing_target(self, tmp_path):
         create_list(tmp_path, "work")
         create_list(tmp_path, "job")
 
         with pytest.raises(ListAlreadyExistsError):
-            rename_list(tmp_path, "work", "job")
+            plan_rename(tmp_path, "work", "job")
 
-    def test_rename_list_cascades_to_descendants(self, tmp_path):
+    def test_apply_rename_cascades_to_descendants(self, tmp_path):
         create_list(tmp_path, "work")
         create_list(tmp_path, "work.meetings")
         create_list(tmp_path, "work.meetings.notes")
 
-        renamed = rename_list(tmp_path, "work", "job")
+        renamed = plan_rename(tmp_path, "work", "job")
+        apply_rename(tmp_path, renamed)
 
         assert renamed == [
             ("work", "job"),
@@ -169,7 +135,7 @@ class TestListLifecycle:
         assert list_exists(tmp_path, "job.meetings")
         assert list_exists(tmp_path, "job.meetings.notes")
 
-    def test_rename_list_raises_for_colliding_descendant_target(
+    def test_plan_rename_raises_for_colliding_descendant_target(
         self, tmp_path
     ):
         create_list(tmp_path, "work")
@@ -177,24 +143,25 @@ class TestListLifecycle:
         create_list(tmp_path, "job.meetings")
 
         with pytest.raises(ListAlreadyExistsError):
-            rename_list(tmp_path, "work", "job")
+            plan_rename(tmp_path, "work", "job")
 
         assert list_exists(tmp_path, "work")
         assert list_exists(tmp_path, "work.meetings")
 
-    def test_rename_list_self_rename_is_noop(self, tmp_path):
+    def test_plan_rename_self_rename_is_noop(self, tmp_path):
         create_list(tmp_path, "work")
 
-        renamed = rename_list(tmp_path, "work", "work")
+        renamed = plan_rename(tmp_path, "work", "work")
+        apply_rename(tmp_path, renamed)
 
         assert renamed == []
         assert list_exists(tmp_path, "work")
 
-    def test_rename_list_does_not_affect_sibling(self, tmp_path):
+    def test_apply_rename_does_not_affect_sibling(self, tmp_path):
         create_list(tmp_path, "work")
         create_list(tmp_path, "workshop")
 
-        rename_list(tmp_path, "work", "job")
+        apply_rename(tmp_path, plan_rename(tmp_path, "work", "job"))
 
         assert list_exists(tmp_path, "workshop")
 
@@ -204,102 +171,62 @@ class TestListLifecycle:
 
         assert list_all_lists(tmp_path) == ["abc", "work"]
 
-    def test_is_same_list_follows_symlink(self, tmp_path):
+    def test_list_identity_follows_symlink(self, tmp_path):
         create_list(tmp_path, "work")
         list_file_path(tmp_path, "home").symlink_to(
             list_file_path(tmp_path, "work")
         )
 
-        assert is_same_list(tmp_path, "work", "home")
+        assert list_identity(tmp_path, "work") == list_identity(
+            tmp_path, "home"
+        )
 
-    def test_is_same_list_rejects_copied_file(self, tmp_path):
+    def test_list_identity_differs_for_copied_file(self, tmp_path):
         create_list(tmp_path, "work")
         contents = list_file_path(tmp_path, "work").read_bytes()
         list_file_path(tmp_path, "home").write_bytes(contents)
 
-        assert not is_same_list(tmp_path, "work", "home")
+        assert list_identity(tmp_path, "work") != list_identity(
+            tmp_path, "home"
+        )
 
-    def test_is_same_list_compares_names_of_missing_files(self, tmp_path):
+    def test_list_identity_uses_name_of_missing_file(self, tmp_path):
         create_list(tmp_path, "work")
 
-        assert is_same_list(tmp_path, "gone", "gone")
-        assert not is_same_list(tmp_path, "work", "gone")
-
-
-class TestSublistColorInheritance:
-    def test_sublist_inherits_colored_parent(self, tmp_path):
-        create_list(tmp_path, "work", color=Color.CORAL)
-
-        sublist = create_list(tmp_path, "work.meetings", config=Config())
-
-        assert sublist.color is Color.CORAL
-        assert load_list(tmp_path, "work.meetings").color is Color.CORAL
-
-    def test_deep_auto_created_ancestor_inherits(self, tmp_path):
-        create_list(tmp_path, "work", color=Color.CORAL)
-
-        create_list(tmp_path, "work.meetings.q3", config=Config())
-
-        assert load_list(tmp_path, "work.meetings").color is Color.CORAL
-        assert load_list(tmp_path, "work.meetings.q3").color is Color.CORAL
-
-    def test_explicit_color_overrides_inheritance(self, tmp_path):
-        create_list(tmp_path, "work", color=Color.CORAL)
-
-        sublist = create_list(
-            tmp_path, "work.meetings", color=Color.TEAL, config=Config()
+        assert list_identity(tmp_path, "gone") == list_identity(
+            tmp_path, "gone"
+        )
+        assert list_identity(tmp_path, "work") != list_identity(
+            tmp_path, "gone"
         )
 
-        assert sublist.color is Color.TEAL
+    def test_list_identity_uses_name_without_inode(
+        self, tmp_path, monkeypatch
+    ):
+        create_list(tmp_path, "work")
+        stat = os.stat
 
-    def test_inheritance_disabled_falls_back_to_default_color(self, tmp_path):
-        create_list(tmp_path, "work", color=Color.CORAL)
-        config = Config(inherit_sublist_color=False, default_color=Color.TEAL)
+        def stat_without_inode(path, *args, **kwargs):
+            status = stat(path, *args, **kwargs)
+            if str(path).endswith("work.json"):
+                return SimpleNamespace(st_dev=status.st_dev, st_ino=0)
+            return status
 
-        sublist = create_list(tmp_path, "work.meetings", config=config)
+        monkeypatch.setattr("taskli.storage.lists.os.stat", stat_without_inode)
 
-        assert sublist.color is Color.TEAL
+        assert list_identity(tmp_path, "work") == "work"
 
-    def test_root_list_takes_default_color(self, tmp_path):
-        config = Config(default_color=Color.TEAL)
-
-        task_list = create_list(tmp_path, "work", config=config)
-
-        assert task_list.color is Color.TEAL
-
-    def test_no_config_leaves_color_unset(self, tmp_path):
-        create_list(tmp_path, "work", color=Color.CORAL)
-
-        sublist = create_list(tmp_path, "work.sub")
-
-        assert sublist.color is None
-
-    def test_corrupt_ancestor_falls_back_to_default_color(self, tmp_path):
-        (tmp_path / "work.json").write_text(
-            resource_text("list_v0_legacy.json")
-        )
-        config = Config(default_color=Color.TEAL)
-
-        create_list(tmp_path, "work.meetings", config=config)
-
-        assert load_list(tmp_path, "work.meetings").color is Color.TEAL
-
-    def test_rename_into_nested_name_keeps_ancestor_white(self, tmp_path):
-        task_list = create_list(tmp_path, "work")
-        add_item(task_list, "existing task")
-        save_list(tmp_path, task_list)
-
-        rename_list(tmp_path, "work", "team.work")
-
-        assert load_list(tmp_path, "team").color is Color.WHITE
+    def test_list_identity_rejects_invalid_name(self, tmp_path):
+        with pytest.raises(InvalidListNameError):
+            list_identity(tmp_path, "work.")
 
 
 class TestLoadList:
-    def test_auto_creates_default_list(self, tmp_path):
-        task_list = load_list(tmp_path, "inbox")
+    def test_missing_default_list_not_created(self, tmp_path):
+        with pytest.raises(ListNotFoundError):
+            load_list(tmp_path, "inbox")
 
-        assert task_list.name == "inbox"
-        assert list_exists(tmp_path, "inbox")
+        assert not list_exists(tmp_path, "inbox")
 
     def test_raises_for_missing_non_default_list(self, tmp_path):
         with pytest.raises(ListNotFoundError):
@@ -480,75 +407,3 @@ class TestLoadList:
 
         with pytest.raises(OutdatedListFileError):
             load_list(tmp_path, "work")
-
-    def test_auto_creates_configured_default_list(self, tmp_path):
-        config = load_config(tmp_path)
-        config.default_list = "work"
-        save_config(tmp_path, config)
-
-        task_list = load_list(tmp_path, "work")
-
-        assert isinstance(task_list, TaskliList)
-        assert task_list.name == "work"
-
-
-class TestLoadOrCreateList:
-    def test_creates_when_missing(self, tmp_path):
-        task_list = load_or_create_list(tmp_path, "work")
-
-        assert task_list.name == "work"
-        assert list_exists(tmp_path, "work")
-
-    def test_loads_existing(self, tmp_path):
-        created = create_list(tmp_path, "work")
-        add_item(created, "task")
-        save_list(tmp_path, created)
-
-        loaded = load_or_create_list(tmp_path, "work")
-
-        assert len(loaded.items) == 1
-
-    def test_creates_missing_parent_chain(self, tmp_path):
-        task_list = load_or_create_list(tmp_path, "work.meetings")
-
-        assert task_list.name == "work.meetings"
-        assert list_exists(tmp_path, "work")
-        assert list_exists(tmp_path, "work.meetings")
-
-
-class TestResortAllLists:
-    def test_resorts_and_reindexes_every_list(self, tmp_path):
-        for name in ("work", "home"):
-            task_list = create_list(tmp_path, name)
-            add_item(task_list, "low", priority=Priority.LOW)
-            add_item(task_list, "high", priority=Priority.HIGH)
-            add_subtask(task_list, "2", "low", priority=Priority.LOW)
-            add_subtask(task_list, "2", "high", priority=Priority.HIGH)
-            save_list(tmp_path, task_list)
-
-        resort_all_lists(tmp_path, sort("priority"))
-
-        for name in ("work", "home"):
-            reloaded = load_list(tmp_path, name)
-            assert [item.text for item in reloaded.items] == [
-                "high",
-                "low",
-            ]
-            assert [item.id for item in reloaded.items] == ["2", "1"]
-            children = reloaded.items[0].children
-            assert [(child.id, child.text) for child in children] == [
-                ("2.1", "high"),
-                ("2.2", "low"),
-            ]
-
-    def test_skips_corrupted_list(self, tmp_path):
-        task_list = create_list(tmp_path, "work")
-        add_item(task_list, "low", priority=Priority.LOW)
-        add_item(task_list, "high", priority=Priority.HIGH)
-        save_list(tmp_path, task_list)
-        (tmp_path / "broken.json").write_text("not valid json")
-
-        resort_all_lists(tmp_path, sort("priority"))
-
-        reloaded = load_list(tmp_path, "work")
-        assert [item.text for item in reloaded.items] == ["high", "low"]

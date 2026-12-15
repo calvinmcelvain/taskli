@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import wraps
 from itertools import count
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import Concatenate, NamedTuple, cast
 
 from . import clock
 from .env import NEXT_ID_FILE_NAME, TRASH_FILE_NAME, resolve_storage_dir
@@ -15,6 +15,8 @@ from .exceptions import (
     AmbiguousItemError,
     InvalidModifierValueError,
     ItemNotFoundError,
+    ListAlreadyExistsError,
+    ListNotFoundError,
     NothingToUndoError,
     OutdatedListFileError,
     TaskliError,
@@ -44,15 +46,14 @@ from .storage.documents import CONFIG, LIST, TRASH
 from .storage.ids import advance_counter, load_next_id, root_ids
 from .storage.last_view import load_last_view, save_last_view
 from .storage.lists import (
-    create_list,
+    apply_rename,
     delete_list,
-    is_same_list,
     list_all_lists,
+    list_exists,
     list_file_path,
+    list_identity,
     load_list,
-    load_or_create_list,
-    rename_list,
-    resort_all_lists,
+    plan_rename,
     save_list,
 )
 from .storage.lock import storage_lock
@@ -75,13 +76,6 @@ class Change(NamedTuple):
     list_name: str
 
 
-class _Found(NamedTuple):
-    # the id as the user gave it, which stays put when item.id changes.
-    given_id: str
-    item: TaskliItem
-    task_list: TaskliList
-
-
 @dataclass
 class CommandResult:
     messages: list[str] = field(default_factory=list)
@@ -94,13 +88,430 @@ class CommandResult:
     tree_view: list[TaskliList] | None = None
 
 
-def _locked[**P, R](func: Callable[P, R]) -> Callable[P, R]:
-    """Run the whole of ``func`` while holding the storage lock.
+LoadErrors = list[tuple[str, OSError | TaskliError]]
 
-    The lock is not re-entrant, so a locked function must not call
-    another one. A command that ``undo`` should revert uses ``_undoable``
-    instead.
-    """
+# ``Workspace.list`` shadows the builtin inside the class, so its other
+# signatures spell ``list[...]`` this way.
+_List = list
+
+_ListKey = tuple[int, int] | str
+
+
+class Found(NamedTuple):
+    # the id as the user gave it, which stays put when item.id changes.
+    given_id: str
+    item: TaskliItem
+    task_list: TaskliList
+
+
+class Workspace:
+    """What a command works on: the storage folder, config, lists, trash."""
+
+    def __init__(
+        self,
+        storage_dir: Path,
+        config: Config,
+        *,
+        read_only: bool = False,
+    ) -> None:
+        self.storage_dir = storage_dir
+        self.config = config
+        self._read_only = read_only
+        self._loaded: dict[_ListKey, TaskliList] = {}
+        self._trash: Trash | None = None
+
+    @classmethod
+    def for_reading(cls, storage_dir: Path) -> "Workspace":
+        """Return a workspace that refuses to write, for views."""
+
+        return cls(storage_dir, load_config(storage_dir), read_only=True)
+
+    def _check_writable(self) -> None:
+        """Raise if the workspace was opened for reading only."""
+
+        if self._read_only:
+            raise RuntimeError("workspace is read-only")
+
+        return None
+
+    def list(self, name: str) -> TaskliList:
+        """Return a list, loading it once however many names reach it."""
+
+        cached = self._loaded.get(list_identity(self.storage_dir, name))
+        if cached is not None:
+            return cached
+
+        if list_exists(self.storage_dir, name):
+            task_list = load_list(self.storage_dir, name)
+        elif name == self.config.default_list.replace(
+            self.config.sublist_delimiter, "."
+        ):
+            # written without the lock: a locked command could create it
+            # first, as with `load_list` before.
+            task_list = TaskliList(name=name)
+            save_list(self.storage_dir, task_list)
+        else:
+            raise ListNotFoundError(
+                f"list '{name}' does not exist. Run 'tk --lists' to see "
+                "available lists."
+            )
+        self._remember(task_list)
+
+        return task_list
+
+    def _remember(self, task_list: TaskliList) -> None:
+        """Cache a list under its file's identity as it is now on disk."""
+
+        # a save replaces the file, so a key from before it no longer matches.
+        stale = [
+            key for key, cached in self._loaded.items() if cached is task_list
+        ]
+        for key in stale:
+            del self._loaded[key]
+        self._loaded[list_identity(self.storage_dir, task_list.name)] = (
+            task_list
+        )
+
+        return None
+
+    def _forget(self, names: _List[str]) -> None:
+        """Drop the cached lists reached by these names, before they change."""
+
+        # by file as well as name: a list loaded through an alias is cached
+        # under another name.
+        keys = {list_identity(self.storage_dir, name) for name in names}
+        self._loaded = {
+            key: cached
+            for key, cached in self._loaded.items()
+            if key not in keys and cached.name not in names
+        }
+
+        return None
+
+    def load_or_create(self, name: str) -> TaskliList:
+        """Return a list, creating it empty if it doesn't exist yet."""
+
+        self._check_writable()
+        if list_exists(self.storage_dir, name):
+            return self.list(name)
+
+        self.ensure_ancestors(name)
+        task_list = TaskliList(name=name, color=self._new_color(name, None))
+        save_list(self.storage_dir, task_list)
+        self._remember(task_list)
+
+        return task_list
+
+    def create(self, name: str, color: Color | None = None) -> TaskliList:
+        """Create an empty list, and any missing ancestors."""
+
+        self._check_writable()
+        if list_exists(self.storage_dir, name):
+            raise ListAlreadyExistsError(f"list '{name}' already exists.")
+
+        self.ensure_ancestors(name)
+        task_list = TaskliList(name=name, color=self._new_color(name, color))
+        save_list(self.storage_dir, task_list)
+        self._remember(task_list)
+
+        return task_list
+
+    def delete(self, name: str) -> _List[str]:
+        """Delete a list and its descendants, returning the descendants."""
+
+        self._check_writable()
+        self._forget(
+            [
+                name,
+                *descendant_list_names(name, list_all_lists(self.storage_dir)),
+            ]
+        )
+
+        return delete_list(self.storage_dir, name)
+
+    def rename(self, old_name: str, new_name: str) -> _List[tuple[str, str]]:
+        """Rename a list and its descendants, returning each (old, new)."""
+
+        self._check_writable()
+        # validated first, so a failure leaves nothing behind.
+        renames = plan_rename(self.storage_dir, old_name, new_name)
+        if not renames:
+            return []
+
+        self.ensure_ancestors(new_name)
+        self._forget([old for old, _ in renames])
+        apply_rename(self.storage_dir, renames)
+
+        return renames
+
+    def ensure_ancestors(self, name: str) -> None:
+        """Create any missing ancestor lists."""
+
+        self._check_writable()
+        for ancestor in ancestor_chain(name):
+            if not list_exists(self.storage_dir, ancestor):
+                save_list(
+                    self.storage_dir,
+                    TaskliList(
+                        name=ancestor,
+                        color=self._new_color(ancestor, None),
+                    ),
+                )
+
+        return None
+
+    def _inherited_color(self, name: str) -> Color | None:
+        """Return the color of the nearest ancestor that loads, or None."""
+
+        for ancestor in reversed(ancestor_chain(name)):
+            if not list_exists(self.storage_dir, ancestor):
+                continue
+            try:
+                return load_list(self.storage_dir, ancestor).color
+            except TaskliError:
+                continue
+
+        return None
+
+    def _new_color(self, name: str, explicit: Color | None) -> Color | None:
+        """Resolve a new list's color: explicit > inherited > default."""
+
+        if explicit is not None:
+            return explicit
+        if self.config.inherit_sublist_color:
+            inherited = self._inherited_color(name)
+            if inherited is not None:
+                return inherited
+
+        return self.config.default_color
+
+    def all_lists(self) -> tuple[_List[TaskliList], LoadErrors]:
+        """Return every loadable list, then the name and error of the rest."""
+
+        lists: list[TaskliList] = []
+        load_errors: LoadErrors = []
+        for name in list_all_lists(self.storage_dir):
+            try:
+                lists.append(self.list(name))
+            except (OSError, TaskliError) as e:
+                load_errors.append((name, e))
+
+        return lists, load_errors
+
+    def search(
+        self, list_name: str | None
+    ) -> tuple[_List[TaskliList], LoadErrors]:
+        """Load the list to search, or every list when none is named."""
+
+        if list_name is None:
+            return self.all_lists()
+
+        return [self.list(list_name)], []
+
+    @staticmethod
+    def _find_item(
+        lists: _List[TaskliList], item_id: str, list_name: str | None
+    ) -> tuple[TaskliItem, TaskliList]:
+        """Find the one item with an id, raising if none or several have it."""
+
+        if list_name is not None:
+            [task_list] = lists
+
+            return task_list.get_item(item_id), task_list
+
+        matches: list[tuple[TaskliItem, TaskliList]] = []
+        for task_list in lists:
+            with suppress(ItemNotFoundError):
+                matches.append((task_list.get_item(item_id), task_list))
+        if not matches:
+            raise ItemNotFoundError(f"no item with id {item_id}.")
+        if len(matches) > 1:
+            names = ", ".join(
+                f"'{task_list.name}'" for _, task_list in matches
+            )
+            raise AmbiguousItemError(
+                f"id {item_id} is in more than one list ({names}); "
+                "give LIST to pick one."
+            )
+
+        return matches[0]
+
+    def find(
+        self,
+        lists: _List[TaskliList],
+        item_ids: _List[str],
+        list_name: str | None,
+        *,
+        drop_covered: bool = False,
+    ) -> tuple[_List[Found], _List[TaskliError]]:
+        """Resolve ids to items, deduped by identity, and collect the failures.
+
+        With ``drop_covered``, also drop any resolved item that lives inside
+        another resolved item's subtree -- for the whole-subtree ops
+        (remove / move / copy) the ancestor already carries it. The mark ops
+        leave it off, since marking does not cascade.
+        """
+
+        resolved: list[Found] = []
+        failures: list[TaskliError] = []
+        seen: set[int] = set()
+        for item_id in item_ids:
+            try:
+                item, task_list = self._find_item(lists, item_id, list_name)
+            except (AmbiguousItemError, ItemNotFoundError) as e:
+                failures.append(e)
+                continue
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            resolved.append(Found(item_id, item, task_list))
+
+        if drop_covered:
+            # the ancestor carries the descendant, same as duplicate ids
+            # collapsing to one action.
+            covered = {found.item.id for found in resolved}
+            resolved = [
+                found
+                for found in resolved
+                if not any(
+                    found.item.id.startswith(f"{ancestor}.")
+                    for ancestor in covered
+                )
+            ]
+
+        return resolved, failures
+
+    def find_one(
+        self,
+        lists: _List[TaskliList],
+        load_errors: LoadErrors,
+        item_id: str,
+        list_name: str | None,
+    ) -> tuple[TaskliItem, TaskliList]:
+        """Resolve a single id to its item and list, raising on a failure."""
+
+        resolved, failures = self.find(lists, [item_id], list_name)
+        self.settle(failures, load_errors, required=True)
+        [(_, item, task_list)] = resolved
+
+        return item, task_list
+
+    def settle(
+        self,
+        failures: _List[TaskliError],
+        load_errors: LoadErrors,
+        *,
+        required: bool = False,
+    ) -> _List[str]:
+        """Turn failed lookups into warnings, or into an error if required.
+
+        The lists that failed to load matter only when an id wasn't found,
+        since one of them may have it. An outdated one is always an error.
+        """
+
+        warnings = [str(failure) for failure in failures]
+        if any(isinstance(failure, ItemNotFoundError) for failure in failures):
+            for _, error in load_errors:
+                if isinstance(error, OutdatedListFileError):
+                    raise error
+            warnings.extend(
+                f"list '{name}' could not be loaded, so it was not searched."
+                for name, _ in load_errors
+            )
+        if failures and required:
+            raise type(failures[0])(" ".join(warnings))
+
+        return warnings
+
+    def new_ids(self) -> Iterator[str]:
+        """Yield unused global ids, reading the counter on the first."""
+
+        yield from map(str, count(load_next_id(self.storage_dir)))
+
+    @property
+    def trash(self) -> Trash:
+        """The trash, read from disk the first time it is needed."""
+
+        if self._trash is None:
+            self._trash = load_trash(self.storage_dir)
+
+        return self._trash
+
+    def send_to_trash(self, entries: _List[TrashEntry]) -> None:
+        """Add entries to the trash file, leaving it unread when none given."""
+
+        self._check_writable()
+        if not entries:
+            return None
+
+        self.trash.add(entries)
+        self.save_trash()
+
+        return None
+
+    def save_trash(self) -> None:
+        """Drop expired entries from the trash, then save it."""
+
+        self._check_writable()
+        self.trash.purge(self.config.trash_retention_days, clock.now())
+        save_trash(self.storage_dir, self.trash)
+
+        return None
+
+    def save_config(self) -> None:
+        """Save the config."""
+
+        self._check_writable()
+        save_config(self.storage_dir, self.config)
+
+        return None
+
+    def resort(self, *task_lists: TaskliList) -> None:
+        """Sort and reindex lists by the configured default sort."""
+
+        sort = Sort.from_default_sort(self.config.default_sort)
+        for task_list in task_lists:
+            task_list.resort(sort)
+
+        return None
+
+    def resort_all(self) -> None:
+        """Resort and reindex every list on disk."""
+
+        self._check_writable()
+        sort = Sort.from_default_sort(self.config.default_sort)
+        for name in list_all_lists(self.storage_dir):
+            try:
+                task_list = self.list(name)
+            except TaskliError:
+                continue
+
+            task_list.resort(sort)
+            self.save(task_list)
+
+        return None
+
+    def name(self, task_list_or_name: TaskliList | str) -> str:
+        """Return a list's display name, using the configured delimiter."""
+
+        if isinstance(task_list_or_name, str):
+            task_list_or_name = TaskliList(name=task_list_or_name)
+
+        return task_list_or_name.display_name(self.config.sublist_delimiter)
+
+    def save(self, *task_lists: TaskliList) -> None:
+        """Save lists in the order given."""
+
+        self._check_writable()
+        for task_list in task_lists:
+            save_list(self.storage_dir, task_list)
+            self._remember(task_list)
+
+        return None
+
+
+def locked[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """Run the whole of ``func`` while holding the storage lock."""
 
     @wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
@@ -110,10 +521,10 @@ def _locked[**P, R](func: Callable[P, R]) -> Callable[P, R]:
     return wrapper
 
 
-def _undoable[**P](
-    func: Callable[P, CommandResult],
+def undoable[**P](
+    func: Callable[Concatenate[Workspace, P], CommandResult],
 ) -> Callable[P, CommandResult]:
-    """Run ``func`` like ``_locked``, and record its changes for ``undo``."""
+    """Run ``func`` on a workspace under the lock, recording it for undo."""
 
     @wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> CommandResult:
@@ -121,11 +532,11 @@ def _undoable[**P](
         with storage_lock(storage_dir):
             # create a missing config now, so it isn't recorded as a file
             # the command created.
-            _undo_depth(storage_dir)
+            config = load_config(storage_dir)
             before = read_file_states(storage_dir)
 
             try:
-                result = func(*args, **kwargs)
+                result = func(Workspace(storage_dir, config), *args, **kwargs)
             except BaseException:
                 # a failed or interrupted command can leave changes behind.
                 _record_changes(storage_dir, before, [])
@@ -206,20 +617,6 @@ def last_view() -> dict[str, object] | None:
     return load_last_view(resolve_storage_dir())
 
 
-def _mutate(
-    list_name: str, mutate_fn: Callable[[TaskliList], str]
-) -> CommandResult:
-    """Load a list, apply ``mutate_fn``, save, and echo the list back."""
-
-    storage_dir = resolve_storage_dir()
-    task_list = load_list(storage_dir, list_name)
-    message = mutate_fn(task_list)
-
-    save_list(storage_dir, task_list)
-
-    return CommandResult(messages=[message], item_view=task_list)
-
-
 def _resolve_modifiers(raw: dict[str, object]) -> dict[str, object]:
     """Turn raw string modifier values into typed field values."""
 
@@ -254,153 +651,7 @@ def _per_item(typed: dict[str, object]) -> dict[str, object]:
     }
 
 
-def _new_ids(storage_dir: Path) -> Iterator[str]:
-    """Yield unused global ids, looking them up once the first is needed."""
-
-    yield from map(str, count(load_next_id(storage_dir)))
-
-
-def _all_lists(
-    storage_dir: Path,
-) -> tuple[list[TaskliList], list[tuple[str, OSError | TaskliError]]]:
-    """Return every loadable list, then each other one's name and error."""
-
-    lists: list[TaskliList] = []
-    load_errors: list[tuple[str, OSError | TaskliError]] = []
-    for name in list_all_lists(storage_dir):
-        try:
-            lists.append(load_list(storage_dir, name))
-        except (OSError, TaskliError) as e:
-            load_errors.append((name, e))
-
-    return lists, load_errors
-
-
-def _search_lists(
-    storage_dir: Path, list_name: str | None
-) -> tuple[list[TaskliList], list[tuple[str, OSError | TaskliError]]]:
-    """Load the list to look ids up in, or every list when none is named."""
-
-    if list_name is None:
-        return _all_lists(storage_dir)
-
-    return [load_list(storage_dir, list_name)], []
-
-
-def _find_item(
-    lists: list[TaskliList], item_id: str, list_name: str | None
-) -> tuple[TaskliItem, TaskliList]:
-    """Find the one item with an id, raising when none or several have it."""
-
-    if list_name is not None:
-        [task_list] = lists
-
-        return task_list.get_item(item_id), task_list
-
-    matches: list[tuple[TaskliItem, TaskliList]] = []
-    for task_list in lists:
-        with suppress(ItemNotFoundError):
-            matches.append((task_list.get_item(item_id), task_list))
-    if not matches:
-        raise ItemNotFoundError(f"no item with id {item_id}.")
-    if len(matches) > 1:
-        names = ", ".join(f"'{task_list.name}'" for _, task_list in matches)
-        raise AmbiguousItemError(
-            f"id {item_id} is in more than one list ({names}); "
-            "give LIST to pick one."
-        )
-
-    return matches[0]
-
-
-def _resolve_items(
-    lists: list[TaskliList],
-    item_ids: list[str],
-    list_name: str | None,
-    *,
-    drop_covered: bool = False,
-) -> tuple[list[_Found], list[TaskliError]]:
-    """Resolve ids to items, deduped by identity, and collect the failures.
-
-    With ``drop_covered``, also drop any resolved item that lives inside
-    another resolved item's subtree -- for the whole-subtree ops
-    (remove / move / copy) the ancestor already carries it. The mark ops
-    leave it off, since marking does not cascade.
-    """
-
-    resolved: list[_Found] = []
-    failures: list[TaskliError] = []
-    seen: set[int] = set()
-    for item_id in item_ids:
-        try:
-            item, task_list = _find_item(lists, item_id, list_name)
-        except (AmbiguousItemError, ItemNotFoundError) as e:
-            failures.append(e)
-            continue
-        if id(item) in seen:
-            continue
-        seen.add(id(item))
-        resolved.append(_Found(item_id, item, task_list))
-
-    if drop_covered:
-        # the ancestor carries the descendant, same as duplicate ids
-        # collapsing to one action.
-        covered = {found.item.id for found in resolved}
-        resolved = [
-            found
-            for found in resolved
-            if not any(
-                found.item.id.startswith(f"{ancestor}.")
-                for ancestor in covered
-            )
-        ]
-
-    return resolved, failures
-
-
-def _settle_failures(
-    failures: list[TaskliError],
-    load_errors: list[tuple[str, OSError | TaskliError]],
-    *,
-    required: bool = False,
-) -> list[str]:
-    """Turn failed lookups into warnings, or into an error if ``required``.
-
-    The lists that failed to load matter only when an id wasn't found,
-    since one of them may have it. An outdated one is always an error.
-    """
-
-    warnings = [str(failure) for failure in failures]
-    if any(isinstance(failure, ItemNotFoundError) for failure in failures):
-        for _, error in load_errors:
-            if isinstance(error, OutdatedListFileError):
-                raise error
-        warnings.extend(
-            f"list '{name}' could not be loaded, so it was not searched."
-            for name, _ in load_errors
-        )
-    if failures and required:
-        raise type(failures[0])(" ".join(warnings))
-
-    return warnings
-
-
-def _resolve_one(
-    lists: list[TaskliList],
-    load_errors: list[tuple[str, OSError | TaskliError]],
-    item_id: str,
-    list_name: str | None,
-) -> tuple[TaskliItem, TaskliList]:
-    """Resolve a single id to its item and list, raising on a failure."""
-
-    resolved, failures = _resolve_items(lists, [item_id], list_name)
-    _settle_failures(failures, load_errors, required=True)
-    [(_, item, task_list)] = resolved
-
-    return item, task_list
-
-
-def _touched_lists(resolved: list[_Found]) -> list[TaskliList]:
+def _touched_lists(resolved: list[Found]) -> list[TaskliList]:
     """Return the lists holding the resolved items, each once."""
 
     return list(
@@ -427,12 +678,12 @@ def _set_view(
     return None
 
 
-@_undoable
+@undoable
 def add(
+    ws: Workspace,
     list_name: str | None,
     texts: list[str],
     modifiers: dict[str, object],
-    config: Config,
     parent_id: str | None = None,
 ) -> CommandResult:
     """Add one or more items to a list, creating the list if missing.
@@ -448,8 +699,6 @@ def add(
         Raw modifier values keyed by field name, applied to every item
         added in this call. A missing ``priority`` falls back to the
         config default.
-    config : Config
-        The active config, for the display name and default sort.
     parent_id : str | None, optional
         The id of an existing item to nest the new items under, or
         ``None`` to add them at the top level, each with a new global
@@ -462,25 +711,23 @@ def add(
         post-sort id) per added item, plus the list as the item view.
     """
 
-    storage_dir = resolve_storage_dir()
-
-    # resolve before load_or_create_list so a bad value doesn't leave an
-    # empty list file behind.
+    # resolve before load_or_create so a bad value doesn't leave an empty
+    # list file behind.
     raw = dict(modifiers)
-    raw.setdefault("priority", config.default_priority.label)
+    raw.setdefault("priority", ws.config.default_priority.label)
     typed = _resolve_modifiers(raw)
 
     if list_name is not None:
-        task_list = load_or_create_list(storage_dir, list_name, config=config)
+        task_list = ws.load_or_create(list_name)
         parent = None if parent_id is None else task_list.get_item(parent_id)
     else:
         assert parent_id is not None
-        lists, load_errors = _all_lists(storage_dir)
-        parent, task_list = _resolve_one(lists, load_errors, parent_id, None)
-    display_name = task_list.display_name(config.sublist_delimiter)
+        lists, load_errors = ws.all_lists()
+        parent, task_list = ws.find_one(lists, load_errors, parent_id, None)
+    display_name = ws.name(task_list)
 
     if parent is None:
-        new_ids = _new_ids(storage_dir)
+        new_ids = ws.new_ids()
         added = [
             task_list.add_item(text, _per_item(typed), item_id=next(new_ids))
             for text in texts
@@ -492,7 +739,7 @@ def add(
         ]
 
     # resort before reading ids back: reindex can renumber new subtasks.
-    task_list.resort(Sort.from_default_sort(config.default_sort))
+    ws.resort(task_list)
 
     result = CommandResult(item_view=task_list)
     for item in added:
@@ -501,13 +748,13 @@ def add(
             Change("added", item.id, item.text, display_name)
         )
 
-    save_list(storage_dir, task_list)
+    ws.save(task_list)
 
     return result
 
 
-@_undoable
-def set_list_color(name: str, color: str, config: Config) -> CommandResult:
+@undoable
+def set_list_color(ws: Workspace, name: str, color: str) -> CommandResult:
     """Recolor an existing list.
 
     Parameters
@@ -516,8 +763,6 @@ def set_list_color(name: str, color: str, config: Config) -> CommandResult:
         The list to recolor.
     color : str
         Color name (lower-cased).
-    config : Config
-        The active config, for the display name.
 
     Returns
     -------
@@ -525,21 +770,21 @@ def set_list_color(name: str, color: str, config: Config) -> CommandResult:
         The status message plus the list as the item view.
     """
 
-    def mutate_fn(task_list: TaskliList) -> str:
-        task_list.set_color(Color[color.upper()])
-        display_name = task_list.display_name(config.sublist_delimiter)
+    task_list = ws.list(name)
+    task_list.set_color(Color[color.upper()])
+    message = f"updated color of '{ws.name(task_list)}' to '{color}'."
 
-        return f"updated color of '{display_name}' to '{color}'."
+    ws.save(task_list)
 
-    return _mutate(name, mutate_fn)
+    return CommandResult(messages=[message], item_view=task_list)
 
 
-@_undoable
+@undoable
 def edit(
+    ws: Workspace,
     list_name: str | None,
     item_ids: list[str],
     modifiers: dict[str, object],
-    config: Config,
     parent_id: str | None = None,
 ) -> CommandResult:
     """Apply the same modifiers to one or more items.
@@ -556,8 +801,6 @@ def edit(
         Raw modifier values keyed by field name. The reserved
         ``add_tag`` key appends to each item's existing tags instead of
         replacing them.
-    config : Config
-        The active config, for the display names and default sort.
     parent_id : str | None, optional
         The id of an existing item to re-nest the item under, or
         ``None`` to leave its position alone. An empty string un-nests
@@ -578,8 +821,7 @@ def edit(
     adds a warning that doesn't affect the exit code.
     """
 
-    storage_dir = resolve_storage_dir()
-    lists, load_errors = _search_lists(storage_dir, list_name)
+    lists, load_errors = ws.search(list_name)
 
     mods = dict(modifiers)
     add_tag = cast(list[str] | None, mods.pop("add_tag", None))
@@ -587,10 +829,8 @@ def edit(
     # resolve the values before the ids so a bad value fails first, with
     # nothing changed.
     typed = _resolve_modifiers(mods)
-    resolved, failures = _resolve_items(lists, item_ids, list_name)
-    warnings = _settle_failures(
-        failures, load_errors, required=len(item_ids) == 1
-    )
+    resolved, failures = ws.find(lists, item_ids, list_name)
+    warnings = ws.settle(failures, load_errors, required=len(item_ids) == 1)
 
     for _, item, _ in resolved:
         item.edit(_per_item(typed))
@@ -603,10 +843,10 @@ def edit(
         [(given_id, item, source)] = resolved
         target = source
         if not parent_id:
-            root_id = None if item.is_root else next(_new_ids(storage_dir))
+            root_id = None if item.is_root else next(ws.new_ids())
             source.reparent_item(item, None, root_id)
         else:
-            parent, target = _resolve_one(
+            parent, target = ws.find_one(
                 lists, load_errors, parent_id, list_name
             )
             if target is source:
@@ -619,16 +859,16 @@ def edit(
         # renumbering; the resort places the item in default_sort order
         # within its new sibling group, matching add/move/copy. a plain
         # -e deliberately does not resort.
-        target.resort(Sort.from_default_sort(config.default_sort))
+        ws.resort(target)
 
         if target is not source:
-            source_name = source.display_name(config.sublist_delimiter)
-            target_name = target.display_name(config.sublist_delimiter)
+            source_name = ws.name(source)
+            target_name = ws.name(target)
             warnings.append(
                 f"moved #{given_id} from '{source_name}' to "
                 f"'{target_name}' as #{item.id}."
             )
-            resolved = [_Found(given_id, item, target)]
+            resolved = [Found(given_id, item, target)]
 
             # the target is saved first, so an interruption leaves a
             # duplicate rather than losing the item.
@@ -637,49 +877,22 @@ def edit(
     # built after any resort, so each shows the item's current id.
     result = CommandResult(warnings=warnings, exit_code=1 if failures else 0)
     for _, item, task_list in resolved:
-        display_name = task_list.display_name(config.sublist_delimiter)
+        display_name = ws.name(task_list)
         result.messages.append(f"updated #{item.id} in '{display_name}'.")
         result.changes.append(
             Change("updated", item.id, item.text, display_name)
         )
 
-    for task_list in touched:
-        save_list(storage_dir, task_list)
+    ws.save(*touched)
     _set_view(result, touched, lists, list_name)
 
     return result
 
 
-def _purge_and_save_trash(
-    storage_dir: Path, trash: Trash, config: Config
-) -> None:
-    """Drop expired entries from the trash, then save it."""
-
-    trash.purge(config.trash_retention_days, clock.now())
-    save_trash(storage_dir, trash)
-
-    return None
-
-
-def _send_to_trash(
-    storage_dir: Path, entries: list[TrashEntry], config: Config
-) -> None:
-    """Add entries to the trash file, leaving it unread when none are given."""
-
-    if not entries:
-        return None
-
-    trash = load_trash(storage_dir)
-    trash.add(entries)
-    _purge_and_save_trash(storage_dir, trash, config)
-
-    return None
-
-
-@_undoable
+@undoable
 def batch_actions(
+    ws: Workspace,
     list_name: str | None,
-    config: Config,
     *,
     done: list[str] | None = None,
     undone: list[str] | None = None,
@@ -693,8 +906,6 @@ def batch_actions(
     list_name : str | None
         The only list to look ids up in, or ``None`` to find each id in
         any list.
-    config : Config
-        The active config, for the display names and trash retention.
     done, undone, in_progress : list[str] | None
         Ids to mark done / not done / in progress, respectively.
     remove : list[str] | None
@@ -727,22 +938,21 @@ def batch_actions(
         (TaskliItem.mark_undone, "not done", undone or []),
     ]
 
-    storage_dir = resolve_storage_dir()
-    lists, load_errors = _search_lists(storage_dir, list_name)
+    lists, load_errors = ws.search(list_name)
 
     marked = []
     failures: list[TaskliError] = []
     for mark, label, ids in marks:
-        resolved, failed = _resolve_items(lists, ids, list_name)
+        resolved, failed = ws.find(lists, ids, list_name)
         marked.append((mark, label, resolved))
         failures.extend(failed)
-    removed, failed = _resolve_items(
+    removed, failed = ws.find(
         lists, remove or [], list_name, drop_covered=True
     )
     failures.extend(failed)
 
     result = CommandResult(
-        warnings=_settle_failures(failures, load_errors),
+        warnings=ws.settle(failures, load_errors),
         exit_code=1 if failures else 0,
     )
     touched = _touched_lists(
@@ -752,7 +962,7 @@ def batch_actions(
     for mark, label, resolved in marked:
         for item_id, item, task_list in resolved:
             mark(item)
-            display_name = task_list.display_name(config.sublist_delimiter)
+            display_name = ws.name(task_list)
             result.messages.append(
                 f"marked #{item_id} {label} in '{display_name}'."
             )
@@ -767,18 +977,17 @@ def batch_actions(
         TrashEntry.from_item(task_list, item, removed_at)
         for _, item, task_list in removed
     ]
-    _send_to_trash(storage_dir, entries, config)
+    ws.send_to_trash(entries)
 
     for item_id, item, task_list in removed:
         task_list.remove_item(item)
-        display_name = task_list.display_name(config.sublist_delimiter)
+        display_name = ws.name(task_list)
         result.messages.append(f"removed #{item_id} from '{display_name}'.")
         result.changes.append(
             Change("removed", item_id, item.text, display_name)
         )
 
-    for task_list in touched:
-        save_list(storage_dir, task_list)
+    ws.save(*touched)
     _set_view(result, touched, lists, list_name)
 
     return result
@@ -797,17 +1006,14 @@ def trash_entries() -> list[TrashEntry]:
     return load_trash(resolve_storage_dir()).entries
 
 
-@_undoable
-def restore(numbers: list[str], config: Config) -> CommandResult:
+@undoable
+def restore(ws: Workspace, numbers: list[str]) -> CommandResult:
     """Put items from the trash back in the lists they came from.
 
     Parameters
     ----------
     numbers : list[str]
         Trash numbers to restore, tolerating unknown ones.
-    config : Config
-        The active config, for display names, the default sort, the color
-        of a recreated list, and trash retention.
 
     Returns
     -------
@@ -825,9 +1031,7 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
     origin list is recreated. Nothing is written when no number matches.
     """
 
-    storage_dir = resolve_storage_dir()
-    trash = load_trash(storage_dir)
-    taken, unknown = trash.take(numbers)
+    taken, unknown = ws.trash.take(numbers)
 
     result = CommandResult(
         warnings=[f"no item numbered {n} in the trash." for n in unknown],
@@ -837,22 +1041,17 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
         return result
 
     # entries can spell one list's name differently, e.g. in another case.
-    # those must share one object, or saving both would lose changes.
+    # the workspace gives those one object, or saving both would lose
+    # changes.
     lists: dict[str, TaskliList] = {}
-    affected: list[TaskliList] = []
     for name in dict.fromkeys(entry.list_name for entry in taken):
-        loaded = [
-            task_list
-            for task_list in affected
-            if is_same_list(storage_dir, name, task_list.name)
-        ]
-        if not loaded:
-            loaded = [load_or_create_list(storage_dir, name, config=config)]
-            affected.extend(loaded)
-        lists[name] = loaded[0]
+        lists[name] = ws.load_or_create(name)
+    affected = list(
+        {id(task_list): task_list for task_list in lists.values()}.values()
+    )
 
-    used_ids = root_ids(storage_dir)
-    new_ids = _new_ids(storage_dir)
+    used_ids = root_ids(ws.storage_dir)
+    new_ids = ws.new_ids()
 
     # trash order puts a parent before a child removed earlier, so the
     # child finds it when both are restored together.
@@ -869,15 +1068,11 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
         used_ids.add(int(item.id))
 
     # resort before reading ids back: reindex can renumber subtasks.
-    sort = Sort.from_default_sort(config.default_sort)
-    for task_list in affected:
-        task_list.resort(sort)
+    ws.resort(*affected)
 
     for entry in taken:
         item = entry.item
-        display_name = lists[entry.list_name].display_name(
-            config.sublist_delimiter
-        )
+        display_name = ws.name(lists[entry.list_name])
         result.messages.append(f"restored #{item.id} to '{display_name}'.")
         result.changes.append(
             Change("restored", item.id, item.text, display_name)
@@ -885,9 +1080,8 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
 
     # save the lists first, so an interrupted restore leaves a duplicate
     # rather than losing the item.
-    for task_list in affected:
-        save_list(storage_dir, task_list)
-    _purge_and_save_trash(storage_dir, trash, config)
+    ws.save(*affected)
+    ws.save_trash()
 
     result.tree_view = affected
 
@@ -895,49 +1089,42 @@ def restore(numbers: list[str], config: Config) -> CommandResult:
 
 
 def _resolve_transfer(
-    storage_dir: Path,
+    ws: Workspace,
     list_name: str | None,
     target_name: str,
     item_ids: list[str],
-    config: Config,
-) -> tuple[list[_Found], TaskliList, CommandResult]:
+) -> tuple[list[Found], TaskliList, CommandResult]:
     """Find the items and target of a move or copy, and start its result."""
 
     # without this, every item in every list would be moved or copied.
     assert list_name is not None or item_ids
-    lists, load_errors = _search_lists(storage_dir, list_name)
+    lists, load_errors = ws.search(list_name)
 
     # top-level ids only; each child subtree travels with its root. an id
     # used twice fails once.
     ids = item_ids or list(
         dict.fromkeys(item.id for source in lists for item in source.items)
     )
-    resolved, failures = _resolve_items(
-        lists, ids, list_name, drop_covered=True
-    )
+    resolved, failures = ws.find(lists, ids, list_name, drop_covered=True)
     result = CommandResult(
-        warnings=_settle_failures(failures, load_errors),
+        warnings=ws.settle(failures, load_errors),
         exit_code=1 if failures else 0,
     )
 
-    # last, since it can create the target. a target that was also searched
-    # must stay one object, or saving both would lose changes. its name can
-    # differ when one list is a symlink to the other.
-    target = load_or_create_list(storage_dir, target_name, config=config)
-    for task_list in lists:
-        if is_same_list(storage_dir, task_list.name, target.name):
-            target = task_list
+    # last, since it can create the target. the workspace returns the
+    # searched object when the target is one of the lists searched.
+    target = ws.load_or_create(target_name)
     result.item_view = target
 
     return resolved, target, result
 
 
-@_undoable
+@undoable
 def move(
+    ws: Workspace,
     list_name: str | None,
     target_name: str,
     item_ids: list[str],
-    config: Config,
 ) -> CommandResult:
     """Move items to the top level of a list, tolerating missing ids.
 
@@ -951,8 +1138,6 @@ def move(
         source.
     item_ids : list[str]
         Ids to move; empty moves every item in the source.
-    config : Config
-        The active config, for display names and default sort.
 
     Returns
     -------
@@ -968,13 +1153,12 @@ def move(
     item with that id. A subtask gets a new one.
     """
 
-    storage_dir = resolve_storage_dir()
     resolved, target, result = _resolve_transfer(
-        storage_dir, list_name, target_name, item_ids, config
+        ws, list_name, target_name, item_ids
     )
-    target_display_name = target.display_name(config.sublist_delimiter)
+    target_display_name = ws.name(target)
 
-    new_ids = _new_ids(storage_dir)
+    new_ids = ws.new_ids()
     for item_id, item, source in resolved:
         # an interrupted move or a file copied by hand can leave the same
         # id in both lists.
@@ -982,7 +1166,7 @@ def move(
             other.id == item.id and other is not item for other in target.items
         )
         source.move_item(item, target, None if keeps_id else next(new_ids))
-        display_name = source.display_name(config.sublist_delimiter)
+        display_name = ws.name(source)
         result.messages.append(
             f"moved #{item_id} from '{display_name}' to "
             f"'{target_display_name}'."
@@ -991,24 +1175,22 @@ def move(
             Change("moved", item.id, item.text, target_display_name)
         )
 
-    target.resort(Sort.from_default_sort(config.default_sort))
+    ws.resort(target)
 
     # save the target first, so an interrupted move leaves a duplicate
     # rather than losing the item.
-    save_list(storage_dir, target)
-    for source in _touched_lists(resolved):
-        if source is not target:
-            save_list(storage_dir, source)
+    sources = [s for s in _touched_lists(resolved) if s is not target]
+    ws.save(target, *sources)
 
     return result
 
 
-@_undoable
+@undoable
 def copy(
+    ws: Workspace,
     list_name: str | None,
     target_name: str,
     item_ids: list[str],
-    config: Config,
 ) -> CommandResult:
     """Copy items to the top level of a list, tolerating missing ids.
 
@@ -1022,8 +1204,6 @@ def copy(
         source.
     item_ids : list[str]
         Ids to copy; empty copies every item in the source.
-    config : Config
-        The active config, for display names and default sort.
 
     Returns
     -------
@@ -1034,17 +1214,16 @@ def copy(
         any id failed.
     """
 
-    storage_dir = resolve_storage_dir()
     resolved, target, result = _resolve_transfer(
-        storage_dir, list_name, target_name, item_ids, config
+        ws, list_name, target_name, item_ids
     )
-    target_display_name = target.display_name(config.sublist_delimiter)
+    target_display_name = ws.name(target)
 
-    new_ids = _new_ids(storage_dir)
+    new_ids = ws.new_ids()
     for item_id, item, source in resolved:
         new_id = next(new_ids)
         target.copy_item(item, new_id)
-        display_name = source.display_name(config.sublist_delimiter)
+        display_name = ws.name(source)
         result.messages.append(
             f"copied #{item_id} from '{display_name}' to "
             f"'{target_display_name}'."
@@ -1053,34 +1232,32 @@ def copy(
             Change("copied", new_id, item.text, target_display_name)
         )
 
-    target.resort(Sort.from_default_sort(config.default_sort))
-    save_list(storage_dir, target)
+    ws.resort(target)
+    ws.save(target)
 
     return result
 
 
-def _prune_list(
-    storage_dir: Path, task_list: TaskliList, config: Config
-) -> list[TaskliItem]:
+def _prune_list(ws: Workspace, task_list: TaskliList) -> list[TaskliItem]:
     """Prune a list without saving it, trashing the items if configured."""
 
-    if config.prune_to_trash:
+    if ws.config.prune_to_trash:
         removed_at = clock.now()
         entries = [
             TrashEntry.from_item(task_list, item, removed_at)
             for item in task_list.done_subtrees()
         ]
-        _send_to_trash(storage_dir, entries, config)
+        ws.send_to_trash(entries)
 
     return task_list.prune()
 
 
-@_undoable
+@undoable
 def prune(
+    ws: Workspace,
     list_name: str,
     prune_all: bool,
     target_given: bool,
-    config: Config,
 ) -> CommandResult:
     """Remove done items from one or more lists.
 
@@ -1093,9 +1270,6 @@ def prune(
         on disk (without one).
     target_given : bool
         Whether an explicit list name was passed on the command line.
-    config : Config
-        The active config, for display names, ``silent_prune``, and
-        whether pruned items go to the trash.
 
     Returns
     -------
@@ -1105,33 +1279,27 @@ def prune(
         the tree view unless ``config.silent_prune`` is set.
     """
 
-    storage_dir = resolve_storage_dir()
-
     names = [list_name]
     if prune_all:
-        all_names = list_all_lists(storage_dir)
+        all_names = list_all_lists(ws.storage_dir)
         if target_given:
             all_names = descendant_list_names(list_name, all_names)
         names.extend(all_names)
 
-    # several names can reach one file, e.g. through a symlink. loading it
-    # twice would prune it twice, and trash its items twice.
-    lists: list[TaskliList] = []
-    for name in names:
-        if not any(
-            is_same_list(storage_dir, name, loaded.name) for loaded in lists
-        ):
-            lists.append(load_list(storage_dir, name))
+    # several names can reach one file, e.g. through a symlink. the
+    # workspace gives one object for them, so it is pruned and trashed once.
+    loaded = [ws.list(name) for name in names]
+    lists = list({id(task_list): task_list for task_list in loaded}.values())
 
     result = CommandResult()
-    if not config.silent_prune:
+    if not ws.config.silent_prune:
         result.tree_view = lists
 
     for task_list in lists:
-        removed = _prune_list(storage_dir, task_list, config)
-        save_list(storage_dir, task_list)
+        removed = _prune_list(ws, task_list)
+        ws.save(task_list)
 
-        display_name = task_list.display_name(config.sublist_delimiter)
+        display_name = ws.name(task_list)
         message = f"pruned {len(removed)} item(s) from '{display_name}'."
         result.messages.append(message)
         if removed:
@@ -1144,8 +1312,8 @@ def prune(
     return result
 
 
-@_undoable
-def new_list(name: str, color: str | None, config: Config) -> CommandResult:
+@undoable
+def new_list(ws: Workspace, name: str, color: str | None) -> CommandResult:
     """Create and persist a new, empty list.
 
     Parameters
@@ -1155,8 +1323,6 @@ def new_list(name: str, color: str | None, config: Config) -> CommandResult:
     color : str | None
         Color name (lower-cased), or None to inherit the nearest ancestor
         list's color, falling back to the config default.
-    config : Config
-        The active config, for the default color and display name.
 
     Returns
     -------
@@ -1164,19 +1330,18 @@ def new_list(name: str, color: str | None, config: Config) -> CommandResult:
         The status message plus the new list as the item view.
     """
 
-    storage_dir = resolve_storage_dir()
     explicit = Color[color.upper()] if color else None
 
-    task_list = create_list(storage_dir, name, color=explicit, config=config)
-    display_name = task_list.display_name(config.sublist_delimiter)
+    task_list = ws.create(name, explicit)
+    display_name = ws.name(task_list)
 
     return CommandResult(
         messages=[f"created list '{display_name}'."], item_view=task_list
     )
 
 
-@_undoable
-def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
+@undoable
+def rename(ws: Workspace, old_name: str, new_name: str) -> CommandResult:
     """Rename a list and its descendants, updating references to them.
 
     Parameters
@@ -1185,9 +1350,6 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
         The list's current name.
     new_name : str
         The list's new name.
-    config : Config
-        The active config; its ``default_list`` is updated and saved if it
-        pointed at a renamed list.
 
     Returns
     -------
@@ -1201,23 +1363,18 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
     sublists, unless the new name would be nested too deep to restore to.
     """
 
-    storage_dir = resolve_storage_dir()
-    old_display = TaskliList(name=old_name).display_name(
-        config.sublist_delimiter
-    )
-    new_display = TaskliList(name=new_name).display_name(
-        config.sublist_delimiter
-    )
+    old_display = ws.name(old_name)
+    new_display = ws.name(new_name)
 
     if old_name == new_name:
         return CommandResult(
             messages=[f"'{old_display}' is already named '{old_display}'."]
         )
 
-    # load the trash first, so a corrupted file fails before anything is
+    # read the trash first, so a corrupted file fails before anything is
     # renamed.
-    trash = load_trash(storage_dir)
-    renamed = rename_list(storage_dir, old_name, new_name)
+    trash = ws.trash
+    renamed = ws.rename(old_name, new_name)
 
     if len(renamed) > 1:
         message = (
@@ -1227,13 +1384,14 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
     else:
         message = f"renamed '{old_display}' to '{new_display}'."
 
+    config = ws.config
     canonical_default = config.default_list.replace(
         config.sublist_delimiter, "."
     )
     for old, new in renamed:
         if canonical_default == old:
             config.default_list = new.replace(".", config.sublist_delimiter)
-            save_config(storage_dir, config)
+            ws.save_config()
             break
 
     # every sublist on disk was just renamed, so any other trashed name
@@ -1249,20 +1407,18 @@ def rename(old_name: str, new_name: str, config: Config) -> CommandResult:
     # save the trash last, so a failed write can't leave the config naming
     # the old list.
     if trash.rename_lists(trash_renames):
-        _purge_and_save_trash(storage_dir, trash, config)
+        ws.save_trash()
 
     return CommandResult(messages=[message])
 
 
-def delete_prompt(name: str, config: Config) -> str:
+def delete_prompt(name: str) -> str:
     """Build the confirmation prompt for deleting a list.
 
     Parameters
     ----------
     name : str
         The list to be deleted.
-    config : Config
-        The active config, for display names.
 
     Returns
     -------
@@ -1270,17 +1426,14 @@ def delete_prompt(name: str, config: Config) -> str:
         The prompt text, naming any descendant lists that would also go.
     """
 
-    storage_dir = resolve_storage_dir()
-    descendants = descendant_list_names(name, list_all_lists(storage_dir))
-    display_name = TaskliList(name=name).display_name(config.sublist_delimiter)
+    ws = Workspace.for_reading(resolve_storage_dir())
+    descendants = descendant_list_names(name, list_all_lists(ws.storage_dir))
+    display_name = ws.name(name)
 
     if not descendants:
         return f"delete list '{display_name}' and all its items?"
 
-    display_descendants = [
-        TaskliList(name=d).display_name(config.sublist_delimiter)
-        for d in descendants
-    ]
+    display_descendants = [ws.name(d) for d in descendants]
 
     return (
         f"delete list '{display_name}' and its {len(descendants)} "
@@ -1289,16 +1442,14 @@ def delete_prompt(name: str, config: Config) -> str:
     )
 
 
-@_undoable
-def delete_confirmed(name: str, config: Config) -> CommandResult:
+@undoable
+def delete_confirmed(ws: Workspace, name: str) -> CommandResult:
     """Delete a list and its descendants after confirmation.
 
     Parameters
     ----------
     name : str
         The list to delete.
-    config : Config
-        The active config, for the display name.
 
     Returns
     -------
@@ -1306,10 +1457,9 @@ def delete_confirmed(name: str, config: Config) -> CommandResult:
         A single status message; no list view (the list is gone).
     """
 
-    storage_dir = resolve_storage_dir()
-    display_name = TaskliList(name=name).display_name(config.sublist_delimiter)
+    display_name = ws.name(name)
 
-    deleted_descendants = delete_list(storage_dir, name)
+    deleted_descendants = ws.delete(name)
 
     if deleted_descendants:
         message = (
@@ -1322,8 +1472,8 @@ def delete_confirmed(name: str, config: Config) -> CommandResult:
     return CommandResult(messages=[message])
 
 
-@_undoable
-def set_config(key: str, value: str) -> CommandResult:
+@undoable
+def set_config(ws: Workspace, key: str, value: str) -> CommandResult:
     """Set a config value, resorting every list if the sort changed.
 
     Parameters
@@ -1339,21 +1489,16 @@ def set_config(key: str, value: str) -> CommandResult:
         A single status message.
     """
 
-    storage_dir = resolve_storage_dir()
-    config = load_config(storage_dir)
-
-    config.set_value(key, value)
-    save_config(storage_dir, config)
+    ws.config.set_value(key, value)
+    ws.save_config()
 
     if key == "default_sort":
-        resort_all_lists(
-            storage_dir, Sort.from_default_sort(config.default_sort)
-        )
+        ws.resort_all()
 
     return CommandResult(messages=[f"set '{key}' to '{value}'."])
 
 
-@_locked
+@locked
 def undo() -> CommandResult:
     """Revert the file changes of the last recorded command.
 
@@ -1403,7 +1548,7 @@ def undo() -> CommandResult:
         or ["undid the last change."]
     )
 
-    # only names still on disk: loading a missing default list creates it.
+    # only lists still on disk, since undoing can delete one.
     lists: list[TaskliList] = []
     for name in list_all_lists(storage_dir):
         if f"{name}.json" not in entry.files:
@@ -1451,7 +1596,7 @@ def _migrate_files(storage_dir: Path) -> list[tuple[str, str]]:
     return outcomes
 
 
-@_locked
+@locked
 def migrate() -> CommandResult:
     """Bring the config, list, and trash files up to the current schema.
 
@@ -1497,12 +1642,12 @@ def list_entries() -> list[tuple[str, Color | None]]:
         fails to load.
     """
 
-    storage_dir = resolve_storage_dir()
+    ws = Workspace.for_reading(resolve_storage_dir())
 
     entries: list[tuple[str, Color | None]] = []
-    for name in list_all_lists(storage_dir):
+    for name in list_all_lists(ws.storage_dir):
         try:
-            entries.append((name, load_list(storage_dir, name).color))
+            entries.append((name, ws.list(name).color))
         except TaskliError:
             entries.append((name, None))
 
@@ -1533,13 +1678,13 @@ def check_reminders() -> tuple[int, int]:
         A list that fails to load is skipped rather than raising.
     """
 
-    storage_dir = resolve_storage_dir()
+    ws = Workspace.for_reading(resolve_storage_dir())
     overdue_filter = Filter(due_to_criteria("overdue"))
     today_filter = Filter(
         due_to_criteria("today") + (Criterion("done", Operator.EQ, False),)
     )
 
-    lists, _ = _all_lists(storage_dir)
+    lists, _ = ws.all_lists()
     overdue = due_today = 0
     for task_list in lists:
         for item in walk_items(task_list.started_items(clock.today())):
@@ -1552,7 +1697,7 @@ def check_reminders() -> tuple[int, int]:
 
 
 def agenda(
-    window: str | None, config: Config
+    window: str | None,
 ) -> tuple[list[tuple[str, TaskliItem]], list[tuple[str, TaskliItem]]]:
     """Return the items due and starting within a window, across every list.
 
@@ -1561,8 +1706,6 @@ def agenda(
     window : str | None
         An explicit window token (``today``/``week``/``overdue``/``N``),
         or None to fall back to ``config.agenda_window``.
-    config : Config
-        The active config, for the default window.
 
     Returns
     -------
@@ -1575,13 +1718,15 @@ def agenda(
         load is skipped rather than raising.
     """
 
-    storage_dir = resolve_storage_dir()
-    token = window or config.agenda_window
+    ws = Workspace.for_reading(resolve_storage_dir())
+    token = window or ws.config.agenda_window
     due_filter = Filter(
-        agenda_criteria(token, include_overdue=config.agenda_include_overdue)
+        agenda_criteria(
+            token, include_overdue=ws.config.agenda_include_overdue
+        )
     )
 
-    lists, _ = _all_lists(storage_dir)
+    lists, _ = ws.all_lists()
     due = [
         (task_list.name, item)
         for task_list in lists
@@ -1630,54 +1775,54 @@ def item_details(
         The loaded list and the resolved item.
     """
 
-    storage_dir = resolve_storage_dir()
-    lists, load_errors = _search_lists(storage_dir, list_name)
-    item, task_list = _resolve_one(lists, load_errors, item_id, list_name)
+    ws = Workspace.for_reading(resolve_storage_dir())
+    lists, load_errors = ws.search(list_name)
+    item, task_list = ws.find_one(lists, load_errors, item_id, list_name)
 
     return task_list, item
 
 
-def _load_pruned(storage_dir: Path, name: str, config: Config) -> TaskliList:
+def _load_pruned(ws: Workspace, name: str) -> TaskliList:
     """Load a list, pruning and saving it when ``auto_prune`` applies."""
 
-    task_list = load_list(storage_dir, name)
-    if not config.auto_prune or not task_list.done_subtrees():
+    task_list = ws.list(name)
+    if not ws.config.auto_prune or not task_list.done_subtrees():
         return task_list
 
-    # the name `load_list` gave it, since that is the file `save_list` writes:
-    # `name` can be spelled differently from the file on disk. saving also
-    # advances the id counter when it is behind the list's or trash's ids.
+    # the name `Workspace.list` gave it, since that is the file `save_list`
+    # writes: `name` can be spelled differently from the file on disk. saving
+    # also advances the id counter when it is behind the list's or trash's ids.
     file_names = (
         f"{task_list.name}.json",
         NEXT_ID_FILE_NAME,
         TRASH_FILE_NAME,
     )
 
-    with storage_lock(storage_dir):
-        before = read_file_states(storage_dir, file_names)
+    with storage_lock(ws.storage_dir):
+        before = read_file_states(ws.storage_dir, file_names)
 
         try:
             # reload, since another command may have changed the list before
             # this one got the lock, and saving the first copy would undo
             # that.
-            task_list = load_list(storage_dir, name)
-            if _prune_list(storage_dir, task_list, config):
-                save_list(storage_dir, task_list)
+            fresh = Workspace(ws.storage_dir, load_config(ws.storage_dir))
+            task_list = fresh.list(name)
+            if _prune_list(fresh, task_list):
+                fresh.save(task_list)
         finally:
             # a view isn't undoable by itself, so its prune is undone
             # together with the last command. a prune that failed partway
             # counts too: left out, it would block undoing that command.
-            extend_undo(storage_dir, before, file_names)
+            extend_undo(ws.storage_dir, before, file_names)
 
     return task_list
 
 
 def _grouped_lists(
-    storage_dir: Path,
+    ws: Workspace,
     list_name: str,
     all_names: list[str],
     item_filter: Filter,
-    config: Config,
     planned: bool,
 ) -> tuple[list[TaskliList], int]:
     """Build filtered views of a list and its descendants in ``all_names``.
@@ -1688,7 +1833,7 @@ def _grouped_lists(
     lists: list[TaskliList] = []
     hidden = 0
     for name in [list_name, *descendant_list_names(list_name, all_names)]:
-        task_list = _load_pruned(storage_dir, name, config)
+        task_list = _load_pruned(ws, name)
         lists.append(
             TaskliList(
                 name=name,
@@ -1754,12 +1899,11 @@ def list_view(
         when ``planned`` is set.
     """
 
-    storage_dir = resolve_storage_dir()
-    config = load_config(storage_dir)
-    all_names = list_all_lists(storage_dir) if include_descendants else []
+    ws = Workspace.for_reading(resolve_storage_dir())
+    all_names = list_all_lists(ws.storage_dir) if include_descendants else []
 
     lists, hidden = _grouped_lists(
-        storage_dir, list_name, all_names, item_filter, config, planned
+        ws, list_name, all_names, item_filter, planned
     )
     if include_descendants and (item_filter.active or planned):
         lists = _drop_unmatched_lists(lists)
@@ -1792,9 +1936,8 @@ def all_views(
         is set.
     """
 
-    storage_dir = resolve_storage_dir()
-    config = load_config(storage_dir)
-    all_names = list_all_lists(storage_dir)
+    ws = Workspace.for_reading(resolve_storage_dir())
+    all_names = list_all_lists(ws.storage_dir)
 
     roots = [name for name in all_names if "." not in name]
 
@@ -1802,7 +1945,7 @@ def all_views(
     hidden = 0
     for root in roots:
         group, group_hidden = _grouped_lists(
-            storage_dir, root, all_names, item_filter, config, planned
+            ws, root, all_names, item_filter, planned
         )
         hidden += group_hidden
         if item_filter.active or planned:
