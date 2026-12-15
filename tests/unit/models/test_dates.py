@@ -5,8 +5,10 @@ import pytest
 from taskli.exceptions import InvalidModifierValueError
 from taskli.models.dates import (
     DUE_DATE_KEYWORDS,
+    next_due,
     parse_agenda_window,
     parse_due_date,
+    parse_recurrence,
 )
 from utils import freeze_today
 
@@ -291,3 +293,182 @@ class TestParseAgendaWindow:
     def test_rejects(self, raw):
         with pytest.raises(InvalidModifierValueError):
             parse_agenda_window(raw)
+
+
+class TestParseRecurrence:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("day", "day"),
+            ("week", "week"),
+            ("  WEEK ", "week"),
+            ("1 day", "day"),
+            ("1 week", "week"),
+            ("3 days", "3 days"),
+            ("3 Day", "3 days"),
+            ("03 days", "3 days"),
+            ("2 weeks", "2 weeks"),
+            ("2   weeks", "2 weeks"),
+            ("monday", "monday"),
+            ("mon", "monday"),
+            ("Fri", "friday"),
+            ("SUNDAY", "sunday"),
+            ("36500 days", "36500 days"),
+            ("5214 weeks", "5214 weeks"),
+        ],
+        ids=[
+            "day",
+            "week",
+            "week-padded-caps",
+            "one-day",
+            "one-week",
+            "n-days",
+            "singular-unit",
+            "leading-zero",
+            "n-weeks",
+            "extra-space",
+            "weekday-full",
+            "weekday-abbrev",
+            "weekday-caps-abbrev",
+            "weekday-caps-full",
+            "day-cap",
+            "week-cap",
+        ],
+    )
+    def test_accepts(self, raw, expected):
+        assert parse_recurrence(raw) == expected
+
+    @pytest.mark.parametrize("raw", ["", "  ", "none", "None"])
+    def test_clear_tokens_give_none(self, raw):
+        assert parse_recurrence(raw) is None
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "month",
+            "year",
+            "daily",
+            "someday",
+            "0 days",
+            "0 weeks",
+            "00 days",
+            "-3 days",
+            "1.5 days",
+            "3",
+            "3 months",
+            "every day",
+            "36501 days",
+            "5215 weeks",
+            "9" * 5000 + " days",
+        ],
+        ids=[
+            "month",
+            "year",
+            "daily",
+            "garbage",
+            "zero-days",
+            "zero-weeks",
+            "zero-padded",
+            "negative",
+            "float",
+            "no-unit",
+            "months",
+            "every-prefix",
+            "days-past-cap",
+            "weeks-past-cap",
+            "past-int-digit-limit",
+        ],
+    )
+    def test_rejects(self, raw):
+        with pytest.raises(InvalidModifierValueError):
+            parse_recurrence(raw)
+
+    def test_error_names_accepted_forms(self):
+        with pytest.raises(InvalidModifierValueError) as excinfo:
+            parse_recurrence("month")
+
+        message = str(excinfo.value)
+
+        assert "day" in message
+        assert "week" in message
+        assert "weekday" in message
+        assert "N days" in message
+        assert "N weeks" in message
+
+
+class TestNextDue:
+    @pytest.mark.parametrize(
+        ("rule", "due", "expected"),
+        [
+            ("day", date(2026, 3, 13), date(2026, 3, 14)),
+            ("week", date(2026, 3, 13), date(2026, 3, 20)),
+            ("2 weeks", date(2026, 3, 13), date(2026, 3, 27)),
+            ("day", date(2026, 3, 10), date(2026, 3, 11)),
+            ("week", date(2026, 3, 10), date(2026, 3, 17)),
+            ("day", date(2026, 3, 9), date(2026, 3, 11)),
+            ("week", date(2026, 3, 9), date(2026, 3, 16)),
+            ("week", date(2026, 2, 10), date(2026, 3, 17)),
+            ("3 days", date(2026, 3, 1), date(2026, 3, 13)),
+            ("3 days", date(2026, 3, 7), date(2026, 3, 13)),
+            ("3 days", date(2026, 3, 12), date(2026, 3, 15)),
+        ],
+        ids=[
+            "day-early",
+            "week-early",
+            "weeks-early",
+            "day-on-the-day",
+            "week-on-the-day",
+            "day-late",
+            "week-late",
+            "week-many-periods-late",
+            "days-many-periods-late",
+            "days-lands-after-today",
+            "days-early",
+        ],
+    )
+    def test_interval_rules(self, rule, due, expected):
+        assert next_due(rule, due) == expected
+
+    @pytest.mark.parametrize(
+        ("rule", "expected"),
+        [
+            ("day", date(2026, 3, 11)),
+            ("week", date(2026, 3, 17)),
+            ("3 days", date(2026, 3, 13)),
+            ("monday", date(2026, 3, 16)),
+            ("tuesday", date(2026, 3, 17)),
+        ],
+        ids=["day", "week", "n-days", "weekday", "weekday-today"],
+    )
+    def test_undated_counts_from_today(self, rule, expected):
+        assert next_due(rule, None) == expected
+
+    @pytest.mark.parametrize(
+        ("rule", "due", "expected"),
+        [
+            ("friday", date(2026, 3, 13), date(2026, 3, 20)),
+            ("monday", date(2026, 3, 13), date(2026, 3, 16)),
+            ("monday", date(2026, 3, 9), date(2026, 3, 16)),
+            ("friday", date(2026, 3, 6), date(2026, 3, 13)),
+            ("wednesday", date(2026, 3, 1), date(2026, 3, 11)),
+        ],
+        ids=[
+            "early-same-weekday",
+            "early-other-weekday",
+            "late-same-weekday-as-due",
+            "late-before-today",
+            "late-weekday-this-week",
+        ],
+    )
+    def test_weekday_rules(self, rule, due, expected):
+        assert next_due(rule, due) == expected
+
+    @pytest.mark.parametrize("rule", ["day", "week", "monday"])
+    def test_overflow_is_an_invalid_value(self, rule):
+        with pytest.raises(InvalidModifierValueError):
+            next_due(rule, date(9999, 12, 31))
+
+    @pytest.mark.parametrize("rule", ["month", "fortnight", "", "0 days"])
+    def test_unknown_rule(self, rule):
+        with pytest.raises(InvalidModifierValueError):
+            next_due(rule, date(2026, 3, 10))

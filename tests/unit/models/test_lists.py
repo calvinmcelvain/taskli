@@ -4,6 +4,7 @@ import pytest
 
 from taskli.exceptions import (
     AmbiguousItemError,
+    InvalidModifierValueError,
     InvalidReparentError,
     ItemNotFoundError,
 )
@@ -914,6 +915,223 @@ class TestPlannedItems:
         assert all(
             item.start_date is None for item in walk_items(restored.items)
         )
+
+
+class TestRepeatItem:
+    @pytest.fixture(autouse=True)
+    def fixed_today(self, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+
+    def test_top_level_item_gets_next_occurrence(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(
+            todo_list,
+            "water plants",
+            recurrence="week",
+            due_date=datetime(2026, 3, 13),
+            priority=Priority.HIGH,
+            tags=["home"],
+        )
+        item.mark_done()
+
+        fresh = todo_list.repeat_item(item, "5")
+
+        assert fresh.id == "5"
+        assert fresh.text == "water plants"
+        assert fresh.due_date == datetime(2026, 3, 20)
+        assert fresh.status == Status.TODO
+        assert fresh.completed_at is None
+        assert fresh.priority == Priority.HIGH
+        assert fresh.tags == ["home"]
+        assert fresh.tags is not item.tags
+        assert todo_list.items == [item, fresh]
+        assert item.status == Status.DONE
+        assert item.due_date == datetime(2026, 3, 13)
+
+    def test_rule_moves_to_new_occurrence(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(todo_list, "x", recurrence="week")
+
+        fresh = todo_list.repeat_item(item, "2")
+
+        assert item.recurrence is None
+        assert fresh.recurrence == "week"
+
+    def test_undated_item_counts_from_today(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(todo_list, "x", recurrence="3 days")
+
+        fresh = todo_list.repeat_item(item, "2")
+
+        assert fresh.due_date == datetime(2026, 3, 13)
+        assert item.due_date is None
+
+    def test_late_item_skips_to_after_today(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(
+            todo_list, "x", recurrence="day", due_date=datetime(2026, 3, 1)
+        )
+
+        fresh = todo_list.repeat_item(item, "2")
+
+        assert fresh.due_date == datetime(2026, 3, 11)
+
+    def test_new_timestamps_not_reused(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(
+            todo_list,
+            "x",
+            recurrence="day",
+            created_at=datetime(2020, 1, 1),
+        )
+
+        fresh = todo_list.repeat_item(item, "2")
+
+        assert fresh.created_at == datetime(2026, 3, 10)
+        assert fresh.modified_at == datetime(2026, 3, 10)
+        assert item.created_at == datetime(2020, 1, 1)
+
+    def test_subtask_lands_under_same_parent(self):
+        todo_list = TaskliList(name="work")
+        parent = add_item(todo_list, "parent")
+        first = add_subtask(
+            todo_list,
+            "1",
+            "first",
+            recurrence="day",
+            due_date=datetime(2026, 3, 10),
+        )
+        last = add_subtask(todo_list, "1", "last")
+
+        fresh = todo_list.repeat_item(first)
+
+        assert fresh.id == "1.3"
+        assert parent.children == [first, last, fresh]
+        assert todo_list.items == [parent]
+        assert fresh.due_date == datetime(2026, 3, 11)
+        assert fresh.recurrence == "day"
+        assert first.recurrence is None
+
+    def test_subtree_is_copied_with_dates_moved_together(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(
+            todo_list,
+            "root",
+            recurrence="week",
+            due_date=datetime(2026, 3, 13),
+            start_date=datetime(2026, 3, 9),
+        )
+        child = add_subtask(
+            todo_list,
+            "1",
+            "child",
+            recurrence="day",
+            due_date=datetime(2026, 3, 14),
+        )
+        grandchild = add_subtask(
+            todo_list, "1.1", "grandchild", due_date=datetime(2026, 3, 20)
+        )
+        item.mark_done()
+        child.mark_in_progress()
+        grandchild.mark_done()
+
+        fresh = todo_list.repeat_item(item, "9")
+
+        copies = walk_items([fresh])
+        assert [node.id for node in copies] == ["9", "9.1", "9.1.1"]
+        assert [node.due_date for node in copies] == [
+            datetime(2026, 3, 20),
+            datetime(2026, 3, 21),
+            datetime(2026, 3, 27),
+        ]
+        assert [node.start_date for node in copies] == [
+            datetime(2026, 3, 16),
+            None,
+            None,
+        ]
+        assert [node.status for node in copies] == [Status.TODO] * 3
+        assert [node.completed_at for node in copies] == [None] * 3
+        assert [node.recurrence for node in copies] == ["week", "day", None]
+        assert [node.recurrence for node in walk_items([item])] == [
+            None,
+            None,
+            None,
+        ]
+        assert child.status == Status.IN_PROGRESS
+        assert grandchild.status == Status.DONE
+        assert copies[1] is not child
+
+    def test_item_not_in_list_raises(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "x", recurrence="day")
+        stray = TaskliItem(
+            id="1",
+            text="stray",
+            created_at=datetime(2020, 1, 1),
+            recurrence="day",
+        )
+        before = todo_list.model_copy(deep=True)
+
+        with pytest.raises(ValueError, match="not in the list"):
+            todo_list.repeat_item(stray, "2")
+
+        assert todo_list == before
+
+    def test_item_without_rule_raises(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(todo_list, "x")
+        before = todo_list.model_copy(deep=True)
+
+        with pytest.raises(ValueError, match="no recurrence"):
+            todo_list.repeat_item(item, "2")
+
+        assert todo_list == before
+
+    def test_top_level_item_without_root_id_raises(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(todo_list, "x", recurrence="day")
+        before = todo_list.model_copy(deep=True)
+
+        with pytest.raises(ValueError, match="needs a root_id"):
+            todo_list.repeat_item(item)
+
+        assert todo_list == before
+
+    def test_dotted_root_id_raises(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(todo_list, "x", recurrence="day")
+        before = todo_list.model_copy(deep=True)
+
+        with pytest.raises(ValueError, match="not a top-level item id"):
+            todo_list.repeat_item(item, "2.1")
+
+        assert todo_list == before
+
+    def test_overflowing_subtask_date_leaves_list_unchanged(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(
+            todo_list, "x", recurrence="day", due_date=datetime(2026, 3, 10)
+        )
+        add_subtask(todo_list, "1", "far", due_date=datetime(9999, 12, 31))
+        before = todo_list.model_copy(deep=True)
+
+        with pytest.raises(InvalidModifierValueError):
+            todo_list.repeat_item(item, "2")
+
+        assert todo_list == before
+        assert item.recurrence == "day"
+
+    def test_overflowing_next_due_leaves_list_unchanged(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(
+            todo_list, "x", recurrence="day", due_date=datetime(9999, 12, 31)
+        )
+        before = todo_list.model_copy(deep=True)
+
+        with pytest.raises(InvalidModifierValueError):
+            todo_list.repeat_item(item, "2")
+
+        assert todo_list == before
 
 
 class TestReparentItem:

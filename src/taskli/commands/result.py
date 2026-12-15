@@ -12,6 +12,8 @@ class Change(NamedTuple):
     text: str
     # the display name, not the storage name.
     list_name: str
+    # lines about this change, printed as branches under it.
+    notes: tuple[str, ...] = ()
 
     @property
     def summary(self) -> str:

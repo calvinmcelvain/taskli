@@ -183,6 +183,64 @@ tk -e 12 --start none
 On `-a` these forms add the task without a start date, and after an `-a` they
 drop a shared start date for that task.
 
+## Recurring tasks
+
+`--every` makes a task come back. Set it on `-a`/`-e`:
+
+| Rule | Repeats |
+|---|---|
+| `day` | Every day. |
+| `week` | Every 7 days. |
+| `monday` ... `sunday` (or `mon` ... `sun`) | Every week on that day. |
+| `N days`, `N weeks` | e.g. `"3 days"`, `"2 weeks"`, up to 36500 days. |
+
+There is no `month`. Put quotes around a value with a space in it.
+
+```bash
+tk home -a "Water plants" --every week --due fri   # item 142
+tk home -a "Take out bins" --every mon             # item 143
+tk -e 143 --every "10 days"
+```
+
+When you mark a recurring item done, the next one is added in the same list,
+under the same parent:
+
+```console
+$ tk -d 142
+✓ done #142 Water plants (home)
+└── next due 2026-12-25 as #144
+```
+
+The new item has a new id. It keeps the text, priority, tags, description, and
+rule.
+
+- The next due date is the first date on the schedule after both the old due
+  date and today. A weekly Friday task stays on Fridays whether you finish it
+  early or late, and missed dates are skipped. A daily task due Monday and
+  finished on Thursday is next due on Friday.
+- A due date is optional. Without one, the next one is due one step after the
+  day you finished it.
+- A start date moves by the same number of days as the due date.
+- Subtasks are copied as not started, and their due and start dates move by the
+  same number of days.
+- The rule moves to the next item. The finished one no longer recurs, and `-u`
+  on it leaves the next one in place. Remove that one with `-rm`, or use
+  `tk --undo` instead of `-u` to revert both.
+- A dim `↻` after the text marks a recurring item, and `-D` shows its rule.
+- `--copy` copies the rule too, so both items recur.
+- If a recurring subtask is under a recurring parent, its finished copies come
+  back as not started when the parent repeats.
+
+To **stop** a recurrence, use `-e` with `--every none`, `--every ""`, or a bare
+`--every`:
+
+```bash
+tk -e 142 --every none
+```
+
+On `-a` these forms add the item without a rule, and after an `-a` they drop a
+shared rule for that item.
+
 ## Descriptions
 
 `--desc` attaches longer notes to an item. A dim `¶` after the task text marks
@@ -242,12 +300,12 @@ tk -e 6.2 --under ""    # promote back to the top level, with a new id
 ```
 
 If the two items are in different lists, the first one moves to the second one's
-list, and a warning says so:
+list, and the confirmation says where it came from:
 
 ```console
 $ tk -e 9 --under 6
 ✓ updated #6.3 Review roadmap (work)
-warning: moved #9 from 'work.meetings' to 'work' as #6.3.
+└── moved from 'work.meetings', where it was #9
 ```
 
 With a `LIST`, both items must be in it: `tk work -e 9 --under 6` is an error

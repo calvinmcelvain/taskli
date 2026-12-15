@@ -13,6 +13,7 @@ from taskli.cli.modifiers import (
     MODIFIER_FLAGS,
     SCOPE_FLAGS,
     complete_due_keywords,
+    complete_every_keywords,
     complete_list_names,
     complete_start_keywords,
 )
@@ -1209,14 +1210,14 @@ class TestGlobalIds:
         assert exit_code == 0
         assert captured.out.splitlines() == [
             "✓ updated #1.1 bravo (home)",
-            "warning: moved #2 from 'work' to 'home' as #1.1.",
+            "└── moved from 'work', where it was #2",
         ]
         [parent] = load_list(taskli_env, "home").items
         assert [child.text for child in parent.children] == ["bravo"]
         assert load_list(taskli_env, "work").items == []
 
-    @pytest.mark.parametrize("mode", ["quiet", "line", "list", "last-view"])
-    def test_nest_across_lists_warns_in_every_mode(
+    @pytest.mark.parametrize("mode", ["line", "list", "last-view"])
+    def test_nest_across_lists_branches_in_every_mode(
         self, taskli_env, capsys, mode
     ):
         main(["--config", "after_change", mode])
@@ -1229,9 +1230,25 @@ class TestGlobalIds:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert (
-            "warning: moved #2 from 'work' to 'home' as #1.1."
+            "└── moved from 'work', where it was #2"
             in captured.out.splitlines()
         )
+
+    def test_nest_across_lists_prints_nothing_when_quiet(
+        self, taskli_env, capsys
+    ):
+        main(["--config", "after_change", "quiet"])
+        main(["home", "-a", "alpha"])
+        main(["work", "-a", "bravo"])
+        capsys.readouterr()
+
+        exit_code = main(["-e", "2", "--under", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == ""
+        [parent] = load_list(taskli_env, "home").items
+        assert [child.text for child in parent.children] == ["bravo"]
 
     def test_unnest_outside_default_list(self, taskli_env, capsys):
         main(["work", "-a", "alpha"])
@@ -1933,6 +1950,171 @@ class TestStart:
         assert "✓ added #1 alpha (work)" in captured.out
         assert "alpha (starts" in captured.out
         assert "hidden" not in captured.out
+
+
+class TestEvery:
+    def test_add_sets_rule(self, taskli_env):
+        exit_code = main(["work", "-a", "water", "--every", "mon"])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.recurrence == "monday"
+
+    def test_edit_sets_rule(self, taskli_env):
+        main(["work", "-a", "water"])
+
+        exit_code = main(["work", "-e", "1", "--every", "2 weeks"])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.recurrence == "2 weeks"
+
+    @pytest.mark.parametrize(
+        "every_args",
+        [["--every", "none"], ["--every", ""], ["--every"]],
+        ids=["none", "empty", "bare"],
+    )
+    def test_add_clear_token_leaves_rule_unset(self, taskli_env, every_args):
+        exit_code = main(["work", "-a", "water", *every_args])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "work").items[0]
+        assert item.text == "water"
+        assert item.recurrence is None
+
+    @pytest.mark.parametrize(
+        "every_args",
+        [["--every", "none"], ["--every", ""], ["--every"]],
+        ids=["none", "empty", "bare"],
+    )
+    def test_edit_clear_token_clears_rule(self, taskli_env, every_args):
+        main(["work", "-a", "water", "--every", "week"])
+
+        exit_code = main(["work", "-e", "1", *every_args])
+
+        assert exit_code == 0
+        assert load_list(taskli_env, "work").items[0].recurrence is None
+
+    def test_rejects_unparseable_value(self, taskli_env, capsys):
+        exit_code = main(["work", "-a", "water", "--every", "month"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "recurrence must be one of" in captured.err
+        assert not list_file_path(taskli_env, "work").exists()
+
+    def test_rule_before_first_a_is_shared(self, taskli_env):
+        exit_code = main(["work", "--every", "week", "-a", "x", "-a", "y"])
+
+        assert exit_code == 0
+        items = load_list(taskli_env, "work").items
+        assert [i.recurrence for i in items] == ["week", "week"]
+
+    def test_rule_after_a_binds_to_that_item(self, taskli_env):
+        exit_code = main(["work", "-a", "x", "-a", "y", "--every", "day"])
+
+        assert exit_code == 0
+        items = load_list(taskli_env, "work").items
+        assert [i.recurrence for i in items] == [None, "day"]
+
+    def test_none_after_a_drops_shared_rule(self, taskli_env):
+        exit_code = main(
+            [
+                "work",
+                "--every",
+                "week",
+                "-a",
+                "x",
+                "--every",
+                "none",
+                "-a",
+                "y",
+            ]
+        )
+
+        assert exit_code == 0
+        items = load_list(taskli_env, "work").items
+        assert [i.recurrence for i in items] == [None, "week"]
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            (
+                ["work", "--every", "week"],
+                "--every is not valid with the default view.",
+            ),
+            (
+                ["work", "--every"],
+                "--every is not valid with the default view.",
+            ),
+            (
+                ["work", "-d", "1", "--every", "week"],
+                "--every is not valid with -d/-i/-u/-rm.",
+            ),
+        ],
+        ids=["view-every", "view-bare-every", "done-every"],
+    )
+    def test_rejected_where_not_valid(
+        self, taskli_env, capsys, argv, expected
+    ):
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert expected in captured.err
+
+    def test_done_adds_next_item(self, taskli_env, capsys, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 14))
+        main(["home", "-a", "water", "--every", "week", "--due", "today"])
+        capsys.readouterr()
+
+        exit_code = main(["home", "-d", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.splitlines() == [
+            "✓ done #1 water (home)",
+            "└── next due 2026-12-21 as #2",
+        ]
+        items = {i.id: i for i in load_list(taskli_env, "home").items}
+        assert items["1"].recurrence is None
+        assert items["2"].status == Status.TODO
+        assert items["2"].recurrence == "week"
+        assert items["2"].due_date.date() == date(2026, 12, 21)
+
+    def test_copy_carries_rule(self, taskli_env, capsys):
+        main(["work", "-a", "water", "--every", "week"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--copy", "home", "1"])
+
+        assert exit_code == 0
+        item = load_list(taskli_env, "home").items[0]
+        assert item.recurrence == "week"
+
+    def test_view_shows_marker(self, taskli_env, capsys):
+        main(["work", "-a", "water", "--every", "week"])
+        main(["work", "-a", "sweep"])
+        capsys.readouterr()
+
+        exit_code = main(["work"])
+
+        captured = capsys.readouterr()
+        lines = captured.out.splitlines()
+        assert exit_code == 0
+        assert "↻" in next(line for line in lines if "water" in line)
+        assert "↻" not in next(line for line in lines if "sweep" in line)
+
+    def test_details_show_repeats_row(self, taskli_env, capsys):
+        main(["work", "-a", "water", "--every", "week"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-D", "1"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "repeats" in captured.out
+        assert "every week" in captured.out
 
 
 class TestReminders:
@@ -3036,6 +3218,7 @@ class TestTrash:
             ["--today"],
             ["--undated"],
             ["--start", "today"],
+            ["--every", "week"],
             ["--planned"],
             ["--text", "x"],
             ["--desc", "x"],
@@ -3051,6 +3234,7 @@ class TestTrash:
             "today",
             "undated",
             "start",
+            "every",
             "planned",
             "text",
             "desc",
@@ -4753,3 +4937,11 @@ class TestCompletion:
         assert "monday" in keywords
         assert "none" in keywords
         assert "overdue" not in keywords
+
+    def test_complete_every_keywords(self):
+        keywords = complete_every_keywords("", argparse.Namespace())
+
+        assert keywords[:2] == ["day", "week"]
+        assert "monday" in keywords
+        assert keywords[-1] == "none"
+        assert "today" not in keywords

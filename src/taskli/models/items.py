@@ -22,6 +22,7 @@ class TaskliItem(BaseModel):
     completed_at: datetime | None = None
     due_date: datetime | None = None
     start_date: datetime | None = None
+    recurrence: str | None = None
     description: str | None = None
     children: list["TaskliItem"] = Field(default_factory=list)
 

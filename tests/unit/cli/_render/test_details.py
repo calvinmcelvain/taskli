@@ -153,6 +153,30 @@ class TestRenderItemDetails:
 
         assert "start" not in recording_console.export_text()
 
+    def test_repeats_row_after_due(self, recording_console, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        work = TaskliList(name="work")
+        add_item(
+            work,
+            "ship",
+            due_date=datetime(2026, 12, 23),
+            recurrence="week",
+        )
+
+        render_item_details(work, work.items[0])
+
+        out = recording_console.export_text()
+        assert "every week" in out
+        assert out.index("due ") < out.index("repeats ")
+
+    def test_repeats_row_absent_without_rule(self, recording_console):
+        work = TaskliList(name="work")
+        add_item(work, "ship")
+
+        render_item_details(work, work.items[0])
+
+        assert "repeats" not in recording_console.export_text()
+
     def test_done_item_header_struck(self, recording_console):
         work = TaskliList(name="work")
         add_item(work, "done deal")

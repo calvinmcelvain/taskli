@@ -10,10 +10,12 @@ from pydantic import BaseModel, Field
 from .. import clock
 from ..exceptions import (
     AmbiguousItemError,
+    InvalidModifierValueError,
     InvalidReparentError,
     ItemNotFoundError,
 )
 from .attributes import Color
+from .dates import midnight, next_due
 from .items import TaskliItem
 from .tree import (
     copy_attrs,
@@ -25,6 +27,7 @@ from .tree import (
     planned_tree,
     prune_tree,
     reindex_tree,
+    repeat_tree,
     sort_tree,
     sort_tree_by_id,
     started_tree,
@@ -240,6 +243,45 @@ class TaskliList(BaseModel):
         copy_subtree(item, new_item)
 
         return new_item
+
+    def repeat_item(
+        self, item: TaskliItem, root_id: str | None = None
+    ) -> TaskliItem:
+        """Add ``item``'s next occurrence beside it and move the rule there."""
+
+        siblings = find_siblings(self.items, item)
+        if siblings is None:
+            raise ValueError("item is not in the list.")
+        if item.recurrence is None:
+            raise ValueError("item has no recurrence.")
+        if siblings is self.items:
+            if root_id is None:
+                raise ValueError("a top-level item needs a root_id.")
+            new_id = _resolve_root_id(item, root_id)
+        else:
+            # reindex finalises this provisional id.
+            new_id = item.id
+
+        # nothing changes until the date math and the copy have succeeded.
+        old_due = item.due_date.date() if item.due_date else None
+        due = next_due(item.recurrence, old_due)
+        days = (due - (old_due or clock.today())).days
+        try:
+            fresh = repeat_tree(item, new_id, days)
+        except OverflowError as error:
+            raise InvalidModifierValueError(
+                "a date in the repeated item is past the last date "
+                "supported."
+            ) from error
+        fresh.due_date = midnight(due)
+
+        siblings.append(fresh)
+        self.reindex()
+        for node in walk_items([item]):
+            if node.recurrence is not None:
+                node.edit({"recurrence": None})
+
+        return fresh
 
     def move_item(
         self,

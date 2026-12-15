@@ -60,6 +60,9 @@ def build_item_details(
         meta_rows.append(
             ("due", span(due_value, due_style) if due_style else due_value)
         )
+    if item.recurrence:
+        repeats, _ = attr_display("recurrence", item)
+        meta_rows.append(("repeats", repeats))
     meta_rows.append(("created", item.created_at.strftime("%Y-%m-%d %H:%M")))
     if item.modified_at is not None:
         meta_rows.append(

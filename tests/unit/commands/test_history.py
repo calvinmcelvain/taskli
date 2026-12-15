@@ -45,6 +45,7 @@ class TestUndo:
             lambda config: set_list_color("work", "teal"),
             lambda config: edit("work", ["1"], {"text": "new"}),
             lambda config: batch_actions("work", undone=["2"], remove=["1"]),
+            lambda config: batch_actions("work.meetings", done=["6"]),
             lambda config: restore(["1"]),
             lambda config: move("work", "home", ["1"]),
             lambda config: copy("work", "home", ["1"]),
@@ -61,6 +62,7 @@ class TestUndo:
             "set-list-color",
             "edit",
             "batch-actions",
+            "repeat",
             "restore",
             "move",
             "copy",
@@ -80,6 +82,7 @@ class TestUndo:
         batch_actions("work", done=["2"])
         batch_actions("work.meetings", done=["5"])
         batch_actions("work", remove=["3"])
+        add("work.meetings", ["standup"], {"recurrence": "week"})
         before = file_contents(taskli_env)
         command(config)
         assert file_contents(taskli_env) != before

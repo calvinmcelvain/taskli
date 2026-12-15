@@ -131,6 +131,53 @@ class TestRenderItems:
         row = next(line for line in out.splitlines() if "wash up" in line)
         assert "¶" not in row
 
+    def test_recurring_item_shows_repeat_marker(self, capsys):
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up", recurrence="week")
+
+        render_items("chores", todo.items)
+
+        out = capsys.readouterr().out
+        row = next(line for line in out.splitlines() if "wash up" in line)
+        assert "wash up ↻" in row
+
+    def test_item_without_rule_omits_repeat_marker(self, capsys):
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up")
+
+        render_items("chores", todo.items)
+
+        out = capsys.readouterr().out
+        row = next(line for line in out.splitlines() if "wash up" in line)
+        assert "↻" not in row
+
+    def test_repeat_marker_between_pilcrow_and_start(
+        self, capsys, monkeypatch
+    ):
+        freeze_today(monkeypatch, date(2026, 12, 13))
+        todo = TaskliList(name="chores")
+        add_item(
+            todo,
+            "wash up",
+            description="scrub the tub",
+            recurrence="week",
+            start_date=datetime(2026, 12, 20),
+        )
+
+        render_items("chores", todo.items)
+
+        out = capsys.readouterr().out
+        assert "wash up ¶ ↻ (starts 2026-12-20)" in out
+
+    def test_repeat_marker_dim(self, recording_console):
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up", recurrence="week")
+
+        render_items("chores", todo.items)
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[2m ↻" in out
+
     def test_planned_item_shows_start_after_pilcrow(self, capsys, monkeypatch):
         freeze_today(monkeypatch, date(2026, 12, 13))
         todo = TaskliList(name="chores")
