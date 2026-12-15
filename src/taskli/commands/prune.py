@@ -38,13 +38,12 @@ def prune(
         ws.save(task_list)
 
         display_name = ws.name(task_list)
-        message = f"pruned {len(removed)} item(s) from '{display_name}'."
-        result.messages.append(message)
-        if removed:
-            result.undo_messages.append(message)
         result.changes.extend(
             Change("pruned", item.id, item.text, display_name)
             for item in removed
         )
+
+    if not result.changes:
+        result.messages.append("nothing to prune.")
 
     return result

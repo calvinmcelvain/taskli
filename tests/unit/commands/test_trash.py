@@ -80,7 +80,7 @@ class TestTrashEntries:
 
         result = add("work", ["c"], {})
 
-        assert result.messages == ["added #3 to 'work'."]
+        assert [c.summary for c in result.changes] == ["added #3 c (work)"]
 
     def test_zero_retention_keeps_entries(self, taskli_env, config):
         config.trash_retention_days = 0
@@ -135,7 +135,9 @@ class TestRestore:
         assert isinstance(result, CommandResult)
         assert result.exit_code == 0
         assert result.warnings == []
-        assert result.messages == ["restored #1 to 'work/sub'."]
+        assert [c.summary for c in result.changes] == [
+            "restored #1 a (work/sub)"
+        ]
         assert [
             (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("restored", "1", "a", "work/sub")]
@@ -167,7 +169,7 @@ class TestRestore:
 
         result = restore(["1"])
 
-        assert result.messages == ["restored #1 to 'work'."]
+        assert [c.summary for c in result.changes] == ["restored #1 a (work)"]
         assert ids_and_texts(taskli_env, "work") == [
             ("1", "a"),
             ("2", "b"),
@@ -183,7 +185,7 @@ class TestRestore:
 
         result = restore(["1"])
 
-        assert result.messages == ["restored #2 to 'work'."]
+        assert [c.summary for c in result.changes] == ["restored #2 a (work)"]
         assert ids_and_texts(taskli_env, "work") == [("2", "a")]
         assert ids_and_texts(taskli_env, "home") == [("1", "other")]
 
@@ -275,7 +277,7 @@ class TestRestore:
 
         assert result.exit_code == 1
         assert result.warnings == ["no item numbered 9 in the trash."]
-        assert result.messages == ["restored #1 to 'work'."]
+        assert [c.summary for c in result.changes] == ["restored #1 a (work)"]
         items = load_list(taskli_env, "work").items
         assert [item.text for item in items] == ["a"]
 

@@ -16,7 +16,7 @@ tk --config default_priority high    # change one
 | `default_color` | a [color](lists.md#colors) | `white` | Color for lists created without `--color`. |
 | `default_sort` | `created_at` `priority` `tags` `due_date` | `created_at` | Sort key for items. Changing it re-sorts every list. `due_date` puts undated items last. |
 | `auto_prune` | `true` `false` | `false` | Remove done items whenever a list is viewed. |
-| `silent_prune` | `true` `false` | `false` | With `--prune` and `after_change list`, print only the per-list summary and skip re-rendering the tree. Doesn't affect `auto_prune`. |
+| `silent_prune` | `true` `false` | `false` | With `--prune` and `after_change list`, print only the line for each pruned item and skip re-rendering the lists. Doesn't affect `auto_prune`. |
 | `prune_to_trash` | `true` `false` | `false` | Send pruned items to the [trash](lists.md#trash) instead of deleting them. Covers `--prune` and `auto_prune`. |
 | `trash_retention_days` | `0` to `36500` | `30` | Days to keep items in the trash. `0` or `none` keeps them forever. Expired items are dropped the next time the trash is written. |
 | `undo_depth` | `0` to `100` | `10` | How many commands [`tk --undo`](lists.md#undo) can step back through. `0` turns undo off and deletes its history. |
@@ -62,7 +62,7 @@ error: 'sortof' is not a valid value for 'auto_prune'.
 |---|---|
 | `quiet` | Warnings only. |
 | `line` | One line per changed item, then warnings. |
-| `list` | Status messages, warnings, then every changed list (only the target for `-mv` and `--copy`, every pruned list for `--prune`, every changed list that still exists for `--undo`). |
+| `list` | The `line` output, then every changed list (only the target for `-mv` and `--copy`, every pruned list for `--prune`, every changed list that still exists for `--undo`). |
 | `last-view` | The `line` output, then your last default view or `--agenda` again. |
 
 Warnings and exit codes are the same in every mode. A `line` reads action,
@@ -76,10 +76,11 @@ $ tk -d 6.1
 `-d`/`-i`/`-u`/`-rm` show the [id](reference.md#item-ids) you gave. `-a`, `-e`,
 `-mv`, `--copy`, and `--restore` show the id the item has now (for
 `-mv`/`--copy`, its id and list in the target). `--prune` shows the id each
-removed item had before the prune. When nothing changed (a `--prune` with no
-done items), the summary line prints instead. `--undo` prints an `undid:` line
-for each message of the command it reverted, such as
-`undid: removed #6 from 'work'.`
+removed item had before the prune. When there is nothing to remove, `--prune`
+prints `nothing to prune.` once, however many lists it covers. `--undo` prints
+an `undid:` line for each item change of the command it reverted, worded like
+a `line` without the `✓`, such as `undid: removed #6 Write report (work)`.
+For list-level commands, it repeats their message.
 
 `last-view` replays the last default view (with its `LIST`, `--all`, and
 filters) or `--agenda` (with its window) you ran. With no recorded view, or

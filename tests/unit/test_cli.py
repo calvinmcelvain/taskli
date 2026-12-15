@@ -50,22 +50,22 @@ class TestAdd:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'work'" in captured.out
+        assert "✓ added #1 task (work)" in captured.out
 
     def test_defaults_to_inbox(self, taskli_env, capsys):
         exit_code = main(["-a", "task"])
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'inbox'" in captured.out
+        assert "✓ added #1 task (inbox)" in captured.out
 
     def test_repeated_add_flags(self, taskli_env, capsys):
         exit_code = main(["-a", "buy", "milk", "-a", "buy", "eggs"])
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'inbox'" in captured.out
-        assert "added #2 to 'inbox'" in captured.out
+        assert "✓ added #1 buy milk (inbox)" in captured.out
+        assert "✓ added #2 buy eggs (inbox)" in captured.out
 
     def test_repeated_flag_shares(self, taskli_env, capsys):
         main(
@@ -131,7 +131,7 @@ class TestAdd:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #2 to 'work'" in captured.out
+        assert "✓ added #2 high task (work)" in captured.out
 
         items = load_list(taskli_env, "work").items
         assert [(item.id, item.text) for item in items] == [
@@ -150,7 +150,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1.1 to 'work'" in captured.out
+        assert "✓ added #1.1 child (work)" in captured.out
         child = load_list(taskli_env, "work").items[0].children[0]
         assert child.text == "child"
         assert child.id == "1.1"
@@ -176,7 +176,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1.1 done in 'work'" in captured.out
+        assert "✓ done #1.1 child (work)" in captured.out
         assert load_list(taskli_env, "work").items[0].children[0].done is True
 
     def test_remove_parent_cascades_to_children(self, taskli_env, capsys):
@@ -188,7 +188,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "removed #1 from 'work'" in captured.out
+        assert "✓ removed #1 parent (work)" in captured.out
         assert load_list(taskli_env, "work").items == []
 
     @pytest.mark.parametrize(
@@ -218,7 +218,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1.1 in 'work'" in captured.out
+        assert "✓ updated #1.1 orphan (work)" in captured.out
         child = load_list(taskli_env, "work").items[0].children[0]
         assert child.text == "orphan"
         assert child.id == "1.1"
@@ -232,7 +232,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #2 in 'work'" in captured.out
+        assert "✓ updated #2 child (work)" in captured.out
         items = load_list(taskli_env, "work").items
         assert len(items) == 2
         assert items[0].children == []
@@ -247,7 +247,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1.1 in 'work'" in captured.out
+        assert "✓ updated #1.1 task (work)" in captured.out
         assert load_list(taskli_env, "work").items[0].children[0].done is True
 
     def test_edit_under_self_is_rejected(self, taskli_env, capsys):
@@ -282,7 +282,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1.1 in 'work'" in captured.out
+        assert "✓ updated #1.1 mover (work)" in captured.out
         child = load_list(taskli_env, "work").items[0].children[0]
         assert child.text == "mover"
         assert child.priority is Priority.HIGH
@@ -301,7 +301,7 @@ class TestSubtasks:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1.1 in 'work'" in captured.out
+        assert "✓ updated #1.1 mover (work)" in captured.out
         children = load_list(taskli_env, "work").items[0].children
         assert [c.text for c in children] == ["mover", "low child"]
 
@@ -423,9 +423,9 @@ class TestDoneUndoneRemove:
         undone_captured = capsys.readouterr()
 
         assert done_exit_code == 0
-        assert "marked #1 done" in done_captured.out
+        assert "✓ done #1 task (work)" in done_captured.out
         assert undone_exit_code == 0
-        assert "marked #1 not done" in undone_captured.out
+        assert "✓ not done #1 task (work)" in undone_captured.out
 
     def test_marks_multiple_ids_in_one_call(self, taskli_env, capsys):
         main(["work", "-a", "a"])
@@ -436,8 +436,8 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1 done" in captured.out
-        assert "marked #2 done" in captured.out
+        assert "✓ done #1 a (work)" in captured.out
+        assert "✓ done #2 b (work)" in captured.out
 
     def test_bad_id_warns_and_continues(self, taskli_env, capsys):
         main(["work", "-a", "task"])
@@ -447,7 +447,7 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 1
-        assert "marked #1 done" in captured.out
+        assert "✓ done #1 task (work)" in captured.out
         assert "warning:" in captured.out
         assert "no item with id 99" in captured.out
 
@@ -459,7 +459,7 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1 in progress" in captured.out
+        assert "✓ in progress #1 task (work)" in captured.out
 
     def test_marks_multiple_ids_in_progress_in_one_call(
         self, taskli_env, capsys
@@ -472,8 +472,8 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1 in progress" in captured.out
-        assert "marked #2 in progress" in captured.out
+        assert "✓ in progress #1 a (work)" in captured.out
+        assert "✓ in progress #2 b (work)" in captured.out
 
     def test_in_progress_bad_id_warns_and_continues(self, taskli_env, capsys):
         main(["work", "-a", "task"])
@@ -483,7 +483,7 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 1
-        assert "marked #1 in progress" in captured.out
+        assert "✓ in progress #1 task (work)" in captured.out
         assert "warning:" in captured.out
         assert "no item with id 99" in captured.out
 
@@ -496,7 +496,7 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1 not done" in captured.out
+        assert "✓ not done #1 task (work)" in captured.out
 
     def test_rm_removes_item(self, taskli_env, capsys):
         main(["work", "-a", "task"])
@@ -563,8 +563,8 @@ class TestDoneUndoneRemove:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.index("removed #1") < captured.out.index(
-            "removed #3"
+        assert captured.out.index("✓ removed #1 a") < captured.out.index(
+            "✓ removed #3 c"
         )
         task_list = load_list(taskli_env, "work")
         assert [item.text for item in task_list.items] == ["b", "d"]
@@ -584,11 +584,11 @@ class TestCombinedActions:
         captured = capsys.readouterr()
         assert exit_code == 0
         for fragment in (
-            "marked #1 done",
-            "marked #4 done",
-            "marked #2 in progress",
-            "marked #3 not done",
-            "removed #5",
+            "✓ done #1 a (work)",
+            "✓ done #4 d (work)",
+            "✓ in progress #2 b (work)",
+            "✓ not done #3 c (work)",
+            "✓ removed #5 e (work)",
         ):
             assert fragment in captured.out
         task_list = load_list(taskli_env, "work")
@@ -609,8 +609,8 @@ class TestCombinedActions:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1 done" in captured.out
-        assert "removed #3" in captured.out
+        assert "✓ done #1 a (work)" in captured.out
+        assert "✓ removed #3 c (work)" in captured.out
 
     def test_cross_flag_duplicate_id_errors(self, taskli_env, capsys):
         main(["work", "-a", "task"])
@@ -640,7 +640,7 @@ class TestCombinedActions:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.count("marked #1 done") == 1
+        assert captured.out.count("✓ done #1 task (work)") == 1
 
     @pytest.mark.parametrize(
         "other",
@@ -1144,7 +1144,7 @@ class TestDue:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'work'" in captured.out
+        assert "✓ added #1 ship (work)" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.due_date.date() == expected
 
@@ -1182,7 +1182,7 @@ class TestDue:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1 in 'work'" in captured.out
+        assert "✓ updated #1 taxes (work)" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.due_date.date() == expected
 
@@ -1197,7 +1197,7 @@ class TestDue:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1 in 'work'" in captured.out
+        assert "✓ updated #1 taxes (work)" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.due_date == datetime(2026, 3, 20)
 
@@ -1441,7 +1441,7 @@ class TestDue:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1 in 'work'" in captured.out
+        assert "✓ updated #1 taxes (work)" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.due_date is None
         assert item.modified_at != before
@@ -1786,7 +1786,7 @@ class TestStart:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'work'" in captured.out
+        assert "✓ added #1 alpha (work)" in captured.out
         assert "alpha (starts" in captured.out
         assert "hidden" not in captured.out
 
@@ -2006,7 +2006,7 @@ class TestDesc:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'work'" in captured.out
+        assert "✓ added #1 migrate (work)" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.description == "blue/green first"
 
@@ -2018,7 +2018,7 @@ class TestDesc:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "updated #1 in 'work'" in captured.out
+        assert "✓ updated #1 migrate (work)" in captured.out
         item = load_list(taskli_env, "work").items[0]
         assert item.description == "updated note"
 
@@ -2155,7 +2155,7 @@ class TestMoveCopy:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "moved #1.1 from 'work' to 'groceries'" in captured.out
+        assert "✓ moved #2 child (groceries)" in captured.out
         assert load_list(taskli_env, "work").items[0].children == []
         assert [i.text for i in load_list(taskli_env, "groceries").items] == [
             "child"
@@ -2170,7 +2170,7 @@ class TestMoveCopy:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "copied #1.1 from 'work' to 'groceries'" in captured.out
+        assert "✓ copied #2 child (groceries)" in captured.out
         assert [i.text for i in load_list(taskli_env, "groceries").items] == [
             "child"
         ]
@@ -2212,7 +2212,7 @@ class TestMoveCopy:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "moved #1 from 'work' to 'groceries'" in captured.out
+        assert "✓ moved #1 task (groceries)" in captured.out
         assert load_list(taskli_env, "work").items == []
         assert [i.text for i in load_list(taskli_env, "groceries").items] == [
             "task"
@@ -2283,7 +2283,7 @@ class TestMoveCopy:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "copied #1 from 'work' to 'groceries'" in captured.out
+        assert "✓ copied #2 task (groceries)" in captured.out
         assert [i.text for i in load_list(taskli_env, "work").items] == [
             "task"
         ]
@@ -2311,7 +2311,7 @@ class TestMoveCopy:
 
         captured = capsys.readouterr()
         assert exit_code == 1
-        assert "copied #1" in captured.out
+        assert "✓ copied #2 task (groceries)" in captured.out
         assert "warning:" in captured.out
         assert "no item with id 99" in captured.out
 
@@ -2340,7 +2340,7 @@ class TestPrune:
         assert "done task" not in list_captured.out
         assert "open task" in list_captured.out
 
-    def test_reports_count_in_message(self, taskli_env, capsys):
+    def test_reports_each_pruned_item(self, taskli_env, capsys):
         main(["work", "-a", "task"])
         main(["work", "-d", "1"])
         capsys.readouterr()
@@ -2348,7 +2348,7 @@ class TestPrune:
         main(["work", "--prune"])
 
         captured = capsys.readouterr()
-        assert "pruned 1 item" in captured.out
+        assert "✓ pruned #1 task (work)" in captured.out
 
     def test_no_done_items(self, taskli_env, capsys):
         main(["work", "-a", "task"])
@@ -2361,7 +2361,8 @@ class TestPrune:
         list_captured = capsys.readouterr()
 
         assert prune_exit_code == 0
-        assert "pruned 0 item" in prune_captured.out
+        assert "nothing to prune." in prune_captured.out
+        assert "✓" not in prune_captured.out
         assert "task" in list_captured.out
 
     def test_missing_list_raises(self, taskli_env, capsys):
@@ -2395,9 +2396,23 @@ class TestPrune:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.count("pruned 1 item") == 2
+        assert "✓ pruned #1 task (work)" in captured.out
+        assert "✓ pruned #2 buy milk (groceries)" in captured.out
         assert load_list(taskli_env, "work").items == []
         assert load_list(taskli_env, "groceries").items == []
+
+    def test_all_nothing_to_prune_reports_once(self, taskli_env, capsys):
+        main(["work", "-a", "task"])
+        main(["groceries", "-a", "buy milk"])
+        main(["home", "-a", "dust"])
+        capsys.readouterr()
+
+        exit_code = main(["--prune", "--all"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.count("nothing to prune.") == 1
+        assert "✓" not in captured.out
 
     def test_all_with_target_scopes_to_its_subtree(self, taskli_env, capsys):
         main(["work", "-a", "task"])
@@ -2412,12 +2427,14 @@ class TestPrune:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.count("pruned 1 item") == 2
+        assert "✓ pruned #1 task (work)" in captured.out
+        assert "✓ pruned #2 sub-task (work.meetings)" in captured.out
+        assert "buy milk" not in captured.out
         assert load_list(taskli_env, "work").items == []
         assert load_list(taskli_env, "work.meetings").items == []
         assert len(load_list(taskli_env, "groceries").items) == 1
 
-    def test_silent_prints_only_summary(self, taskli_env, capsys):
+    def test_silent_prints_only_pruned_items(self, taskli_env, capsys):
         main(["work", "-a", "done task"])
         main(["work", "-a", "open task"])
         main(["work", "-d", "1"])
@@ -2428,10 +2445,11 @@ class TestPrune:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "pruned 1 item" in captured.out
+        assert "✓ pruned #1 done task (work)" in captured.out
         assert "open task" not in captured.out
+        assert "Priority" not in captured.out
 
-    def test_silent_all_prints_only_summaries(self, taskli_env, capsys):
+    def test_silent_all_prints_only_pruned_items(self, taskli_env, capsys):
         main(["work", "-a", "done task"])
         main(["work", "-a", "open task"])
         main(["work", "-d", "1"])
@@ -2445,7 +2463,8 @@ class TestPrune:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.count("pruned 1 item") == 2
+        assert "✓ pruned #1 done task (work)" in captured.out
+        assert "✓ pruned #3 buy milk (groceries)" in captured.out
         assert "open task" not in captured.out
         assert "spare milk" not in captured.out
 
@@ -2516,7 +2535,7 @@ class TestAfterChange:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.splitlines() == ["pruned 0 item(s) from 'work'."]
+        assert captured.out.splitlines() == ["nothing to prune."]
 
     def test_quiet_prints_nothing(self, taskli_env, capsys):
         main(["--config", "after_change", "quiet"])
@@ -2529,7 +2548,7 @@ class TestAfterChange:
         assert exit_code == 0
         assert captured.out == ""
 
-    def test_list_prints_message_and_list(self, taskli_env, capsys):
+    def test_list_prints_change_and_list(self, taskli_env, capsys):
         main(["--config", "after_change", "list"])
         main(["work", "-a", "alpha"])
         capsys.readouterr()
@@ -2538,9 +2557,25 @@ class TestAfterChange:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "marked #1 done in 'work'" in captured.out
+        assert captured.out.startswith("✓ done #1 alpha (work)\n")
         assert "Priority" in captured.out
-        assert "✓" not in captured.out
+
+    def test_list_matches_line(self, taskli_env, capsys):
+        argv = ["work", "-mv", "home", "1"]
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+        main(argv)
+        line_captured = capsys.readouterr()
+        main(["--undo"])
+        main(["--config", "after_change", "list"])
+        capsys.readouterr()
+
+        main(argv)
+
+        list_captured = capsys.readouterr()
+        line = line_captured.out.splitlines()[0]
+        assert list_captured.out.splitlines()[0] == line
+        assert line.startswith("✓ ")
 
     @pytest.mark.parametrize(
         "mode",
@@ -2938,9 +2973,8 @@ class TestTrash:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "restored #1 to 'work'." in captured.out
+        assert "✓ restored #1 alpha (work)" in captured.out
         assert "Priority" in captured.out
-        assert "✓" not in captured.out
 
     def test_restore_last_view_mode(self, taskli_env, capsys):
         main(["--config", "after_change", "last-view"])
@@ -3126,8 +3160,24 @@ class TestUndo:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert captured.out.splitlines() == [
-            "undid: removed #1 from 'work'.",
-            "undid: removed #2 from 'work'.",
+            "undid: removed #1 alpha (work)",
+            "undid: removed #2 bravo (work)",
+        ]
+
+    def test_text_matches_undone_change_line(self, taskli_env, capsys):
+        main(["work", "-a", "alpha"])
+        capsys.readouterr()
+        main(["work", "-rm", "1"])
+        change_captured = capsys.readouterr()
+
+        exit_code = main(["--undo"])
+
+        undo_captured = capsys.readouterr()
+        change_line = change_captured.out.splitlines()[0]
+        assert exit_code == 0
+        assert change_line.startswith("✓ removed #1")
+        assert undo_captured.out.splitlines() == [
+            f"undid: {change_line.removeprefix('✓ ')}"
         ]
 
     def test_quiet_mode(self, taskli_env, capsys):
@@ -3153,7 +3203,7 @@ class TestUndo:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "undid: removed #1 from 'work'." in captured.out
+        assert "undid: removed #1 alpha (work)" in captured.out
         assert "Priority" in captured.out
         assert "alpha" in captured.out
 
@@ -3169,7 +3219,7 @@ class TestUndo:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.startswith("undid: removed #1 from 'work'.\n")
+        assert captured.out.startswith("undid: removed #1 alpha (work)\n")
         assert "Priority" in captured.out
         assert "alpha" in captured.out
         assert "bravo" in captured.out
@@ -3190,7 +3240,7 @@ class TestUndo:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert captured.out.splitlines() == ["undid: removed #2 from 'work'."]
+        assert captured.out.splitlines() == ["undid: removed #2 bravo (work)"]
         assert load_list(taskli_env, "work") == before
 
     def test_uses_restored_after_change(self, taskli_env, capsys):
@@ -3824,7 +3874,7 @@ class TestRenameList:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'job'" in captured.out
+        assert "✓ added #1 task (job)" in captured.out
 
     def test_rejects_modifiers(self, taskli_env, capsys):
         exit_code = main(["work", "--rename", "job", "--tag", "urgent"])
@@ -3969,7 +4019,7 @@ class TestDefaultListAction:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert "added #1 to 'work'" in captured.out
+        assert "✓ added #1 task (work)" in captured.out
 
     def test_bare_invocation_excludes_descendants(self, taskli_env, capsys):
         main(["-a", "task"])
@@ -4138,6 +4188,7 @@ class TestOptionGroupPriority:
         assert "multiple option groups" in captured.out
         assert "created list 'groceries'" in captured.out
         assert "added" not in captured.out
+        assert "✓" not in captured.out
 
     def test_list_mgmt_wins_over_config(self, taskli_env, capsys):
         exit_code = main(["--lists", "--config"])
@@ -4155,7 +4206,7 @@ class TestOptionGroupPriority:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert "warning:" in captured.out
-        assert "added #1 to 'inbox'" in captured.out
+        assert "✓ added #1 x (inbox)" in captured.out
 
     def test_delete_wins_over_done_which_never_runs(
         self, taskli_env, monkeypatch, capsys
@@ -4169,7 +4220,7 @@ class TestOptionGroupPriority:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert "deleted list 'groceries'" in captured.out
-        assert "marked" not in captured.out
+        assert "✓" not in captured.out
         assert "does not exist" not in captured.err
 
 

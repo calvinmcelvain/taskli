@@ -32,7 +32,7 @@ class TestMarkDone:
         result = batch_actions("work", done=["1"])
 
         assert result.exit_code == 0
-        assert result.messages == ["marked #1 done in 'work'."]
+        assert [c.summary for c in result.changes] == ["done #1 task (work)"]
         assert result.item_view.items[0].status is Status.DONE
 
     def test_missing_id_taints_exit_and_warns(self, taskli_env, config):
@@ -41,7 +41,7 @@ class TestMarkDone:
         result = batch_actions("work", done=["1", "99"])
 
         assert result.exit_code == 1
-        assert result.messages == ["marked #1 done in 'work'."]
+        assert [c.summary for c in result.changes] == ["done #1 task (work)"]
         assert len(result.warnings) == 1
         assert "99" in result.warnings[0]
 
@@ -52,7 +52,9 @@ class TestMarkDone:
         result = batch_actions("work", done=["1.1", "1.9"])
 
         assert result.exit_code == 1
-        assert result.messages == ["marked #1.1 done in 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "done #1.1 child (work)"
+        ]
         assert len(result.warnings) == 1
         assert result.item_view.items[0].children[0].status is Status.DONE
 
@@ -63,9 +65,9 @@ class TestMarkDone:
         result = batch_actions("work", done=["1", "1.1"])
 
         assert result.exit_code == 0
-        assert result.messages == [
-            "marked #1 done in 'work'.",
-            "marked #1.1 done in 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "done #1 parent (work)",
+            "done #1.1 child (work)",
         ]
         parent = result.item_view.items[0]
         assert parent.status is Status.DONE
@@ -115,7 +117,9 @@ class TestRemoveItems:
         result = batch_actions("work", remove=["1.1"])
 
         assert result.exit_code == 0
-        assert result.messages == ["removed #1.1 from 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "removed #1.1 child (work)"
+        ]
         assert result.item_view.items[0].children == []
 
     def test_non_adjacent_ids_keep_user_order(self, taskli_env, config):
@@ -125,9 +129,9 @@ class TestRemoveItems:
 
         assert result.exit_code == 0
         assert [item.text for item in result.item_view.items] == ["b", "d"]
-        assert result.messages == [
-            "removed #1 from 'work'.",
-            "removed #3 from 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "removed #1 a (work)",
+            "removed #3 c (work)",
         ]
 
     def test_duplicate_id_acts_once(self, taskli_env, config):
@@ -137,7 +141,7 @@ class TestRemoveItems:
 
         assert result.exit_code == 0
         assert [item.text for item in result.item_view.items] == ["b", "c"]
-        assert len(result.messages) == 1
+        assert [c.summary for c in result.changes] == ["removed #1 a (work)"]
         assert result.warnings == []
 
     def test_ancestor_covers_descendant(self, taskli_env, config):
@@ -147,7 +151,9 @@ class TestRemoveItems:
         result = batch_actions("work", remove=["1", "1.1"])
 
         assert result.exit_code == 0
-        assert result.messages == ["removed #1 from 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "removed #1 parent (work)"
+        ]
         assert result.item_view.items == []
         assert result.warnings == []
 
@@ -158,7 +164,9 @@ class TestRemoveItems:
         result = batch_actions("work", remove=["1.1", "1"])
 
         assert result.exit_code == 0
-        assert result.messages == ["removed #1 from 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "removed #1 parent (work)"
+        ]
         assert result.item_view.items == []
 
     def test_subtree_goes_to_trash(self, taskli_env, config):
@@ -225,10 +233,10 @@ class TestBatchActions:
         )
 
         assert result.exit_code == 0
-        assert result.messages == [
-            "marked #1 done in 'work'.",
-            "marked #2 in progress in 'work'.",
-            "removed #4 from 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "done #1 a (work)",
+            "in progress #2 b (work)",
+            "removed #4 d (work)",
         ]
         items = result.item_view.items
         assert [item.text for item in items] == ["a", "b", "c"]
@@ -243,7 +251,7 @@ class TestBatchActions:
         result = batch_actions("work", done=["1"], remove=["99"])
 
         assert result.exit_code == 1
-        assert result.messages == ["marked #1 done in 'work'."]
+        assert [c.summary for c in result.changes] == ["done #1 a (work)"]
         assert len(result.warnings) == 1
         assert result.item_view.items[0].status is Status.DONE
 
@@ -254,9 +262,9 @@ class TestBatchActions:
         result = batch_actions("work", done=["1.1"], remove=["1"])
 
         assert result.exit_code == 0
-        assert result.messages == [
-            "marked #1.1 done in 'work'.",
-            "removed #1 from 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "done #1.1 child (work)",
+            "removed #1 parent (work)",
         ]
         assert result.item_view.items == []
 
@@ -336,11 +344,11 @@ class TestBatchActions:
         )
 
         assert result.exit_code == 0
-        assert result.messages == [
-            "marked #1 done in 'work'.",
-            "marked #4 in progress in 'home'.",
-            "removed #2 from 'work'.",
-            "removed #3 from 'home'.",
+        assert [c.summary for c in result.changes] == [
+            "done #1 a (work)",
+            "in progress #4 d (home)",
+            "removed #2 b (work)",
+            "removed #3 c (home)",
         ]
         assert result.item_view is None
         assert [view.name for view in result.tree_view] == ["work", "home"]
@@ -421,7 +429,7 @@ class TestLookup:
 
         result = batch_actions("home", done=["1"])
 
-        assert result.messages == ["marked #1 done in 'home'."]
+        assert [c.summary for c in result.changes] == ["done #1 a (home)"]
         [work_item] = load_list(taskli_env, "work").items
         [home_item] = load_list(taskli_env, "home").items
         assert work_item.status is Status.TODO
@@ -481,7 +489,7 @@ class TestLookup:
         result = batch_actions(None, done=["1", "99"])
 
         assert result.exit_code == 1
-        assert result.messages == ["marked #1 done in 'work'."]
+        assert [c.summary for c in result.changes] == ["done #1 a (work)"]
         assert result.warnings == [
             "no item with id 99.",
             "list 'broken' could not be loaded, so it was not searched.",
@@ -521,7 +529,7 @@ class TestLookup:
 
         result = batch_actions(None, done=["1", "2"])
 
-        assert result.messages == ["marked #1 done in 'work'."]
+        assert [c.summary for c in result.changes] == ["done #1 a (work)"]
         assert result.warnings == [
             "no item with id 2.",
             "list 'home' could not be loaded, so it was not searched.",

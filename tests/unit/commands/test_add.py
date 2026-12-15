@@ -21,16 +21,18 @@ class TestAdd:
 
         assert isinstance(result, CommandResult)
         assert result.exit_code == 0
-        assert result.messages == ["added #1 to 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "added #1 task one (work)"
+        ]
         assert isinstance(result.item_view, TaskliList)
         assert len(result.item_view.items) == 1
 
-    def test_one_message_per_item(self, taskli_env, config):
+    def test_one_summary_per_item(self, taskli_env, config):
         result = add("work", ["a", "b"], {})
 
-        assert result.messages == [
-            "added #1 to 'work'.",
-            "added #2 to 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "added #1 a (work)",
+            "added #2 b (work)",
         ]
 
     def test_rejects_bad_modifier_value(self, taskli_env, config):
@@ -58,7 +60,9 @@ class TestAdd:
 
         result = add("work", ["child"], {}, parent_id="1")
 
-        assert result.messages == ["added #1.1 to 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "added #1.1 child (work)"
+        ]
         child = result.item_view.items[0].children[0]
         assert child.text == "child"
         assert child.id == "1.1"
@@ -96,7 +100,7 @@ class TestAdd:
 
         result = add("work", ["high"], {"priority": "high"})
 
-        assert result.messages == ["added #2 to 'work'."]
+        assert [c.summary for c in result.changes] == ["added #2 high (work)"]
         assert ids_and_texts(taskli_env, "work") == [
             ("2", "high"),
             ("1", "low"),
@@ -107,7 +111,7 @@ class TestAdd:
 
         result = add("home", ["c"], {})
 
-        assert result.messages == ["added #3 to 'home'."]
+        assert [c.summary for c in result.changes] == ["added #3 c (home)"]
 
     def test_subtask_uses_no_global_id(self, taskli_env, config):
         add("work", ["parent"], {})
@@ -115,7 +119,7 @@ class TestAdd:
 
         result = add("work", ["next"], {})
 
-        assert result.messages == ["added #2 to 'work'."]
+        assert [c.summary for c in result.changes] == ["added #2 next (work)"]
 
     @pytest.mark.parametrize(
         "command",
@@ -133,7 +137,7 @@ class TestAdd:
 
         result = add("home", ["c"], {})
 
-        assert result.messages == ["added #3 to 'home'."]
+        assert [c.summary for c in result.changes] == ["added #3 c (home)"]
 
     @pytest.mark.parametrize(
         "command",
@@ -158,7 +162,7 @@ class TestAdd:
 
         result = add("home", ["c"], {})
 
-        assert result.messages == ["added #3 to 'home'."]
+        assert [c.summary for c in result.changes] == ["added #3 c (home)"]
 
     def test_parent_id_finds_list(self, taskli_env, config):
         add("work", ["a"], {})
@@ -166,7 +170,9 @@ class TestAdd:
 
         result = add(None, ["child"], {}, parent_id="2")
 
-        assert result.messages == ["added #2.1 to 'home'."]
+        assert [c.summary for c in result.changes] == [
+            "added #2.1 child (home)"
+        ]
         assert result.item_view.name == "home"
         [parent] = load_list(taskli_env, "home").items
         assert [child.text for child in parent.children] == ["child"]

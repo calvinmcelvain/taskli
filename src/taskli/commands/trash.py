@@ -62,7 +62,6 @@ def restore(ws: Workspace, numbers: list[str]) -> CommandResult:
     for entry in taken:
         item = entry.item
         display_name = ws.name(lists[entry.list_name])
-        result.messages.append(f"restored #{item.id} to '{display_name}'.")
         result.changes.append(
             Change("restored", item.id, item.text, display_name)
         )

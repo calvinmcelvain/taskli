@@ -15,14 +15,15 @@ from utils import add_item, add_subtask, link_list, trashed_texts
 
 
 class TestPrune:
-    def test_returns_tree_view_and_message(self, taskli_env, config):
+    def test_returns_tree_view_and_change(self, taskli_env, config):
         add("work", ["task"], {})
         batch_actions("work", done=["1"])
 
         result = prune("work", False, True)
 
         assert result.tree_view is not None
-        assert result.messages == ["pruned 1 item(s) from 'work'."]
+        assert [c.summary for c in result.changes] == ["pruned #1 task (work)"]
+        assert result.messages == []
         assert load_list(taskli_env, "work").items == []
 
     def test_silent_omits_tree_view(self, taskli_env, config):
@@ -34,7 +35,7 @@ class TestPrune:
         result = prune("work", False, True)
 
         assert result.tree_view is None
-        assert result.messages == ["pruned 1 item(s) from 'work'."]
+        assert [c.summary for c in result.changes] == ["pruned #1 task (work)"]
         assert load_list(taskli_env, "work").items == []
 
     def test_silent_all_omits_tree_view(self, taskli_env, config):
@@ -48,7 +49,7 @@ class TestPrune:
         result = prune("work", True, True)
 
         assert result.tree_view is None
-        assert len(result.messages) == 2
+        assert [c.list_name for c in result.changes] == ["work", "work.sub"]
         assert load_list(taskli_env, "work.sub").items == []
 
     def test_changes_keep_pre_prune_paths(self, taskli_env, config):
@@ -74,11 +75,10 @@ class TestPrune:
 
         result = prune("inbox", True, False)
 
-        assert result.messages == [
-            "pruned 1 item(s) from 'inbox'.",
-            "pruned 1 item(s) from 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "pruned #1 a (inbox)",
+            "pruned #2 b (work)",
         ]
-        assert [c.text for c in result.changes] == ["a", "b"]
         assert [tl.name for tl in result.tree_view] == ["inbox", "work"]
         assert trashed_texts() == ["b", "a"]
 
@@ -91,7 +91,7 @@ class TestPrune:
 
         result = prune("inbox", True, False)
 
-        assert len(result.messages) == 2
+        assert result.messages == []
         assert [c.text for c in result.changes] == ["a"]
         assert trashed_texts() == ["a"]
         assert load_list(taskli_env, "work").items == []
@@ -107,10 +107,27 @@ class TestPrune:
 
         result = prune("Notes", True, False)
 
-        assert result.messages == ["pruned 1 item(s) from 'notes'."]
-        assert [c.text for c in result.changes] == ["a"]
+        assert [c.summary for c in result.changes] == ["pruned #1 a (notes)"]
         assert trashed_texts() == ["a"]
         assert load_list(case_insensitive_env, "notes").items == []
+
+    def test_nothing_to_prune_says_so_once(self, taskli_env, config):
+        add("work", ["task"], {})
+
+        result = prune("work", False, True)
+
+        assert result.changes == []
+        assert result.messages == ["nothing to prune."]
+
+    def test_all_nothing_to_prune_says_so_once(self, taskli_env, config):
+        add("work", ["a"], {})
+        add("home", ["b"], {})
+        add("work.sub", ["c"], {})
+
+        result = prune("work", True, False)
+
+        assert result.changes == []
+        assert result.messages == ["nothing to prune."]
 
     def test_skips_trash_by_default(self, taskli_env, config):
         add("work", ["task"], {})
@@ -130,7 +147,7 @@ class TestPrune:
 
         result = prune("work", False, True)
 
-        assert result.messages == ["pruned 2 item(s) from 'work'."]
+        assert [c.text for c in result.changes] == ["child", "parent"]
         [entry] = trash_entries()
         assert entry.item.id == "2"
         assert entry.item.text == "parent"
