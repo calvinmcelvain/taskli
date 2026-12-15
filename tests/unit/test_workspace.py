@@ -29,6 +29,14 @@ def real_file_key(monkeypatch):
     monkeypatch.setattr("taskli.workspace.list_identity", key)
 
 
+class TestDefaultList:
+    def test_reads_delimiter_as_dot(self, ws):
+        ws.config.sublist_delimiter = "/"
+        ws.config.default_list = "work/inbox"
+
+        assert ws.default_list == "work.inbox"
+
+
 class TestList:
     def test_creates_default_list(self, ws, taskli_env):
         task_list = ws.list("inbox")

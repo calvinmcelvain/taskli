@@ -1,7 +1,8 @@
-"""The modifier flag table, the scope flags, and argcomplete callbacks."""
+"""The modifier flags, their binding to each -a, and argcomplete callbacks."""
 
 import argparse
-from typing import TYPE_CHECKING, NamedTuple
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ..env import resolve_storage_dir, scan_list_names
 from ..models.attributes import Color, Priority
@@ -131,8 +132,9 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                         " weekday names, 'next fri' (Friday of next"
                         " week), 'dec 20' or 12-20 (next occurrence),"
                         " MM-DD-YYYY. With -e, 'none', \"\" or a"
-                        " bare --due clears the due date (no-op with"
-                        " -a). Filtering also accepts 'overdue' and"
+                        " bare --due clears the due date. With -a, it"
+                        " drops a due date given before the first -a."
+                        " Filtering also accepts 'overdue' and"
                         " 'none' (items with no due date), and may"
                         " repeat (values OR together)."
                     ),
@@ -185,7 +187,8 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                         " day the item is planned: hidden, with its"
                         " subtasks, from the default view and reminders."
                         " Accepts the same dates as --due. With -e,"
-                        " 'none', \"\" or a bare --start clears it."
+                        " 'none', \"\" or a bare --start clears it. With -a,"
+                        " it drops a start date given before the first -a."
                     ),
                 },
                 completer=complete_start_keywords,
@@ -232,7 +235,8 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                     "metavar": "TEXT",
                     "help": (
                         "Set an item's description. -a/-e only. With -e,"
-                        " a bare --desc, \"\" or 'none' clears it."
+                        " a bare --desc, \"\" or 'none' clears it. With -a,"
+                        " it drops a description given before the first -a."
                     ),
                 },
             ),
@@ -282,3 +286,67 @@ SCOPE_FLAGS: tuple[Flag, ...] = (
         },
     ),
 )
+
+
+def _modifier_dests() -> list[str]:
+    return [
+        *(flag.dest for flag in SCOPE_FLAGS),
+        *(f.dest for spec in MODIFIER_FLAGS.values() for f in spec.args),
+    ]
+
+
+def _take_modifiers(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> argparse.Namespace:
+    taken = argparse.Namespace()
+    for dest in _modifier_dests():
+        setattr(taken, dest, getattr(args, dest))
+        setattr(args, dest, parser.get_default(dest))
+
+    return taken
+
+
+class BindingAppend(argparse.Action):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        setattr(
+            namespace,
+            self.dest,
+            [*(getattr(namespace, self.dest) or []), values],
+        )
+        # the values seen so far belong to the previous -a, or are shared.
+        namespace.bound = [
+            *getattr(namespace, "bound", []),
+            _take_modifiers(parser, namespace),
+        ]
+
+        return None
+
+
+def join_modifiers(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    if not args.add:
+        return None
+
+    # args.bound is [shared, item 1, item 2, ...].
+    args.bound = [*args.bound, _take_modifiers(parser, args)]
+    for dest in _modifier_dests():
+        default = parser.get_default(dest)
+        values = [getattr(part, dest) for part in args.bound]
+        # the defaults are the parser's own lists, so build new ones.
+        if isinstance(default, list):
+            joined: object = [item for value in values for item in value]
+        else:
+            joined = next(
+                (value for value in reversed(values) if value != default),
+                default,
+            )
+        setattr(args, dest, joined)
+
+    return None

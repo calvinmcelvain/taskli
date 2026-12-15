@@ -26,7 +26,13 @@ from taskli.storage.last_view import save_last_view
 from taskli.storage.lists import list_file_path, load_list, save_list
 from taskli.storage.lock import storage_lock
 from taskli.storage.trash import load_trash
-from utils import add_item, create_list, freeze_today, resource_text
+from utils import (
+    add_item,
+    complete_line,
+    create_list,
+    freeze_today,
+    resource_text,
+)
 
 
 class TestColdImport:
@@ -72,16 +78,16 @@ class TestAdd:
     def test_repeated_flag_shares(self, taskli_env, capsys):
         main(
             [
+                "-p",
+                "high",
+                "--tag",
+                "urgent",
                 "-a",
                 "buy",
                 "milk",
                 "-a",
                 "buy",
                 "eggs",
-                "-p",
-                "high",
-                "--tag",
-                "urgent",
             ]
         )
         capsys.readouterr()
@@ -140,6 +146,142 @@ class TestAdd:
             ("2", "high task"),
             ("1", "low task"),
         ]
+
+
+class TestAddBinding:
+    def test_modifier_after_a_binds_to_that_item(self, taskli_env, capsys):
+        exit_code = main(["work", "-a", "x", "-a", "y", "-p", "high"])
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert [(i.text, i.priority) for i in items] == [
+            ("x", Priority.MEDIUM),
+            ("y", Priority.HIGH),
+        ]
+
+    def test_modifier_before_first_a_is_shared(self, taskli_env, capsys):
+        exit_code = main(["work", "-p", "low", "-a", "x", "-a", "y"])
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert [i.priority for i in items] == [Priority.LOW, Priority.LOW]
+
+    def test_own_modifier_replaces_shared(self, taskli_env, capsys):
+        exit_code = main(
+            ["work", "-p", "low", "-a", "x", "-p", "high", "-a", "y"]
+        )
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert [i.priority for i in items] == [Priority.HIGH, Priority.LOW]
+
+    def test_tags_merge_with_shared(self, taskli_env, capsys):
+        exit_code = main(
+            ["work", "--tag", "a", "-a", "x", "--tag", "b", "-a", "y"]
+        )
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert [i.tags for i in items] == [["a", "b"], ["a"]]
+
+    def test_list_after_the_flags(self, taskli_env, capsys):
+        exit_code = main(["-a", "x", "-a", "y", "-p", "high", "work"])
+
+        assert exit_code == 0
+        items = load_list(taskli_env, "work").items
+        assert [i.priority for i in items] == [Priority.MEDIUM, Priority.HIGH]
+
+    def test_due_before_and_after_one_a(self, taskli_env, capsys):
+        exit_code = main(
+            ["work", "--due", "04-15-2026", "-a", "x", "--due", "05-01-2026"]
+        )
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert items[0].due_date == datetime(2026, 5, 1)
+
+    def test_one_due_on_each_a(self, taskli_env, capsys):
+        exit_code = main(
+            [
+                "work",
+                "-a",
+                "x",
+                "--due",
+                "04-15-2026",
+                "-a",
+                "y",
+                "--due",
+                "05-01-2026",
+            ]
+        )
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert [i.due_date for i in items] == [
+            datetime(2026, 4, 15),
+            datetime(2026, 5, 1),
+        ]
+
+    def test_clear_value_drops_shared_due(self, taskli_env, capsys):
+        exit_code = main(
+            ["work", "--due", "04-15-2026", "-a", "x", "--due", "none"]
+        )
+
+        items = load_list(taskli_env, "work").items
+        assert exit_code == 0
+        assert items[0].due_date is None
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["work", "-a", "x", "--due", "mon", "--due", "tue"],
+            ["work", "--due", "mon", "--due", "tue", "-a", "x"],
+        ],
+        ids=["after", "before"],
+    )
+    def test_two_due_in_one_spot_errors(self, taskli_env, capsys, argv):
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "-a/--add takes one --due value." in captured.err
+
+    def test_under_first_nests_every_item(self, taskli_env, capsys):
+        main(["work", "-a", "parent"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--under", "1", "-a", "x", "-a", "y"])
+
+        assert exit_code == 0
+        children = load_list(taskli_env, "work").items[0].children
+        assert [c.id for c in children] == ["1.1", "1.2"]
+
+    def test_under_last_nests_only_the_last(self, taskli_env, capsys):
+        main(["work", "-a", "parent"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "-a", "x", "-a", "y", "--under", "1"])
+
+        assert exit_code == 0
+        items = load_list(taskli_env, "work").items
+        assert [i.text for i in items] == ["parent", "x"]
+        assert [c.text for c in items[0].children] == ["y"]
+
+    def test_invalid_modifier_rejected_from_any_position(
+        self, taskli_env, capsys
+    ):
+        exit_code = main(["work", "-a", "x", "--text", "y", "-a", "z"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "--text is not valid with -a/--add." in captured.err
+
+    def test_new_still_reads_color_beside_a(self, taskli_env, capsys):
+        exit_code = main(["work", "--new", "--color", "teal", "-a", "x"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        assert load_list(taskli_env, "work").color is Color.TEAL
 
 
 @pytest.mark.usefixtures("after_change_list")
@@ -742,7 +884,7 @@ class TestEdit:
     def test_modifier_reaches_every_id(
         self, taskli_env, modifier, field, expected
     ):
-        main(["work", "-a", "alpha", "-a", "bravo", "--tag", "a"])
+        main(["work", "--tag", "a", "-a", "alpha", "-a", "bravo"])
         before = [i.modified_at for i in load_list(taskli_env, "work").items]
 
         exit_code = main(["work", "-e", "1", "2", *modifier])
@@ -4591,6 +4733,17 @@ class TestCompletion:
         assert "monday" in keywords
         assert "none" in keywords
         assert ("overdue" in keywords) is expects_overdue
+
+    def test_due_after_a_omits_overdue(self, tmp_path):
+        completions = complete_line("tk -a x --due ", tmp_path)
+
+        assert "today" in completions
+        assert "overdue" not in completions
+
+    def test_due_without_a_offers_overdue(self, tmp_path):
+        completions = complete_line("tk --due ", tmp_path)
+
+        assert "overdue" in completions
 
     def test_complete_start_keywords(self):
         keywords = complete_start_keywords("", argparse.Namespace())

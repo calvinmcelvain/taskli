@@ -60,11 +60,11 @@ FRESH_STEPS = [
     Step("add-subtask", "-a 'Write changelog' --under 5"),
     Step(
         "add-more-subtasks",
-        "-a 'Cut release branch' -a 'Tag the build' --under 5",
+        "--under 5 -a 'Cut release branch' -a 'Tag the build'",
     ),
     Step(
         "add-deep-subtasks",
-        "-a 'Collect merged PRs' -a 'Thank contributors' --under 5.1",
+        "--under 5.1 -a 'Collect merged PRs' -a 'Thank contributors'",
     ),
     Step(
         "edit-fields",

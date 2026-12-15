@@ -82,6 +82,14 @@ class Workspace:
 
         return None
 
+    @property
+    def default_list(self) -> str:
+        """The default list's name, with the delimiter read as a dot."""
+
+        return self.config.default_list.replace(
+            self.config.sublist_delimiter, "."
+        )
+
     def list(self, name: str) -> TaskliList:
         """Return a list, loading it once however many names reach it."""
 
@@ -91,9 +99,7 @@ class Workspace:
 
         if list_exists(self.storage_dir, name):
             task_list = load_list(self.storage_dir, name)
-        elif name == self.config.default_list.replace(
-            self.config.sublist_delimiter, "."
-        ):
+        elif name == self.default_list:
             # written without the lock: a locked command could create it
             # first, as with `load_list` before.
             task_list = TaskliList(name=name)

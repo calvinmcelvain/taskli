@@ -7,10 +7,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import argcomplete
+from argcomplete.finders import safe_actions
 
 from ..env import resolve_storage_dir
 from ..exceptions import TaskliError
 from .command import Command
+from .modifiers import BindingAppend, join_modifiers
 from .output import emit
 from .parser import build_parser, resolve_command, validate
 from .view_commands import replay_last_view
@@ -88,8 +90,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = build_parser()
     try:
+        # without this argcomplete skips -a, and its completers see no -a.
+        safe_actions.add(BindingAppend)
         argcomplete.autocomplete(parser)
         args = parser.parse_args(raw_argv)
+        join_modifiers(parser, args)
 
         if args.path:
             from ..commands.session import storage_path
