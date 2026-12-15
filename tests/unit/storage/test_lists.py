@@ -14,7 +14,7 @@ from taskli.exceptions import (
 from taskli.migrations import CURRENT_LIST_VERSION
 from taskli.models.attributes import Color, Priority
 from taskli.models.config import Config
-from taskli.models.tasks import TaskliList
+from taskli.models.lists import TaskliList
 from taskli.storage.config import load_config, save_config
 from taskli.storage.lists import (
     create_list,

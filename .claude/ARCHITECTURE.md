@@ -10,18 +10,24 @@ command, `storage/` reads and writes, and `render.py` prints.
    `render` and `storage` don't import each other, `logic` never imports
    `render`, and leaves import nothing from the package. Inside `storage/` the
    order is `lists` and `trash`, then `config` and `ids`, then `documents`,
-   `last_view`, and `undo`, then `files` and `lock`. Only `render` uses `rich`,
-   only `cli` uses `argparse` and `argcomplete`, only `storage` imports
-   `migrations`, and `models` doesn't import `env`, `os`, or `pathlib`. Leaves
-   other than `env` and `clock` are pure. `lint-imports` checks the imports; the
-   contracts in `pyproject.toml` are the source of truth.
+   `last_view`, and `undo`, then `files` and `lock`. Inside `models/` it is
+   `trash`, then `lists`, then `tree`, then `config` and `query`, then
+   `registry`, then `items` and `dates`, then `attributes`, `ids`, and `undo`.
+   Only `render` uses `rich`, only `cli` uses `argparse` and `argcomplete`,
+   only `storage` imports `migrations`, and `models` doesn't import `env`,
+   `os`, or `pathlib`. Leaves other than `env` and `clock` are pure.
+   `lint-imports` checks the imports; the contracts in `pyproject.toml` are the
+   source of truth.
 2. **Fast tab completion.** `cli.py` imports `logic`, `render`, `storage`, and
    the pydantic models inside functions (`TYPE_CHECKING` imports are fine), so
    completion skips pydantic and rich. `TestColdImport` checks it.
 3. **Pure models.** `models/` holds data, validation, and value parsing: no I/O,
-   printing, or argparse. `TaskliList` methods make all item changes; callers
-   don't edit `items` directly. The model doesn't allocate global ids; `logic`
-   passes them in.
+   printing, or argparse. `TaskliItem` methods change an item's status and
+   attributes. `TaskliList` methods change which items a list holds and where,
+   along with the ids and `modified_at` that follow from a move. They use the
+   functions in `tree.py`; outside `models/`, only `walk_items` is called.
+   Callers don't assign item fields or edit `items` or `children`. The model
+   doesn't allocate global ids; `logic` passes them in.
 4. **One owner for files.** `storage/` owns the contents of every project file,
    and every write goes through `files.atomic_write`. Only `Document` loads the
    config, lists, and trash into models, stamps their version, or migrates them;
@@ -39,8 +45,7 @@ command, `storage/` reads and writes, and `render.py` prints.
    takes the lock itself. The lock file is never deleted. Views take no lock and
    create no undo entry, except that `_load_pruned` locks to auto-prune and adds
    to the newest entry. Exempt:
-   - the `mark_*` / `remove_items` delegators and `_mutate`, which run through a
-     decorated function
+   - `_mutate`, which runs through a decorated function
    - `delete_prompt`, since nothing should wait while the user answers
    - `record_view`, which writes a throwaway file
 7. **Duplicate, never lose.** An interrupted command may duplicate an item but

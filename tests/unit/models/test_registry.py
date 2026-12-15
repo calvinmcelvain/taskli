@@ -4,6 +4,7 @@ import pytest
 
 from taskli.models.attributes import Operator, Priority
 from taskli.models.dates import parse_due_date
+from taskli.models.lists import TaskliList
 from taskli.models.registry import (
     ATTRIBUTES,
     filterable,
@@ -11,7 +12,6 @@ from taskli.models.registry import (
     renderable,
     sortable,
 )
-from taskli.models.tasks import TaskliList
 from utils import add_item, freeze_today
 
 
@@ -180,7 +180,7 @@ class TestRenderFacets:
     def test_due_date_render_style_none_when_done(self):
         todo = TaskliList(name="t")
         item = add_item(todo, "x", due_date=datetime(2000, 1, 1))
-        todo.mark_done(item.id)
+        item.mark_done()
         style = ATTRIBUTES["due_date"].render_style
         assert style
 

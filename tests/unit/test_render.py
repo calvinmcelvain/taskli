@@ -5,7 +5,7 @@ from rich.console import Console
 
 import taskli.render as render_module
 from taskli.models.attributes import Priority
-from taskli.models.tasks import TaskliList
+from taskli.models.lists import TaskliList
 from taskli.models.trash import TrashEntry
 from taskli.render import (
     render_agenda,
@@ -81,7 +81,7 @@ class TestRenderItems:
     def test_done_item_text_dim_and_strike(self, recording_console):
         todo = TaskliList(name="chores")
         add_item(todo, "wash up")
-        todo.mark_done("1")
+        todo.get_item("1").mark_done()
 
         render_items("chores", todo.items)
 
@@ -93,7 +93,7 @@ class TestRenderItems:
         todo = TaskliList(name="chores")
         add_item(todo, "aa")
         add_item(todo, "bb")
-        todo.mark_in_progress("2")
+        todo.get_item("2").mark_in_progress()
 
         render_items("chores", todo.items)
 
@@ -183,7 +183,7 @@ class TestRenderItems:
         freeze_today(monkeypatch, date(2026, 12, 13))
         todo = TaskliList(name="chores")
         add_item(todo, "wash up", start_date=datetime(2026, 12, 20))
-        todo.mark_done("1")
+        todo.get_item("1").mark_done()
 
         render_items("chores", todo.items)
 
@@ -696,7 +696,7 @@ class TestRenderItemDetails:
         freeze_today(monkeypatch, date(2026, 12, 13))
         work = TaskliList(name="work")
         add_item(work, "ship", start_date=datetime(2026, 12, 12))
-        work.mark_done("1")
+        work.get_item("1").mark_done()
 
         render_item_details(work, work.items[0])
 
@@ -713,7 +713,7 @@ class TestRenderItemDetails:
     def test_done_item_header_struck(self, recording_console):
         work = TaskliList(name="work")
         add_item(work, "done deal")
-        work.mark_done("1")
+        work.get_item("1").mark_done()
 
         render_item_details(work, work.items[0])
 

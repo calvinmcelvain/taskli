@@ -20,7 +20,7 @@ from ..exceptions import (
     TaskliError,
 )
 from ..models.config import Config
-from ..models.tasks import TaskliList
+from ..models.lists import TaskliList
 from ..models.trash import Trash
 from .files import atomic_write
 

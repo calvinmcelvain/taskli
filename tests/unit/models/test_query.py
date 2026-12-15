@@ -7,6 +7,7 @@ from taskli.exceptions import (
     InvalidModifierValueError,
 )
 from taskli.models.attributes import Operator, Priority
+from taskli.models.lists import TaskliList
 from taskli.models.query import (
     Criterion,
     Filter,
@@ -16,7 +17,6 @@ from taskli.models.query import (
     due_to_criteria,
     planned_criteria,
 )
-from taskli.models.tasks import TaskliList
 from utils import add_item, freeze_today
 
 
@@ -100,7 +100,7 @@ class TestFilter:
 
         assert empty.matches(tagged) is True
         assert empty.matches(plain) is True
-        assert empty.apply(todo.items) == todo.items
+        assert todo.filtered_items(empty) == todo.items
 
     def test_active_false_when_empty(self):
         assert Filter().active is False
@@ -116,7 +116,7 @@ class TestFilter:
         add_item(todo, "drop", tags=["later"])
         item_filter = Filter((Criterion("tags", Operator.CONTAINS, "urgent"),))
 
-        result = item_filter.apply(todo.items)
+        result = todo.filtered_items(item_filter)
 
         assert [i.text for i in result] == ["keep"]
 
@@ -132,7 +132,7 @@ class TestFilter:
             )
         )
 
-        result = item_filter.apply(todo.items)
+        result = todo.filtered_items(item_filter)
 
         assert [i.text for i in result] == ["both"]
 
@@ -148,7 +148,7 @@ class TestFilter:
             )
         )
 
-        result = item_filter.apply(todo.items)
+        result = todo.filtered_items(item_filter)
 
         assert [i.text for i in result] == ["urgent", "high"]
 
@@ -162,7 +162,7 @@ class TestFilter:
             )
         )
 
-        assert item_filter.apply(todo.items) == []
+        assert todo.filtered_items(item_filter) == []
 
     def test_any_of_group_is_and_combined(self):
         todo = TaskliList(name="t")
@@ -177,7 +177,7 @@ class TestFilter:
             )
         )
 
-        result = item_filter.apply(todo.items)
+        result = todo.filtered_items(item_filter)
 
         assert [i.text for i in result] == ["both"]
 
@@ -194,7 +194,7 @@ class TestFilter:
             ),
         )
 
-        result = item_filter.apply(todo.items)
+        result = todo.filtered_items(item_filter)
 
         assert [i.text for i in result] == ["keep"]
 
@@ -331,9 +331,9 @@ class TestDueToCriteria:
         add_item(todo, "dated", due_date=datetime(2026, 3, 11))
         add_item(todo, "undated")
         done_undated = add_item(todo, "done")
-        todo.mark_done(done_undated.id)
+        done_undated.mark_done()
 
-        result = Filter(due_to_criteria("none")).apply(todo.items)
+        result = todo.filtered_items(Filter(due_to_criteria("none")))
 
         assert [i.text for i in result] == ["undated"]
 
@@ -358,9 +358,9 @@ class TestDueToCriteria:
         add_item(todo, "soon", due_date=datetime(2026, 3, 11))
         add_item(todo, "none")
         done_past = add_item(todo, "done", due_date=datetime(2026, 3, 1))
-        todo.mark_done(done_past.id)
+        done_past.mark_done()
 
-        result = Filter(due_to_criteria("overdue")).apply(todo.items)
+        result = todo.filtered_items(Filter(due_to_criteria("overdue")))
 
         assert [i.text for i in result] == ["past"]
 
@@ -372,7 +372,7 @@ class TestDueToCriteria:
         add_item(todo, "soon", due_date=datetime(2026, 3, 11))
         add_item(todo, "none")
 
-        result = Filter(due_to_criteria("today")).apply(todo.items)
+        result = todo.filtered_items(Filter(due_to_criteria("today")))
 
         assert [i.text for i in result] == ["now"]
 
@@ -473,8 +473,8 @@ class TestPlannedCriteria:
         add_item(todo, "soon", start_date=datetime(2026, 3, 11))
         add_item(todo, "none")
         done = add_item(todo, "done", start_date=datetime(2026, 3, 11))
-        todo.mark_done(done.id)
+        done.mark_done()
 
-        result = Filter(planned_criteria()).apply(todo.items)
+        result = todo.filtered_items(Filter(planned_criteria()))
 
         assert [i.text for i in result] == ["now", "soon"]

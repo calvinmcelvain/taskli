@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ..env import NEXT_ID_FILE_NAME, TRASH_FILE_NAME, scan_list_names
-from ..models.paths import path_key
+from ..models.ids import id_key
 from .documents import LIST, TRASH, Document
 from .files import atomic_write
 
@@ -47,7 +47,7 @@ def _file_root_ids(
             # ids on an older schema are positions, not global ids.
             return set()
 
-        return {path_key(item["id"])[0] for item in find_items(raw)}
+        return {id_key(item["id"])[0] for item in find_items(raw)}
     except (
         AttributeError,
         LookupError,

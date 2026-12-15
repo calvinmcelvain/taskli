@@ -217,6 +217,21 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Models layers"
+type = "layers"
+containers = ["taskli.models"]
+exhaustive = true
+layers = [
+    "trash",
+    "lists",
+    "tree",
+    "config | query",
+    "registry",
+    "items | dates",
+    "attributes | ids | undo",
+]
+
+[[tool.importlinter.contracts]]
 name = "logic never renders"
 type = "forbidden"
 source_modules = ["taskli.logic"]

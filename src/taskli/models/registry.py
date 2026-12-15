@@ -15,7 +15,7 @@ from .dates import parse_due_date
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
 
-    from .tasks import TaskliItem
+    from .items import TaskliItem
 
 _Justify = Literal["default", "left", "center", "right", "full"]
 
@@ -145,27 +145,14 @@ ATTRIBUTES: dict[str, Attribute] = {
 
 @cache
 def sortable() -> dict[str, Attribute]:
-    """Return the attributes that define a sort key, keyed by name.
-
-    Returns
-    -------
-    dict[str, Attribute]
-        Every entry whose ``sort_key`` is set, in ``ATTRIBUTES`` order.
-    """
+    """Return the attributes that define a sort key, keyed by name."""
 
     return {name: attr for name, attr in ATTRIBUTES.items() if attr.sort_key}
 
 
 @cache
 def renderable() -> list[RenderColumn]:
-    """Return the resolved table columns, in column order.
-
-    Returns
-    -------
-    list[RenderColumn]
-        One column per attribute carrying both a ``column_header`` and a
-        ``render_format``, in ``ATTRIBUTES`` order.
-    """
+    """Return the resolved table columns, in column order."""
 
     columns: list[RenderColumn] = []
     for attr in ATTRIBUTES.values():
@@ -185,14 +172,7 @@ def renderable() -> list[RenderColumn]:
 
 @cache
 def filterable() -> dict[str, Attribute]:
-    """Return the attributes that can be filtered, keyed by name.
-
-    Returns
-    -------
-    dict[str, Attribute]
-        Every entry whose ``filter_operators`` is non-empty, in
-        ``ATTRIBUTES`` order.
-    """
+    """Return the attributes that can be filtered, keyed by name."""
 
     return {
         name: attr
@@ -203,19 +183,7 @@ def filterable() -> dict[str, Attribute]:
 
 @cache
 def modifiable(op: str) -> dict[str, Attribute]:
-    """Return the attributes settable as an item modifier on ``op``.
-
-    Parameters
-    ----------
-    op : str
-        The item-action op name, e.g. ``"add"`` or ``"edit"``.
-
-    Returns
-    -------
-    dict[str, Attribute]
-        Every entry whose ``modifier_ops`` contains ``op``, in
-        ``ATTRIBUTES`` order.
-    """
+    """Return the attributes settable as an item modifier on ``op``."""
 
     return {
         name: attr

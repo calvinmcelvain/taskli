@@ -1,4 +1,4 @@
-"""List, tag, task, & priority models."""
+"""The user settings model."""
 
 from typing import Literal
 
@@ -96,32 +96,13 @@ class Config(BaseModel):
         raise UnknownConfigKeyError(f"'{key}' is not a config key.")
 
     def get_value(self, key: str) -> object:
-        """Return the current value of a config key.
-
-        Parameters
-        ----------
-        key : str
-            The config key.
-
-        Returns
-        -------
-        object
-            The key's current value.
-        """
+        """Return the current value of a config key."""
 
         self._has_key(key)
         return getattr(self, key)
 
     def set_value(self, key: str, raw_value: str) -> None:
-        """Parse a CLI string and set a config key.
-
-        Parameters
-        ----------
-        key : str
-            The config key.
-        raw_value : str
-            The raw CLI value to parse and assign.
-        """
+        """Parse a CLI string and set a config key."""
 
         self._has_key(key)
         try:

@@ -25,13 +25,7 @@ class FileState(BaseModel):
 
     @property
     def digest(self) -> str:
-        """Return the digest identifying the file's contents.
-
-        Returns
-        -------
-        str
-            The SHA-256 hex digest of the file's raw bytes.
-        """
+        """Return the SHA-256 hex digest of the file's raw bytes."""
 
         return hashlib.sha256(self.text.encode("latin-1")).hexdigest()
 
@@ -44,13 +38,7 @@ class FileChange(BaseModel):
 
     @property
     def before_digest(self) -> str | None:
-        """Return the digest of the contents before the change.
-
-        Returns
-        -------
-        str | None
-            The digest, or ``None`` when the file didn't exist.
-        """
+        """Return the digest of the contents before the change."""
 
         return None if self.before is None else self.before.digest
 
@@ -61,16 +49,7 @@ class UndoEntry(BaseModel):
     files: dict[str, FileChange]
 
     def absorb(self, changes: dict[str, FileChange]) -> None:
-        """Fold later changes into the entry.
-
-        A file already in the entry keeps its original contents, so
-        undoing goes back to before the first change.
-
-        Parameters
-        ----------
-        changes : dict[str, FileChange]
-            The later changes, keyed by file name.
-        """
+        """Fold later changes in, keeping each file's original contents."""
 
         for name, change in changes.items():
             recorded = self.files.get(name)
@@ -89,36 +68,21 @@ class UndoEntry(BaseModel):
         return None
 
     def conflicts(self, current: dict[str, FileState | None]) -> list[str]:
-        """Find the files whose unknown contents undoing would overwrite.
-
-        Parameters
-        ----------
-        current : dict[str, FileState | None]
-            The files that exist now, keyed by file name; ``None`` marks
-            one that could not be read.
-
-        Returns
-        -------
-        list[str]
-            The names of the conflicting files, in entry order.
-
-        Notes
-        -----
-        A file already back to its old contents is not a conflict, so an
-        interrupted undo can be run again. Neither is an empty list in
-        place of one the command deleted or created: overwriting or
-        deleting it loses nothing, and viewing a deleted default list
-        recreates it empty.
-        """
+        """Find the files whose unknown contents undoing would overwrite."""
 
         names = []
         for name, change in self.files.items():
             if name not in current:
                 continue
+            # None marks a file that could not be read.
             state = current[name]
             if state is not None:
+                # a file already back to its old contents is fine too, so an
+                # interrupted undo can be run again.
                 if state.digest in (change.after, change.before_digest):
                     continue
+                # an empty list where one was deleted or created loses nothing,
+                # and viewing a deleted default list recreates it empty.
                 if (
                     change.after is None or change.before is None
                 ) and _is_empty_list(state.text):
@@ -131,28 +95,10 @@ class UndoEntry(BaseModel):
 def diff_states(
     before: dict[str, FileState | None], after: dict[str, FileState | None]
 ) -> dict[str, FileChange]:
-    """Compare two snapshots of the storage files by contents.
+    """Compare two snapshots of the storage files by contents."""
 
-    Parameters
-    ----------
-    before : dict[str, FileState | None]
-        The earlier snapshot, keyed by file name.
-    after : dict[str, FileState | None]
-        The later snapshot, keyed by file name.
-
-    Returns
-    -------
-    dict[str, FileChange]
-        The files that differ, appeared, or disappeared, keyed by file
-        name.
-
-    Notes
-    -----
-    A missing key means the file doesn't exist, while a ``None`` value
-    means it could not be read. A file unreadable in either snapshot is
-    skipped.
-    """
-
+    # a missing key means the file doesn't exist, while None means it could
+    # not be read.
     unreadable = {
         name
         for states in (before, after)

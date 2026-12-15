@@ -9,19 +9,7 @@ __all__ = ["Color", "Operator", "Priority", "Status", "is_clear_token"]
 
 
 def is_clear_token(raw: str) -> bool:
-    """Report whether a modifier value means "clear this attribute".
-
-    Parameters
-    ----------
-    raw : str
-        The user-supplied modifier value.
-
-    Returns
-    -------
-    bool
-        ``True`` for an empty or whitespace-only string, or ``"none"``
-        in any case.
-    """
+    """Report whether a modifier value means "clear this attribute"."""
 
     return raw.strip().casefold() in {"", "none"}
 
@@ -86,13 +74,7 @@ class Status(StatusContainer, Enum):
 
     @property
     def marker_style(self) -> str:
-        """Rich style for this status's marker glyph.
-
-        Returns
-        -------
-        str
-            ``"dim"`` for a done item, else the status's marker color.
-        """
+        """Rich style for this status's marker glyph."""
 
         return "dim" if self is Status.DONE else self.color
 
@@ -111,20 +93,7 @@ class Operator(Enum):
     GTE = "gte"
 
     def compare(self, value: object, operand: object) -> bool:
-        """Test ``value`` against ``operand`` under this operator.
-
-        Parameters
-        ----------
-        value : object
-            The item attribute value to test.
-        operand : object
-            The value the criterion holds to test against.
-
-        Returns
-        -------
-        bool
-            Whether ``value`` satisfies ``operand`` under this operator.
-        """
+        """Test an item's ``value`` against a criterion's ``operand``."""
 
         if self is Operator.EQ:
             return value == operand

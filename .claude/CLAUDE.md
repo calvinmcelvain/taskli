@@ -61,16 +61,18 @@ structure. The modules in `src/taskli/`:
 | `models/attributes.py` | `Priority`, `Status`, `Color`, `Operator` |
 | `models/config.py` | `Config`, the user settings |
 | `models/dates.py` | Parsing for dates and agenda windows |
-| `models/paths.py` | Sort key for dotted item ids |
+| `models/ids.py` | Sort key for dotted item ids |
+| `models/items.py` | `TaskliItem` and its status and field changes |
+| `models/lists.py` | `TaskliList` and the changes to which items it holds |
 | `models/query.py` | `Filter`, `Criterion`, `Sort` |
 | `models/registry.py` | `ATTRIBUTES`: how each attribute parses, filters, sorts, renders |
-| `models/tasks.py` | `TaskliItem`, `TaskliList`, and all item changes |
 | `models/trash.py` | `Trash`, `TrashEntry` |
+| `models/tree.py` | Functions on item trees |
 | `models/undo.py` | `UndoEntry` and file snapshot comparison |
 | `clock.py` | The current time |
 | `env.py` | Storage folder path, file names, list-name scan |
 | `exceptions.py` | `TaskliError` and its subclasses |
-| `hierarchy.py` | Parent and child list names |
+| `hierarchy.py` | Ancestor and descendant list names |
 | `migrations.py` | Schema versions and the frozen upgrade steps |
 
 ### Adding things
@@ -106,7 +108,7 @@ Tests:
 - `tests/unit/` mirrors `src/taskli/`, with one `Test<Feature>` class per
   behavior.
 - A subfolder of `tests/unit/` needs an `__init__.py`, because file names repeat
-  across folders (`storage/test_trash.py` and `test_trash.py`).
+  across folders (`storage/test_trash.py` and `models/test_trash.py`).
 - Use the `taskli_env` fixture for anything that touches storage.
 - CLI tests call `taskli.cli.main(argv)` and assert on the return code and
   `capsys`. The `after_change_list` fixture gives the list-style output.

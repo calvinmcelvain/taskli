@@ -15,13 +15,13 @@ from .env import resolve_storage_dir, scan_list_names
 from .exceptions import TaskliError
 from .models import registry
 from .models.attributes import Color, Priority
-from .models.paths import path_key
+from .models.ids import id_key
 from .models.query import Criterion, Filter, due_to_criteria
 
 if TYPE_CHECKING:
     from .logic import CommandResult
     from .models.config import AfterChange, Config
-    from .models.tasks import TaskliList
+    from .models.lists import TaskliList
 
 
 def _handle_errors(func: Callable[..., int]) -> Callable[..., int]:
@@ -98,7 +98,7 @@ def _emit(
             for change in result.changes:
                 render.render_change(
                     action=change.action,
-                    path=change.path,
+                    item_id=change.item_id,
                     text=change.text,
                     list_name=change.list_name,
                 )
@@ -922,7 +922,7 @@ def _validate(
                 else namespace.copy
             )[1:]
             try:
-                [path_key(i) for i in ids]
+                [id_key(i) for i in ids]
             except ValueError:
                 parser.error("ID must be an item id like 142 or 142.1.")
             _reject_modifiers(
@@ -1001,7 +1001,7 @@ def _run_item_action(
                 texts,
                 _modifier_values(action, namespace),
                 config,
-                parent_path=namespace.under,
+                parent_id=namespace.under,
             )
         case ItemActionCommands.STATUS:
             return logic.batch_actions(
@@ -1030,7 +1030,7 @@ def _run_item_action(
         namespace.edit,
         _modifier_values(ItemActionCommands.EDIT, namespace),
         config,
-        parent_path=namespace.under,
+        parent_id=namespace.under,
     )
 
 

@@ -14,7 +14,8 @@ from .hierarchy import ancestor_chain
 from .models import registry
 from .models.attributes import Color
 from .models.config import Config
-from .models.tasks import TaskliItem, TaskliList
+from .models.items import TaskliItem
+from .models.lists import TaskliList
 from .models.trash import TrashEntry
 
 __all__ = [
@@ -561,14 +562,16 @@ def render_message(message: str) -> None:
     return None
 
 
-def render_change(action: str, path: str, text: str, list_name: str) -> None:
+def render_change(
+    action: str, item_id: str, text: str, list_name: str
+) -> None:
     """Print a one-line confirmation of a change made to an item.
 
     Parameters
     ----------
     action : str
         The past-tense action applied (e.g. ``"done"``).
-    path : str
+    item_id : str
         The item's id, printed after a ``#``.
     text : str
         The item's text.
@@ -582,7 +585,7 @@ def render_change(action: str, path: str, text: str, list_name: str) -> None:
             " ",
             (action, "bold"),
             " ",
-            (f"#{path}", "cyan"),
+            (f"#{item_id}", "cyan"),
             f" {text} ",
             (f"({list_name})", "dim"),
         )

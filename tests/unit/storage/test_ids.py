@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from taskli.env import NEXT_ID_FILE_NAME
-from taskli.models.tasks import TaskliList
+from taskli.models.lists import TaskliList
 from taskli.models.trash import Trash, TrashEntry
 from taskli.storage.ids import load_next_id, root_ids
 from taskli.storage.lists import delete_list, list_all_lists, save_list
@@ -76,7 +76,7 @@ class TestNextId:
 
     def test_removed_item_keeps_counter(self, tmp_path):
         task_list = save_items(tmp_path, "work", "1", "2")
-        task_list.remove_item("2")
+        task_list.remove_item(task_list.get_item("2"))
 
         save_list(tmp_path, task_list)
 

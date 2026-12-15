@@ -6,7 +6,7 @@ import pytest
 from taskli.exceptions import CorruptedTrashFileError, OutdatedTrashFileError
 from taskli.migrations import CURRENT_TRASH_VERSION
 from taskli.models.attributes import Priority, Status
-from taskli.models.tasks import TaskliList
+from taskli.models.lists import TaskliList
 from taskli.models.trash import Trash, TrashEntry
 from taskli.storage.trash import load_trash, save_trash, trash_file_path
 from utils import add_item, add_subtask, resource_text
@@ -26,8 +26,8 @@ class TestTrash:
         )
         add_subtask(task_list, "1", "draft", tags=["writing"])
         add_subtask(task_list, "1.1", "outline")
-        task_list.mark_done("1")
-        task_list.mark_in_progress("1.1")
+        task_list.get_item("1").mark_done()
+        task_list.get_item("1.1").mark_in_progress()
         entry = TrashEntry.from_item(task_list, item, datetime(2026, 1, 3))
 
         save_trash(tmp_path, Trash(entries=[entry]))
