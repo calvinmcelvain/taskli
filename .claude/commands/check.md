@@ -1,81 +1,47 @@
 ---
 description: Run the local check sweep (format, lint, tests/build, review)
+model: claude-haiku-5-5
+effort: low
 ---
 
 This is the **only** place formatting, linting, and tests run. There is no
 write-time hook -- nothing has been checked until this runs, so it is the final
 step of every plan.
 
-The commands are not hardcoded here -- they live in `.claude/project.json`
-(`format_cmd`, `lint_cmd`, `test_cmd`, and `find_expr`, a command that emits the
-source files NUL-separated). Read each one with:
+## 1. Format, lint, test
 
 ```bash
-cfg() { python3 -c "import json,sys;print(json.load(open('.claude/project.json')).get(sys.argv[1],''))" "$1"; }
+python3 .claude/scripts/check.py run
 ```
 
-A blank value means "skip that step".
+It formats, lints, and tests, stops at the first failure, and on a full pass
+stamps `.claude/.last-check` for `/pr`. Run it in the background if the suite is
+slow and wait for the completion notification (don't poll with `sleep`). A
+non-zero exit is a failure -- fix it and re-run from step 1.
 
-## 1. Apply formatting
+## 2. Review pass
 
-```bash
-FMT=$(cfg format_cmd); [ -n "$FMT" ] && eval "$FMT"
-```
+Only once step 1 has passed. Run `python3 .claude/scripts/check.py diff`. If it
+is empty, skip with a one-line note -- a docs/config-only change has nothing for
+a reviewer.
 
-Skip with a one-line note when `format_cmd` is blank. Otherwise it edits in
-place -- run it first (a `--check`-mode formatter later in the sweep would fail
-on a file this fixes). Mention it in passing if it changed files; do not paste
-diffs.
+Otherwise get the issue text with `gh issue view <n> --json title,body` for each
+number in `.claude/.current-issue`. Dispatch **both** `reviewer` (structure,
+isolation) and `reviewer-efficiency` (efficiency, long-term validity, test
+quality) in a single message so they run in parallel in the background. They have
+Read/Grep only, so paste the diff and the issue text into each prompt. Present
+both outputs to the user.
 
-## 2. Run lint + tests
+Findings are lines of `path:line: SEVERITY: ...`. **Any HIGH or MED finding
+means `/check` has not passed**: re-enter plan mode (`EnterPlanMode`) to plan the
+fixes (the small-change exemption in `/start-issue` still applies), implement
+them -- `implementer` agent for anything beyond a trivial fix -- then re-run
+`/check` from step 1. LOW-only or no findings means `/check` has passed; show any
+LOW findings as advisory.
 
-```bash
-LINT=$(cfg lint_cmd); [ -n "$LINT" ] && eval "$LINT"
-TEST=$(cfg test_cmd); [ -n "$TEST" ] && eval "$TEST"
-```
+**Loop cap:** count plan -> implement -> `/check` rounds. If the 3rd round still
+has HIGH or MED findings, stop and ask the user via `AskUserQuestion` whether to
+fix, accept, or abandon instead of looping again.
 
-Run a slow suite in the background -- `run_in_background: true` on the `Bash`
-call, wait for its completion notification (don't poll with `sleep`), then read
-the output. A fast one can run in the foreground.
-
-Any non-zero exit is a failure -- report the failing section and fix it, then
-re-run this command from step 1.
-
-Once everything passes, stamp the freshness hash so `/pr` can confirm it later.
-`/pr` recomputes this exact line -- keep them identical:
-
-```bash
-FIND=$(cfg find_expr)
-eval "$FIND" | sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1 > .claude/.last-check
-```
-
-## 3. Review pass
-
-Only once step 2 has passed -- reviewing code that doesn't build or lint cleanly
-yet isn't useful. Check whether the branch actually touches source:
-
-```bash
-BASE=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || echo main)
-FILES=$(eval "$(cfg find_expr)" | tr '\0' '\n')
-git diff "origin/$BASE...HEAD" -- $FILES
-git status --porcelain -- $FILES
-```
-
-If both are empty, skip this step with a one-line note -- a docs/config-only
-change has nothing for a code reviewer to look at.
-
-If either is non-empty, dispatch the `reviewer` agent (`.claude/agents/reviewer.md`)
-via the `Agent` tool -- it runs in the background; wait for its completion
-notification rather than blocking the turn or polling. It gives a read-only pass
-over the diff for structure, isolation, efficiency, and long-term validity.
-Present its findings to the user directly as part of the `/check` output.
-
-**Findings are not optional follow-up.** If the reviewer reports nothing
-significant, `/check` has passed -- proceed to `/pr`. If it reports findings,
-`/check` has *not* passed: re-enter plan mode (`EnterPlanMode`) to plan the
-fixes (the small-change exemption in `/start-issue` still applies if a finding is
-genuinely single-file), implement them -- `implementer` agent for anything beyond
-a trivial fix -- then run `/check` from step 1 again. Repeat plan -> implement ->
-`/check` until a review pass reports nothing significant. That is the only way
-`/check` succeeds once source changed; `/pr` does not verify this itself, so
-running it before the loop finishes clean ships unverified code.
+`/pr` does not verify review itself, so running it before `/check` passes ships
+unverified code.

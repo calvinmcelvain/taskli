@@ -31,17 +31,25 @@ not shell redirection through `Bash`.
 
 ## 2. Checks run once per change, at `/check`
 
-**Enforcement:** `/check` is the final step of every plan. It runs in three parts:
+**Enforcement:** `/check` is the final step of every plan. It runs two stages:
 
-- **The formatter** is applied *in place* — formatting has one correct answer, so
-  it is fixed rather than reported. Skipped when the project has none.
-- **Lint and tests** then run. The `format` / `lint` / `test` commands and the
-  source glob (`find_expr`) all come from `.claude/project.json`. Any failure
-  aborts the change until fixed.
-- **The `reviewer` agent** (`.claude/agents/reviewer.md`) then runs a read-only pass
-  over the branch's source diff — structure, efficiency, long-term validity,
-  isolation of units and behavior — once the checks above have passed. Skipped when
-  the diff touches no source. It reports findings; it does not edit.
+- **`.claude/scripts/check.py run`** formats *in place* (formatting has one correct
+  answer, so it is fixed rather than reported), then lints and tests, stopping at
+  the first failure. On a full pass it stamps `.claude/.last-check`. The commands
+  and the source file set (`find_expr`, which covers `src` and `tests`) come from
+  `.claude/project.json`.
+- **Two review agents** then run in parallel over the branch's source diff, once
+  the script has passed. Skipped when the diff touches no source. Both have
+  Read/Grep only, are given the diff and the issue text in their prompt, and
+  report findings without editing:
+  - `reviewer` (`.claude/agents/reviewer.md`, opus): structure, isolation, and
+    convention fit.
+  - `reviewer-efficiency` (`.claude/agents/reviewer-efficiency.md`, sonnet):
+    efficiency, long-term validity, and test quality.
+
+HIGH and MED findings block: the change goes back through plan, implement, `/check`.
+LOW findings are advisory. That loop is capped at 3 rounds; if the 3rd still has
+HIGH or MED findings, the user is asked how to proceed.
 
 **Plan mode has a narrow exemption.** A single-file edit that is purely
 documentation/comment text, or a genuine one-line fix, may skip formal plan mode —
@@ -131,7 +139,7 @@ flowchart TD
 
     subgraph Loop["Review Loop"]
         Implementer --> Check["/check<br/>(format, lint, tests, review)<br/><i>stamps .last-check</i>"]
-        Check -- "reviewer found issues" --> Plan
+        Check -- "reviewer or reviewer-efficiency<br/>found HIGH/MED (max 3 rounds)" --> Plan
     end
 
     Check -- "clean review" --> DocDrift{"doc_drift.py (Stop hook):<br/>watch-list changed but<br/>CLAUDE.md didn't?"}
@@ -161,8 +169,26 @@ at session end — never automatic mid-session.
 | `/issues [filter]` | List open GitHub issues to pick from (`gh issue list`, repo via `GH_REPO`) |
 | `/new-issue <description>` | File a new GitHub issue — also how Claude handles a direct prompt with no issue on record |
 | `/start-issue <n> [n...]` | Fetch the issue(s), cut a `<type>/<kebab-description>` branch, record `.claude/.current-issue`, then enter plan mode |
-| `/check` | Formatter, lint, tests, then a `reviewer` pass over the source diff, stamping `.claude/.last-check` |
-| `/pr` | Confirm `/check` is current, verify issue + branch, write `.claude/.pr-body.md`, print the push/create commands for you |
+| `/check` | `check.py run` (format, lint, tests; stamps `.claude/.last-check`), then `reviewer` and `reviewer-efficiency` in parallel over the source diff |
+| `/pr` | Confirm `/check` is current (`check.py stale`), verify issue + branch, write `.claude/.pr-body.md`, print the push/create commands for you |
+
+## Model and effort per stage
+
+| Stage | Model | Effort |
+|---|---|---|
+| agent `architecture-checker` | opus-5-5 | high |
+| agent `implementer` | sonnet-5-5 | medium |
+| agent `issue-drafter` | sonnet-5-5 | low |
+| agent `reviewer` | opus-5-5 | high |
+| agent `reviewer-efficiency` | sonnet-5-5 | medium |
+| `/start-issue` | opus-5-5 | high |
+| `/check` | haiku-5-5 | low |
+| `/pr` | haiku-5-5 | low |
+| `/new-issue` | sonnet-5-5 | low |
+| `/issues` | haiku-5-5 | low |
+
+Pins live in each file's frontmatter. An unrecognised key is silently ignored, so
+verify a pin by running the stage, not by lint.
 
 ## Branch and commit conventions
 

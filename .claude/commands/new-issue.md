@@ -1,6 +1,8 @@
 ---
 description: File a new GitHub issue, with milestone assignment
 argument-hint: <freeform description of the issue>
+model: claude-sonnet-5-5
+effort: low
 ---
 
 Dispatch the `issue-drafter` agent (`.claude/agents/issue-drafter.md`) with the

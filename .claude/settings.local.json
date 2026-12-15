@@ -16,5 +16,10 @@
       "Bash(.venv/bin/mypy*)",
       "Bash(.venv/bin/pytest*)"
     ]
+  },
+  "skillOverrides": {
+    "anthropic-skills:iphone-widget-builder": "off",
+    "anthropic-skills:google-workspace": "off",
+    "anthropic-skills:morning": "off"
   }
 }
