@@ -48,6 +48,25 @@ class TestTaskliItem:
 
         assert restored.start_date == datetime(2020, 6, 1)
 
+    def test_recurrence_survives_json_round_trip(self):
+        item = TaskliItem(
+            id="1",
+            text="x",
+            created_at=datetime(2020, 1, 1),
+            recurrence="3 days",
+        )
+
+        restored = TaskliItem.model_validate(item.model_dump(mode="json"))
+
+        assert restored.recurrence == "3 days"
+
+    def test_old_shape_without_recurrence_validates_to_none(self):
+        restored = TaskliItem.model_validate(
+            {"id": "1", "text": "x", "created_at": "2020-01-01T00:00:00"}
+        )
+
+        assert restored.recurrence is None
+
     @pytest.mark.parametrize(
         ("start_date", "expected"),
         [

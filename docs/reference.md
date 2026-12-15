@@ -16,7 +16,7 @@ bare word, so a list can be named anything, including `add` or `config`.
 | Flag | Purpose | Example |
 |---|---|---|
 | `-a, --add TEXT` | Add an item (repeatable). Creates the list if needed. Modifiers after an `-a` apply to that item; see [several `-a`](#modifiers-with-several--a). | `tk work -a "Ship v2" -p high` |
-| `-d, --done ID...` | Mark items done. | `tk -d 6 7` |
+| `-d, --done ID...` | Mark items done. A [recurring](tasks.md#recurring-tasks) item adds its next one. | `tk -d 6 7` |
 | `-i, --in-progress ID...` | Mark items in progress. | `tk -i 8` |
 | `-u, --undone ID...` | Reset items to not started (from done or in progress). | `tk -u 6` |
 | `-rm, --remove ID...` | Move items (and their subtasks) to the [trash](lists.md#trash). | `tk -rm 9` |
@@ -53,6 +53,7 @@ Modifiers layer on top of an action.
 | `--undated` | Default view only: shorthand for `--due none`. |
 | `--start WHEN` | Set a start date on `-a`/`-e`, with the same values as `--due`. The item is hidden until that day. On `-e`, `none`, `""`, or a bare `--start` clears it (on `-a` it adds the item without one, or drops a shared start date). See [start dates](tasks.md#start-dates). |
 | `--planned` | Default view only: show only not-done items that start after today, with their subtasks and parents. Combines with the other filters and `--all`. |
+| `--every RULE` | Repeat the item on `-a`/`-e`: `day`, `week`, a weekday, `N days`, or `N weeks`. Marking it done adds the next one. On `-e`, `none`, `""`, or a bare `--every` stops it (on `-a` it adds the item without a rule, or drops a shared rule). See [recurring tasks](tasks.md#recurring-tasks). |
 | `-t, --text TEXT` | New text for `-e` (single id only). |
 | `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (on `-a` it adds the item without one, or drops a shared description). |
 | `--under ID` | With `-a`: nest the new item under item `ID`, in that item's list if you give no `LIST`. With `-e` (single id only): nest the item under item `ID`, moving it to that item's list if needed; `--under ""` moves it to the top level. With a `LIST`, `ID` must be in it. With several `-a`, it nests every item only when it comes before the first `-a`. See [subtasks](tasks.md#subtasks). |
@@ -79,8 +80,8 @@ and tagged `home`, and is due tomorrow.
   `work` and `urgent`.
 - `--under` binds the same way. `tk --under 5 -a "Cut branch" -a "Tag build"`
   nests both items under 5. With `--under 5` last, only `Tag build` is nested.
-- A clear value (`--due none`, `--start none`, `--desc none`) after an `-a`
-  drops the shared value for that item.
+- A clear value (`--due none`, `--start none`, `--every none`,
+  `--desc none`) after an `-a` drops the shared value for that item.
 - Two `--due` in the same spot are an error (exit 2), also when both come before
   the first `-a`.
 - Without a `LIST`, items with `--under` go to their parent's list and the rest
@@ -232,6 +233,6 @@ a new id and resets them all to not started. See
 
 | Code | Meaning |
 |---|---|
-| `0` | Success, including when `-e --under` moved the item to another list and printed a warning. |
+| `0` | Success, including when `-e --under` moved the item to another list. |
 | `1` | A domain error (missing list or item, an id that more than one item has, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, any id or trash number in a batch failed, or `--undo` had nothing to undo, refused to overwrite a later change, or couldn't finish. |
 | `2` | Invalid command line (unknown flag, modifier not valid for the action, `LIST` given with `--undo`). |

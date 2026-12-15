@@ -35,6 +35,7 @@ def edit(
             item.add_tags(add_tag)
 
     touched = touched_lists(resolved)
+    notes: tuple[str, ...] = ()
     if parent_id is not None:
         # the cli only allows --under with a single id.
         [(given_id, item, source)] = resolved
@@ -59,11 +60,8 @@ def edit(
         ws.resort(target)
 
         if target is not source:
-            source_name = ws.name(source)
-            target_name = ws.name(target)
-            warnings.append(
-                f"moved #{given_id} from '{source_name}' to "
-                f"'{target_name}' as #{item.id}."
+            notes = (
+                f"moved from '{ws.name(source)}', where it was #{given_id}",
             )
             resolved = [Found(given_id, item, target)]
 
@@ -76,7 +74,7 @@ def edit(
     for _, item, task_list in resolved:
         display_name = ws.name(task_list)
         result.changes.append(
-            Change("updated", item.id, item.text, display_name)
+            Change("updated", item.id, item.text, display_name, notes)
         )
 
     ws.save(*touched)

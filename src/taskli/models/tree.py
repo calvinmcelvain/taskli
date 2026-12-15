@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from .. import clock
@@ -23,6 +23,7 @@ __all__ = [
     "planned_tree",
     "prune_tree",
     "reindex_tree",
+    "repeat_tree",
     "sort_tree",
     "sort_tree_by_id",
     "started_tree",
@@ -194,6 +195,31 @@ def copy_attrs(item: TaskliItem) -> dict[str, Any]:
     attrs["tags"] = list(item.tags)  # own list object per copy.
 
     return attrs
+
+
+def repeat_tree(item: TaskliItem, new_id: str, days: int) -> TaskliItem:
+    """Return a fresh todo copy of a subtree with its dates moved ``days``."""
+
+    attrs = copy_attrs(item)
+    shift = timedelta(days=days)
+    for name in ("due_date", "start_date"):
+        if attrs[name] is not None:
+            attrs[name] = attrs[name] + shift
+
+    now = clock.now()
+    fresh = TaskliItem(
+        id=new_id,
+        text=item.text,
+        created_at=now,
+        modified_at=now,
+        **attrs,
+    )
+    fresh.children = [
+        repeat_tree(child, f"{new_id}.{position}", days)
+        for position, child in enumerate(item.children, start=1)
+    ]
+
+    return fresh
 
 
 def copy_subtree(src: TaskliItem, dest_item: TaskliItem) -> None:

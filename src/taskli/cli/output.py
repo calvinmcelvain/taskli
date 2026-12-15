@@ -37,6 +37,7 @@ def emit(
                 item_id=change.item_id,
                 text=change.text,
                 list_name=change.list_name,
+                notes=change.notes,
             )
         for message in result.messages:
             render_message(message)

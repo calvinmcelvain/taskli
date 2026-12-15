@@ -56,7 +56,7 @@ def task_cell(
     show_id: bool = True,
     show_start: bool = True,
 ) -> Text:
-    """Build the Task cell: prefix, marker, id, text, ¶, and start date."""
+    """Build the Task cell: prefix, marker, id, text, ¶, ↻, and start date."""
 
     result = Text()
     result.append(prefix, style="dim")
@@ -67,6 +67,8 @@ def task_cell(
     result.append(item.text, style="dim strike" if item.done else "")
     if item.description:
         result.append(" ¶", style="dim strike" if item.done else "dim")
+    if item.recurrence:
+        result.append(" ↻", style="dim strike" if item.done else "dim")
     if show_start and item.starts_after(clock.today()):
         start, _ = attr_display("start_date", item)
         result.append(f" (starts {start})", style="dim")

@@ -72,7 +72,7 @@ structure. The modules in `src/taskli/`:
 | `storage/undo.py` | Undo entries and file snapshots |
 | `models/attributes.py` | `Priority`, `Status`, `Color`, `Operator` |
 | `models/config.py` | `Config`, the user settings |
-| `models/dates.py` | Parsing for dates and agenda windows |
+| `models/dates.py` | Parsing for dates, agenda windows, and recurrence rules |
 | `models/ids.py` | Sort key for dotted item ids |
 | `models/items.py` | `TaskliItem` and its status and field changes |
 | `models/lists.py` | `TaskliList` and the changes to which items it holds |

@@ -211,7 +211,9 @@ ADD = Command(
             },
         ),
     ),
-    modifiers=frozenset({"priority", "tag", "due", "start", "desc", "under"}),
+    modifiers=frozenset(
+        {"priority", "tag", "due", "start", "every", "desc", "under"}
+    ),
     output=after_change,
 )
 
@@ -280,7 +282,8 @@ EDIT = Command(
                 "metavar": "ID",
                 "help": (
                     "Edit an item, or items: text (single ID only),"
-                    " priority, tags, due date, start date, or description."
+                    " priority, tags, due date, start date, recurrence rule,"
+                    " or description."
                 ),
             },
         ),
@@ -293,6 +296,7 @@ EDIT = Command(
             "text",
             "due",
             "start",
+            "every",
             "desc",
             "under",
         }

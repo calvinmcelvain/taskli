@@ -14,9 +14,13 @@ def render_message(message: str) -> None:
 
 
 def render_change(
-    action: str, item_id: str, text: str, list_name: str
+    action: str,
+    item_id: str,
+    text: str,
+    list_name: str,
+    notes: tuple[str, ...] = (),
 ) -> None:
-    """Print a one-line confirmation of a change made to an item."""
+    """Print a confirmation of a change, with its notes as branches."""
 
     print_out(
         Text.assemble(
@@ -29,6 +33,9 @@ def render_change(
             (f"({list_name})", "dim"),
         )
     )
+    for position, note in enumerate(notes, start=1):
+        connector = "└── " if position == len(notes) else "├── "
+        print_out(Text.assemble((connector, "dim"), note))
 
     return None
 

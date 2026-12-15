@@ -10,6 +10,11 @@ class TestChange:
 
         assert change.summary == "removed #6 Write report (work)"
 
+    def test_summary_leaves_notes_out(self):
+        change = Change("done", "6", "Water", "home", ("next due 2026-12-21",))
+
+        assert change.summary == "done #6 Water (home)"
+
     @pytest.mark.parametrize(
         "change",
         [

@@ -166,12 +166,19 @@ class TestEdit:
         result = edit(None, ["1"], {"text": "new"}, parent_id="2")
 
         assert result.exit_code == 0
-        assert result.warnings == [
-            "moved #1 from 'work/sub' to 'home' as #2.1."
-        ]
+        assert result.warnings == []
         assert [
-            (c.action, c.item_id, c.text, c.list_name) for c in result.changes
-        ] == [("updated", "2.1", "new", "home")]
+            (c.action, c.item_id, c.text, c.list_name, c.notes)
+            for c in result.changes
+        ] == [
+            (
+                "updated",
+                "2.1",
+                "new",
+                "home",
+                ("moved from 'work/sub', where it was #1",),
+            )
+        ]
         assert [view.name for view in result.tree_view] == ["home", "work.sub"]
         assert load_list(taskli_env, "work.sub").items == []
 

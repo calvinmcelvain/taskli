@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from taskli.models.attributes import Operator, Priority
-from taskli.models.dates import parse_due_date
+from taskli.models.dates import parse_due_date, parse_recurrence
 from taskli.models.lists import TaskliList
 from taskli.models.registry import (
     ATTRIBUTES,
@@ -26,6 +26,7 @@ class TestAttributes:
             "tags",
             "due_date",
             "start_date",
+            "recurrence",
             "created_at",
             "color",
         }
@@ -51,6 +52,7 @@ class TestAttributes:
             "text",
             "description",
             "start_date",
+            "recurrence",
             "created_at",
             "color",
         ],
@@ -196,6 +198,18 @@ class TestRenderFacets:
         assert fmt(dated) == "2020-02-01"
         assert fmt(undated) == ""
 
+    def test_recurrence_render_format(self):
+        todo = TaskliList(name="t")
+        weekly = add_item(todo, "x", recurrence="week")
+        spaced = add_item(todo, "y", recurrence="3 days")
+        plain = add_item(todo, "z")
+        fmt = ATTRIBUTES["recurrence"].render_format
+        assert fmt
+
+        assert fmt(weekly) == "every week"
+        assert fmt(spaced) == "every 3 days"
+        assert fmt(plain) == ""
+
     @pytest.mark.parametrize(
         "name",
         [
@@ -205,6 +219,7 @@ class TestRenderFacets:
             "description",
             "tags",
             "start_date",
+            "recurrence",
             "created_at",
             "color",
         ],
@@ -255,6 +270,7 @@ class TestModifiers:
             "tags",
             "due_date",
             "start_date",
+            "recurrence",
         ]
 
     def test_edit_includes_text_but_add_does_not(self):
@@ -278,6 +294,13 @@ class TestModifiers:
 
     def test_start_date_parse_is_parse_due_date(self):
         assert ATTRIBUTES["start_date"].parse is parse_due_date
+
+    def test_recurrence_is_add_and_edit_modifier(self):
+        assert "recurrence" in modifiable("add")
+        assert "recurrence" in modifiable("edit")
+
+    def test_recurrence_parse_is_parse_recurrence(self):
+        assert ATTRIBUTES["recurrence"].parse is parse_recurrence
 
     def test_color_is_not_an_item_modifier(self):
         assert ATTRIBUTES["color"].modifier_ops == frozenset()

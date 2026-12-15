@@ -83,6 +83,40 @@ class TestRenderChange:
         assert "fix [bug]" in capsys.readouterr().out
 
 
+class TestRenderChangeNotes:
+    def test_one_note_is_last_branch(self, capsys):
+        render_change(
+            "done", "1", "water", "home", ("next due 2026-12-21 as #2",)
+        )
+
+        assert capsys.readouterr().out.splitlines() == [
+            "✓ done #1 water (home)",
+            "└── next due 2026-12-21 as #2",
+        ]
+
+    def test_several_notes_end_with_last_branch(self, capsys):
+        render_change("done", "1", "water", "home", ("a", "b", "c"))
+
+        assert capsys.readouterr().out.splitlines()[1:] == [
+            "├── a",
+            "├── b",
+            "└── c",
+        ]
+
+    def test_connector_is_dim(self, recording_console):
+        render_change("done", "1", "water", "home", ("a",))
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[2m└── \x1b[0m" in out
+
+    def test_bracket_note_printed_verbatim(self, capsys):
+        render_change("updated", "1", "x", "work[1]", ("from '[bold]a'",))
+
+        out = capsys.readouterr().out
+        assert "(work[1])" in out
+        assert "└── from '[bold]a'" in out
+
+
 class TestRenderValue:
     def test_bracket_value_printed_verbatim(self, capsys):
         render_value("[bold]/x/y[/bold]")

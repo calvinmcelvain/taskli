@@ -31,6 +31,16 @@ def complete_start_keywords(
     return [*DUE_DATE_KEYWORDS, *WEEKDAY_INDEX, "none"]
 
 
+def complete_every_keywords(
+    prefix: str, parsed_args: argparse.Namespace, **kwargs: object
+) -> list[str]:
+    """argcomplete callback: keyword tokens accepted by --every."""
+
+    from ..models.dates import INTERVAL_DAYS, WEEKDAY_INDEX
+
+    return [*INTERVAL_DAYS, *WEEKDAY_INDEX, "none"]
+
+
 def complete_due_keywords(
     prefix: str, parsed_args: argparse.Namespace, **kwargs: object
 ) -> list[str]:
@@ -203,6 +213,29 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                         " (start date after today)."
                     ),
                 },
+            ),
+        ),
+    ),
+    "recurrence": ModifierSpec(
+        args=(
+            Flag(
+                names=("--every",),
+                dest="every",
+                kwargs={
+                    "type": str,
+                    "nargs": "?",
+                    "const": "",
+                    "default": None,
+                    "metavar": "RULE",
+                    "help": (
+                        "Repeat an item. -a/-e only. Marking it done adds"
+                        " the next one. Accepts: day, week, a weekday name,"
+                        " 'N days', 'N weeks'. With -e, 'none', \"\" or a"
+                        " bare --every stops it. With -a, it drops a rule"
+                        " given before the first -a."
+                    ),
+                },
+                completer=complete_every_keywords,
             ),
         ),
     ),

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 
 from .. import clock
 from .attributes import Operator, Priority, is_clear_token
-from .dates import parse_due_date
+from .dates import parse_due_date, parse_recurrence
 
 if TYPE_CHECKING:
     from _typeshed import SupportsRichComparison
@@ -133,6 +133,14 @@ ATTRIBUTES: dict[str, Attribute] = {
             item.start_date.date().isoformat() if item.start_date else ""
         ),
         parse=parse_due_date,
+        modifier_ops=frozenset({"add", "edit"}),
+    ),
+    "recurrence": Attribute(
+        name="recurrence",
+        render_format=lambda item: (
+            f"every {item.recurrence}" if item.recurrence else ""
+        ),
+        parse=parse_recurrence,
         modifier_ops=frozenset({"add", "edit"}),
     ),
     "created_at": Attribute(

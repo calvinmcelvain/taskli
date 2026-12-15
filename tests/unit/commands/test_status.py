@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from taskli.commands.add import add
@@ -13,12 +15,15 @@ from taskli.exceptions import (
     OutdatedListFileError,
 )
 from taskli.models.attributes import Status
-from taskli.storage.lists import list_file_path, load_list
+from taskli.storage.config import save_config
+from taskli.storage.lists import list_file_path, load_list, save_list
 from taskli.storage.trash import trash_file_path
+from taskli.workspace import Workspace
 from utils import (
     block_reads,
     copy_file,
     file_contents,
+    freeze_today,
     ids_and_texts,
     resource_text,
     save_shared_id,
@@ -392,6 +397,196 @@ class TestBatchActions:
         assert result.exit_code == 1
         assert result.item_view is None
         assert result.tree_view is None
+
+
+class TestRepeat:
+    @pytest.fixture(autouse=True)
+    def today(self, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 12, 14))
+
+    def test_done_item_gets_one_next_occurrence(self, taskli_env, config):
+        add("home", ["water"], {"recurrence": "week", "due_date": "today"})
+
+        result = batch_actions("home", done=["1"])
+
+        assert result.exit_code == 0
+        assert result.warnings == []
+        [change] = result.changes
+        assert change.notes == ("next due 2026-12-21 as #2",)
+        items = {item.id: item for item in load_list(taskli_env, "home").items}
+        assert items.keys() == {"1", "2"}
+        assert items["1"].status is Status.DONE
+        assert items["1"].recurrence is None
+        assert items["2"].status is Status.TODO
+        assert items["2"].recurrence == "week"
+        assert items["2"].due_date.date() == date(2026, 12, 21)
+
+    def test_undated_item_counts_from_today(self, taskli_env, config):
+        add("home", ["water"], {"recurrence": "week"})
+
+        result = batch_actions("home", done=["1"])
+
+        [change] = result.changes
+        assert change.notes == ("next due 2026-12-21 as #2",)
+        copy = load_list(taskli_env, "home").get_item("2")
+        assert copy.due_date.date() == date(2026, 12, 21)
+
+    def test_done_twice_makes_one_copy(self, taskli_env, config):
+        add("home", ["water"], {"recurrence": "week"})
+        batch_actions("home", done=["1"])
+
+        result = batch_actions("home", done=["1"])
+
+        assert [c.notes for c in result.changes] == [()]
+        assert ids_and_texts(taskli_env, "home") == [
+            ("1", "water"),
+            ("2", "water"),
+        ]
+
+    def test_undone_then_done_makes_one_copy(self, taskli_env, config):
+        add("home", ["water"], {"recurrence": "week"})
+        batch_actions("home", done=["1"])
+        batch_actions("home", undone=["1"])
+
+        batch_actions("home", done=["1"])
+
+        assert len(load_list(taskli_env, "home").items) == 2
+
+    def test_subtask_repeats_under_same_parent(self, taskli_env, config):
+        add("home", ["parent"], {})
+        add(
+            "home",
+            ["child"],
+            {"recurrence": "week", "due_date": "today"},
+            parent_id="1",
+        )
+
+        result = batch_actions("home", done=["1.1"])
+
+        [change] = result.changes
+        assert change.notes == ("next due 2026-12-21 as #1.2",)
+        [parent] = load_list(taskli_env, "home").items
+        assert [(c.id, c.status) for c in parent.children] == [
+            ("1.1", Status.DONE),
+            ("1.2", Status.TODO),
+        ]
+
+    def test_parent_and_subtask_give_one_repeat(self, taskli_env, config):
+        add("home", ["parent"], {"recurrence": "week"})
+        add("home", ["child"], {"recurrence": "week"}, parent_id="1")
+
+        result = batch_actions("home", done=["1", "1.1"])
+
+        assert [c.notes for c in result.changes] == [
+            ("next due 2026-12-21 as #2",),
+            (),
+        ]
+        old, copy = load_list(taskli_env, "home").items
+        assert old.children[0].recurrence is None
+        assert copy.id == "2"
+        assert [(c.id, c.status, c.recurrence) for c in copy.children] == [
+            ("2.1", Status.TODO, "week")
+        ]
+
+    def test_removed_subtask_is_not_copied(self, taskli_env, config):
+        add("home", ["parent"], {"recurrence": "week"})
+        add("home", ["keep", "drop"], {}, parent_id="1")
+
+        batch_actions("home", done=["1"], remove=["1.2"])
+
+        old, copy = load_list(taskli_env, "home").items
+        assert [c.text for c in old.children] == ["keep"]
+        assert [c.text for c in copy.children] == ["keep"]
+
+    def test_item_in_removed_subtree_does_not_repeat(self, taskli_env, config):
+        add("home", ["parent"], {})
+        add("home", ["child"], {"recurrence": "week"}, parent_id="1")
+
+        result = batch_actions("home", done=["1.1"], remove=["1"])
+
+        assert result.warnings == []
+        assert [c.notes for c in result.changes] == [(), ()]
+        assert load_list(taskli_env, "home").items == []
+
+    def test_top_level_items_get_different_ids(self, taskli_env, config):
+        add("home", ["a", "b"], {"recurrence": "week"})
+
+        result = batch_actions("home", done=["1", "2"])
+
+        assert [c.notes for c in result.changes] == [
+            ("next due 2026-12-21 as #3",),
+            ("next due 2026-12-21 as #4",),
+        ]
+        assert [i.id for i in load_list(taskli_env, "home").items] == [
+            "1",
+            "2",
+            "3",
+            "4",
+        ]
+
+    def test_repeats_in_two_lists(self, taskli_env, config):
+        add("work", ["a"], {"recurrence": "week"})
+        add("home", ["b"], {"recurrence": "week"})
+
+        result = batch_actions(None, done=["1", "2"])
+
+        assert [(c.list_name, c.notes) for c in result.changes] == [
+            ("work", ("next due 2026-12-21 as #3",)),
+            ("home", ("next due 2026-12-21 as #4",)),
+        ]
+        assert ids_and_texts(taskli_env, "work") == [("1", "a"), ("3", "a")]
+        assert ids_and_texts(taskli_env, "home") == [("2", "b"), ("4", "b")]
+
+    def test_note_names_id_after_resort(self, taskli_env, config):
+        config.default_sort = "priority"
+        save_config(taskli_env, config)
+        add("home", ["parent"], {})
+        add("home", ["rec"], {"recurrence": "week"}, parent_id="1")
+        add("home", ["other"], {"priority": "low"}, parent_id="1")
+
+        result = batch_actions("home", done=["1.1"])
+
+        [change] = result.changes
+        assert change.item_id == "1.1"
+        assert change.notes == ("next due 2026-12-21 as #1.2",)
+        [parent] = load_list(taskli_env, "home").items
+        assert [(c.id, c.text) for c in parent.children] == [
+            ("1.1", "rec"),
+            ("1.2", "rec"),
+            ("1.3", "other"),
+        ]
+
+    def test_failing_next_date_warns_and_keeps_rule(self, taskli_env, config):
+        add("home", ["water"], {"recurrence": "week"})
+        task_list = load_list(taskli_env, "home")
+        task_list.items[0].edit({"recurrence": "fortnight"})
+        save_list(taskli_env, task_list)
+
+        result = batch_actions("home", done=["1"])
+
+        assert result.exit_code == 0
+        assert result.warnings == [
+            "could not repeat #1 water: 'fortnight' is not a recurrence rule."
+        ]
+        assert [c.notes for c in result.changes] == [()]
+        [item] = load_list(taskli_env, "home").items
+        assert item.status is Status.DONE
+        assert item.recurrence == "fortnight"
+
+    def test_plain_item_has_no_notes_and_no_resort(
+        self, taskli_env, config, monkeypatch
+    ):
+        add("home", ["a", "b"], {})
+
+        def fail(*args, **kwargs):
+            raise AssertionError("not expected")
+
+        monkeypatch.setattr(Workspace, "resort", fail)
+        monkeypatch.setattr(Workspace, "new_ids", fail)
+
+        result = batch_actions("home", done=["1"], in_progress=["2"])
+
+        assert [c.notes for c in result.changes] == [(), ()]
 
 
 class TestLookup:

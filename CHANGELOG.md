@@ -49,7 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One command can act on items in different lists (`tk -d 5 12`).
 - `tk -a "..." --under 5` adds a subtask to item 5 without naming its list.
 - `-e --under` can nest an item under one in another list. The item moves to
-  that list, and a warning says so.
+  that list, and the confirmation shows where it came from.
+- `--every` repeats a task. `tk work -a "Water plants" --every week` adds the
+  next one when you mark it done (`day`, `week`, a weekday, `N days`, or
+  `N weeks`). `--every none` stops it.
 
 ### Fixed
 

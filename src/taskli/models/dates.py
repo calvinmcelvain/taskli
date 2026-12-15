@@ -1,4 +1,4 @@
-"""Due-date modifier value parsing."""
+"""Parsing for dates, agenda windows, and recurrence rules."""
 
 import calendar
 import re
@@ -8,7 +8,15 @@ from .. import clock
 from ..exceptions import InvalidModifierValueError
 from .attributes import is_clear_token
 
-__all__ = ["MAX_AGENDA_DAYS", "parse_agenda_window", "parse_due_date"]
+__all__ = [
+    "MAX_AGENDA_DAYS",
+    "MAX_RECURRENCE_DAYS",
+    "midnight",
+    "next_due",
+    "parse_agenda_window",
+    "parse_due_date",
+    "parse_recurrence",
+]
 
 # both the full and 3-letter forms, keyed to date.weekday() (mon=0).
 WEEKDAY_INDEX = {
@@ -58,8 +66,12 @@ MONTH_INDEX = {
 # discrete keyword tokens for --due, used by the shell completer.
 DUE_DATE_KEYWORDS = ("today", "tomorrow", "next-week", "eow", "eom")
 
+# the --every units that work without a count, and their length in days.
+INTERVAL_DAYS = {"day": 1, "week": 7}
+
 # the cap keeps date math from overflowing.
 MAX_AGENDA_DAYS = 36500
+MAX_RECURRENCE_DAYS = 36500
 
 
 def midnight(value: date) -> datetime:
@@ -165,6 +177,86 @@ def parse_due_date(raw: str) -> datetime | None:
         ) from error
 
     return midnight(explicit)
+
+
+def _interval(text: str) -> tuple[int, str] | None:
+    """Return the (count, unit) of an in-range interval rule, else None."""
+
+    if text in INTERVAL_DAYS:
+        return 1, text
+
+    match = re.fullmatch(r"(\d+)\s+(day|week)s?", text)
+    if match is None:
+        return None
+
+    # int() raises ValueError past python's digit limit.
+    try:
+        count = int(match.group(1))
+    except ValueError:
+        return None
+    unit = match.group(2)
+    if not 0 < count * INTERVAL_DAYS[unit] <= MAX_RECURRENCE_DAYS:
+        return None
+
+    return count, unit
+
+
+def parse_recurrence(raw: str) -> str | None:
+    """Parse a recurrence rule to its stored form, or None to clear it."""
+
+    if is_clear_token(raw):
+        return None
+
+    text = raw.strip().casefold()
+    if text in WEEKDAY_INDEX:
+        index = WEEKDAY_INDEX[text]
+        return next(
+            name
+            for name, value in WEEKDAY_INDEX.items()
+            if value == index and len(name) > 3
+        )
+
+    interval = _interval(text)
+    if interval is None:
+        raise InvalidModifierValueError(
+            "recurrence must be one of: day, week, a weekday name "
+            "(e.g. monday), N days, or N weeks (up to "
+            f"{MAX_RECURRENCE_DAYS} days)."
+        )
+
+    count, unit = interval
+    if count == 1:
+        return unit
+
+    return f"{count} {unit}s"
+
+
+def next_due(rule: str, due: date | None) -> date:
+    """Return the rule's first date after both ``due`` and today."""
+
+    today = clock.today()
+    floor = max(due, today) if due is not None else today
+
+    try:
+        if rule in WEEKDAY_INDEX:
+            gap = (WEEKDAY_INDEX[rule] - floor.weekday()) % 7 or 7
+            return floor + timedelta(days=gap)
+
+        interval = _interval(rule)
+        if interval is None:
+            raise InvalidModifierValueError(
+                f"'{rule}' is not a recurrence rule."
+            )
+        count, unit = interval
+        step = count * INTERVAL_DAYS[unit]
+        start = due if due is not None else today
+        periods = (floor - start).days // step + 1
+
+        return start + timedelta(days=periods * step)
+    except OverflowError as error:
+        raise InvalidModifierValueError(
+            "the next date is past the last date supported."
+        ) from error
 
 
 def parse_agenda_window(raw: str) -> str:
