@@ -50,14 +50,17 @@ structure. The modules in `src/taskli/`:
 | `cli/parser.py` | `COMMANDS`, the parser, choosing and validating a command |
 | `cli/command.py` | `Command`, `Flag`, `Group` |
 | `cli/modifiers.py` | `MODIFIER_FLAGS` and completers |
-| `cli/output.py` | Passing results to `render` |
+| `cli/output.py` | Passing results to `_render` |
+| `cli/_render/console.py` | The two consoles, `print_out`, `print_err` |
+| `cli/_render/cells.py` | Cell helpers shared by the views |
+| `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
+| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `trash`, `details`, `config` |
 | `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `config`, `migrate` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
 | `commands/_shared.py` | Helpers used by more than one command |
 | `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `details`, `views`, `session` |
-| `render.py` | All output |
 | `storage/config.py` | The config file |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
 | `storage/files.py` | `atomic_write` |
@@ -109,12 +112,13 @@ These override the `python-style` skill where they differ.
   explain it.
 - Comments only for a non-obvious why, in one or two lines.
 - Line length is 79.
-- `cli/`: no function docstrings (argcomplete callbacks keep their one-liners),
-  no module constants beyond the `Command` objects, `COMMANDS`,
-  `ITEM_COMMANDS`, the `Group`s, and the flag tables, truthy checks over
-  `is not None`, plain values over new dataclasses.
-- `models/__init__.py` and `storage/__init__.py` export nothing: import from the
-  owning module.
+- `cli/`, except `_render/`: no function docstrings (argcomplete callbacks keep
+  their one-liners), no module constants beyond the `Command` objects,
+  `COMMANDS`, `ITEM_COMMANDS`, the `Group`s, and the flag tables, truthy checks
+  over `is not None`, plain values over new dataclasses. `_render/` follows the
+  general rules above.
+- `models/__init__.py`, `storage/__init__.py`, and `cli/_render/__init__.py`
+  export nothing: import from the owning module.
 - Styled output uses rich `Text`, never bracket markup.
 - `completions/` is generated. Never edit it by hand; see
   `completions/README.md`.

@@ -1,29 +1,33 @@
 # Architecture
 
 `taskli` is a layered CLI over JSON files. `cli/` parses, `commands/` runs the
-command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
+command on a `Workspace`, `storage/` reads and writes, and `cli/_render/`
+prints.
 
 ## Rules
 
-1. **Layers.** `cli -> commands -> workspace -> {render, storage} -> models ->
-   leaves` (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports
-   only point down. `render` and `storage` don't import each other,
-   `commands` and `workspace` never import `render`, and leaves import nothing
-   from the package. Inside `cli/` the order is `app`, then `parser`, then the
-   command files, then `modifiers` and `output`, then `command`. Inside
+1. **Layers.** `cli -> commands -> workspace -> storage -> models -> leaves`
+   (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports only
+   point down, and leaves import nothing from the package. Inside `cli/` the
+   order is `app`, then `parser`, then the command files, then `modifiers` and
+   `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
+   then `agenda`, `config`, `details`, `items`, `messages`, and `trash`, then
+   `cells` and `console`. Inside
    `storage/` it is `lists` and `trash`, then `config` and `ids`, then
    `documents`, `last_view`, and `undo`, then `files` and `lock`. Inside
    `models/` it is `trash`, then `lists`, then `tree`, then `config` and `query`, then
    `registry`, then `items` and `dates`, then `attributes`, `ids`, and `undo`.
-   Only `render` uses `rich`, only `cli` uses `argparse` and `argcomplete`,
+   Only `_render` uses `rich`, and it imports only `models` and the leaves from
+   the rest of the package. Only `cli` uses `argparse` and `argcomplete`,
    only `storage` imports `migrations`, and `models` doesn't import `env`,
    `os`, or `pathlib`. Leaves other than `env` and `clock` are pure.
    `lint-imports` checks the imports; the contracts in `pyproject.toml` are the
    source of truth.
-2. **Fast tab completion.** `cli/` imports `commands`, `render`, `storage`, the
+2. **Fast tab completion.** `cli/` imports `commands`, `_render`, `storage`, the
    pydantic models, and `models`' `registry`, `query`, and `ids` inside
    functions (`TYPE_CHECKING` imports are fine), so completion skips pydantic
-   and rich. `registry`, `query`, and `ids` are kept out for speed;
+   and rich. Modules inside `_render/` are exempt, since completion never loads
+   them. `registry`, `query`, and `ids` are kept out for speed;
    `TestColdImport` only checks pydantic and rich.
 3. **Pure models.** `models/` holds data, validation, and value parsing: no I/O,
    printing, or argparse. `TaskliItem` methods change an item's status and
@@ -41,10 +45,13 @@ command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
    object per file; it keys them by `list_identity`, never by name. The
    `Workspace` also decides what a new list gets (its parents, color, and the
    default list); `storage/` only reads and writes the files.
-5. **One owner for output.** `render.py` prints everything except the `--delete`
-   prompt, which `cli` asks with `input()`. A `commands/` function returns a
-   `CommandResult` or plain data and never prints. `cli` passes it to `render_*`
-   functions and never calls `print`.
+5. **One owner for output.** `cli/_render/` prints everything except the
+   `--delete` prompt, which `cli` asks with `input()`. Each view has a
+   `build_*` function that returns a rich object and a `render_*` that prints
+   it through `console.py`. A `commands/` function returns a `CommandResult` or
+   plain data and never prints. `cli` passes it to `render_*` functions and
+   never calls `print`. Another front end draws its own output and shares only
+   the markers and colors in `models/`.
 6. **Locking and undo.** Every `commands/` function that changes files is
    `@undoable` (from `commands/_run.py`): it takes the storage lock, loads the config, and passes the
    command a `Workspace`, so the config is never older than the lock. It runs

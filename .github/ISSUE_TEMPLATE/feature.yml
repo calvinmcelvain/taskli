@@ -37,4 +37,4 @@ body:
     attributes:
       label: Possible Implementation
       description: Optional notes on how this could work
-      placeholder: (Optional) Affected modules (models/storage/render/cli), files, ideas, etc.
+      placeholder: (Optional) Affected modules (models/storage/commands/cli), files, ideas, etc.

@@ -42,11 +42,11 @@ def _record_view(op: str, args: Namespace, config: "Config") -> None:
 
 
 def _render_agenda(args: Namespace, config: "Config") -> None:
-    from .. import render
     from ..commands.agenda import agenda
+    from ._render.agenda import render_agenda
 
     due, planned = agenda(args.agenda or None)
-    render.render_agenda(due, planned, config.sublist_delimiter)
+    render_agenda(due, planned, config.sublist_delimiter)
 
     return None
 
@@ -91,24 +91,25 @@ def _view_filter(args: Namespace) -> "Filter":
 
 
 def _render_view(args: Namespace, config: "Config") -> None:
-    from .. import render
     from ..commands.lists import has_any_lists
     from ..commands.views import all_views, list_view
+    from ._render.lists import render_list_names, render_list_tree
+    from ._render.messages import render_hidden, render_message
 
     item_filter = _view_filter(args)
 
     if not args.list and args.all:
         groups, hidden = all_views(item_filter, args.planned)
         for group in groups:
-            render.render_list_tree(group, config.sublist_delimiter)
+            render_list_tree(group, config.sublist_delimiter)
         if not groups:
             # all_views returns no groups either for a filter that matched
             # nothing or for genuinely-empty storage; has_any_lists
             # tells the two apart.
             if has_any_lists():
-                render.render_message("no items match the given filter.")
+                render_message("no items match the given filter.")
             else:
-                render.render_list_names([])
+                render_list_names([])
     else:
         views, hidden = list_view(
             list_name(args, config),
@@ -117,16 +118,16 @@ def _render_view(args: Namespace, config: "Config") -> None:
             args.planned,
         )
         if views:
-            render.render_list_tree(views, config.sublist_delimiter)
+            render_list_tree(views, config.sublist_delimiter)
         else:
             # no empty-storage case to disambiguate here (unlike the --all
             # branch): a missing target raises before list_view can return
             # no lists, so that always means the filter pruned every list
             # from a --all view.
-            render.render_message("no items match the given filter.")
+            render_message("no items match the given filter.")
 
     if hidden:
-        render.render_hidden(hidden)
+        render_hidden(hidden)
 
     return None
 

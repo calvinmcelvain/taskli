@@ -200,7 +200,7 @@ layers = [
     "cli",
     "commands",
     "workspace",
-    "render | storage",
+    "storage",
     "models",
     "clock | env | exceptions | hierarchy | migrations",
 ]
@@ -243,20 +243,37 @@ layers = [
     "parser",
     "config | history_commands | item_commands | list_commands | migrate | view_commands",
     "modifiers | output",
-    "command",
+    "command | _render",
 ]
 
 [[tool.importlinter.contracts]]
-name = "commands never render"
+name = "Render layers"
+type = "layers"
+containers = ["taskli.cli._render"]
+exhaustive = true
+layers = [
+    "lists",
+    "agenda | config | details | items | messages | trash",
+    "cells | console",
+]
+
+[[tool.importlinter.contracts]]
+name = "render only reads models"
 type = "forbidden"
-source_modules = ["taskli.commands", "taskli.workspace"]
-forbidden_modules = ["taskli.render"]
+source_modules = ["taskli.cli._render"]
+forbidden_modules = [
+    "taskli.commands",
+    "taskli.workspace",
+    "taskli.storage",
+    "argparse",
+    "argcomplete",
+]
 
 [[tool.importlinter.contracts]]
 name = "Only render uses rich"
 type = "protected"
 protected_modules = ["rich"]
-allowed_importers = ["taskli.render"]
+allowed_importers = ["taskli.cli._render"]
 
 [[tool.importlinter.contracts]]
 name = "Only cli parses arguments"

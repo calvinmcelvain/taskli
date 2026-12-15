@@ -1,0 +1,90 @@
+from taskli.cli._render.messages import (
+    render_change,
+    render_error,
+    render_hidden,
+    render_reminder,
+    render_value,
+)
+
+
+class TestRenderReminder:
+    def test_shows_both_counts(self, capsys):
+        render_reminder(2, 1)
+
+        err = capsys.readouterr().err
+        assert "2 overdue" in err
+        assert "1 due today" in err
+
+    def test_omits_zero_count(self, capsys):
+        render_reminder(0, 1)
+
+        err = capsys.readouterr().err
+        assert "overdue" not in err
+        assert "1 due today" in err
+
+    def test_writes_to_stderr_not_stdout(self, capsys):
+        render_reminder(1, 0)
+
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "1 overdue" in captured.err
+
+    def test_bold_yellow_prefix(self, recording_err_console):
+        render_reminder(1, 0)
+
+        out = recording_err_console.export_text(styles=True)
+        assert "\x1b[1;33m" in out
+
+
+class TestRenderHidden:
+    def test_singular(self, capsys):
+        render_hidden(1)
+
+        out = capsys.readouterr().out
+        assert out == "1 planned task hidden (--planned shows it).\n"
+
+    def test_plural(self, capsys):
+        render_hidden(2)
+
+        out = capsys.readouterr().out
+        assert out == "2 planned tasks hidden (--planned shows them).\n"
+
+    def test_dim(self, recording_console):
+        render_hidden(1)
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[2m1 planned task hidden" in out
+
+
+class TestRenderError:
+    def test_bold_red_prefix(self, recording_err_console):
+        render_error("boom")
+
+        out = recording_err_console.export_text(styles=True)
+        assert "error:" in out
+        assert "\x1b[1;31m" in out
+
+
+class TestRenderChange:
+    def test_plain_line(self, capsys):
+        render_change("done", "2.1", "Write report", "work")
+
+        assert capsys.readouterr().out == "✓ done #2.1 Write report (work)\n"
+
+    def test_hash_styled_with_id(self, recording_console):
+        render_change("done", "142", "Write report", "work")
+
+        out = recording_console.export_text(styles=True)
+        assert "\x1b[36m#142\x1b[0m" in out
+
+    def test_bracket_text_printed_verbatim(self, capsys):
+        render_change("added", "1", "fix [bug]", "work")
+
+        assert "fix [bug]" in capsys.readouterr().out
+
+
+class TestRenderValue:
+    def test_bracket_value_printed_verbatim(self, capsys):
+        render_value("[bold]/x/y[/bold]")
+
+        assert "[bold]/x/y[/bold]" in capsys.readouterr().out

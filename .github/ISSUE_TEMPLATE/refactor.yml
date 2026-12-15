@@ -21,7 +21,7 @@ body:
     attributes:
       label: Proposed Refactor
       description: What should change structurally?
-      placeholder: Module boundaries (models/storage/render/cli), abstraction changes, simplification, etc.
+      placeholder: Module boundaries (models/storage/commands/cli), abstraction changes, simplification, etc.
 
   - type: textarea
     id: notes
