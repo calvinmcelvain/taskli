@@ -1,0 +1,223 @@
+"""The default view, `--agenda`, and replaying the last view."""
+
+from argparse import ArgumentParser, Namespace
+from typing import TYPE_CHECKING
+
+from ..exceptions import TaskliError
+from .command import LIST_GROUP, Command, Flag, list_name
+from .modifiers import MODIFIER_FLAGS
+
+if TYPE_CHECKING:
+    from ..commands.result import CommandResult
+    from ..models.config import Config
+    from ..models.query import Filter
+
+
+def _view_dests() -> list[str]:
+    # the namespace slice a default view or --agenda render reads: the
+    # scope flags plus every filter dest and filter-word flag.
+    dests = ["list", "all", "planned", "agenda"]
+    for spec in MODIFIER_FLAGS.values():
+        if spec.filter_dest:
+            dests.append(spec.filter_dest)
+        dests.extend(arg.dest for arg in spec.args if arg.filter_word)
+
+    return dests
+
+
+def _record_view(op: str, args: Namespace, config: "Config") -> None:
+    from ..commands.session import record_view
+
+    record_view(
+        {
+            "op": op,
+            **{dest: getattr(args, dest) for dest in _view_dests()},
+            # the dotted name, so a later sublist_delimiter change can't
+            # strand it; no list stays None (with --all, every root).
+            "list": list_name(args, config) if args.list else None,
+        }
+    )
+
+    return None
+
+
+def _render_agenda(args: Namespace, config: "Config") -> None:
+    from .. import render
+    from ..commands.agenda import agenda
+
+    due, planned = agenda(args.agenda or None)
+    render.render_agenda(due, planned, config.sublist_delimiter)
+
+    return None
+
+
+def _view_filter(args: Namespace) -> "Filter":
+    from ..models import registry
+    from ..models.query import Criterion, Filter
+
+    criteria: list[Criterion] = []
+    any_of: tuple[tuple[Criterion, ...], ...] = ()
+    for name, attr in registry.filterable().items():
+        spec = MODIFIER_FLAGS[name]
+        dest = spec.filter_dest
+
+        assert dest is not None  # filterable entries set it.
+
+        raw = getattr(args, dest)
+        if spec.multi:
+            # each token is one OR-alternative from to_criteria.
+            tokens: list[str] = list(raw)
+            for arg in spec.args:
+                if arg.filter_word and getattr(args, arg.dest):
+                    tokens.append(arg.filter_word)
+            assert spec.to_criteria is not None  # multi sets it.
+            assert not any_of  # one repeatable view filter
+            any_of = tuple(spec.to_criteria(t) for t in tokens)
+            continue
+        if not raw:
+            continue
+
+        value = raw[0] if isinstance(raw, list) else raw
+
+        parse = attr.parse
+        operand = parse(value) if parse is not None else value
+        operator = attr.filter_default_operator
+
+        assert operator is not None  # filterable() entries set it.
+
+        criteria.append(Criterion(name, operator, operand))
+
+    return Filter(tuple(criteria), any_of=any_of)
+
+
+def _render_view(args: Namespace, config: "Config") -> None:
+    from .. import render
+    from ..commands.lists import has_any_lists
+    from ..commands.views import all_views, list_view
+
+    item_filter = _view_filter(args)
+
+    if not args.list and args.all:
+        groups, hidden = all_views(item_filter, args.planned)
+        for group in groups:
+            render.render_list_tree(group, config.sublist_delimiter)
+        if not groups:
+            # all_views returns no groups either for a filter that matched
+            # nothing or for genuinely-empty storage; has_any_lists
+            # tells the two apart.
+            if has_any_lists():
+                render.render_message("no items match the given filter.")
+            else:
+                render.render_list_names([])
+    else:
+        views, hidden = list_view(
+            list_name(args, config),
+            item_filter,
+            args.all,
+            args.planned,
+        )
+        if views:
+            render.render_list_tree(views, config.sublist_delimiter)
+        else:
+            # no empty-storage case to disambiguate here (unlike the --all
+            # branch): a missing target raises before list_view can return
+            # no lists, so that always means the filter pruned every list
+            # from a --all view.
+            render.render_message("no items match the given filter.")
+
+    if hidden:
+        render.render_hidden(hidden)
+
+    return None
+
+
+def _run_agenda(args: Namespace, config: "Config") -> "CommandResult | None":
+    _render_agenda(args, config)
+    _record_view(AGENDA.name, args, config)
+
+    return None
+
+
+def _run_view(args: Namespace, config: "Config") -> "CommandResult | None":
+    _render_view(args, config)
+    _record_view(VIEW.name, args, config)
+
+    return None
+
+
+def _check_view(args: Namespace, parser: ArgumentParser) -> None:
+    if any(not value.strip() for value in args.due):
+        parser.error("--due needs a value on the default view.")
+
+    return None
+
+
+def replay_last_view(parser: ArgumentParser, config: "Config") -> None:
+    from ..commands.session import last_view
+
+    view = last_view()
+    if not view:
+        return None
+
+    # start from every view default, then lay the recorded view over.
+    dests = _view_dests()
+    args = Namespace(**{dest: parser.get_default(dest) for dest in dests})
+    vars(args).update({k: v for k, v in view.items() if k in dests})
+
+    # a replay that can't render (its list was since deleted, or a
+    # hand-edited state file holds a value of the wrong shape) just
+    # leaves the line output standing.
+    try:
+        if view.get("op") == VIEW.name:
+            _render_view(args, config)
+        elif view.get("op") == AGENDA.name:
+            _render_agenda(args, config)
+    except (
+        TaskliError,
+        AttributeError,
+        LookupError,
+        TypeError,
+        ValueError,
+    ):
+        return None
+
+    return None
+
+
+AGENDA = Command(
+    name="agenda",
+    label="--agenda",
+    group=LIST_GROUP,
+    run=_run_agenda,
+    flags=(
+        Flag(
+            names=("--agenda",),
+            dest="agenda",
+            kwargs={
+                "nargs": "?",
+                "const": "",
+                "default": None,
+                "metavar": "WINDOW",
+                "help": (
+                    "Show items due across every list, chronologically, then"
+                    " planned items starting in WINDOW. WINDOW: today, week,"
+                    " overdue, or N (days from today, inclusive); defaults"
+                    " to the configured agenda_window."
+                ),
+            },
+        ),
+    ),
+    banner=False,
+)
+
+# no flags and no selected_by: it is the fallback when nothing else is chosen.
+VIEW = Command(
+    name="view",
+    label="the default view",
+    group=LIST_GROUP,
+    run=_run_view,
+    modifiers=frozenset(
+        {"priority", "tag", "all", "due", "today", "undated", "planned"}
+    ),
+    check=_check_view,
+)

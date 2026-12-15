@@ -233,6 +233,20 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Cli layers"
+type = "layers"
+containers = ["taskli.cli"]
+exhaustive = true
+layers = [
+    "__main__",
+    "app",
+    "parser",
+    "config | history_commands | item_commands | list_commands | migrate | view_commands",
+    "modifiers | output",
+    "command",
+]
+
+[[tool.importlinter.contracts]]
 name = "commands never render"
 type = "forbidden"
 source_modules = ["taskli.commands", "taskli.workspace"]

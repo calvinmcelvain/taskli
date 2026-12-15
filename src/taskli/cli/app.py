@@ -1,0 +1,110 @@
+"""The `main` entry point: parse, validate, then run one command."""
+
+import argparse
+import functools
+import sys
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+import argcomplete
+
+from ..env import resolve_storage_dir
+from ..exceptions import TaskliError
+from .command import Command
+from .output import emit
+from .parser import build_parser, resolve_command, validate
+from .view_commands import replay_last_view
+
+if TYPE_CHECKING:
+    from ..models.config import AfterChange, Config
+
+
+def _handle_errors(func: Callable[..., int]) -> Callable[..., int]:
+    @functools.wraps(func)
+    def wrapper(*args: object, **kwargs: object) -> int:
+        from .. import render
+
+        try:
+            return func(*args, **kwargs)
+        except TaskliError as e:
+            render.render_error(str(e))
+
+            return 1
+
+    return wrapper
+
+
+def _show_banner(command: Command, config: "Config") -> None:
+    # a last-view replay already shows the changed items, and the
+    # banner's counts would predate the change.
+    replays = command.output and config.after_change == "last-view"
+    if not (command.banner and config.show_reminders and not replays):
+        return None
+
+    from .. import render
+    from ..commands.agenda import check_reminders
+
+    overdue, due_today = check_reminders()
+    if overdue or due_today:
+        render.render_reminder(overdue, due_today)
+
+    return None
+
+
+@_handle_errors
+def _dispatch(
+    command: Command,
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+) -> int:
+    from ..models.config import Config
+    from ..storage.config import load_config
+
+    # an outdated config only loads after --migrate, so it runs on defaults.
+    if command.loads_config:
+        config = load_config(resolve_storage_dir())
+        _show_banner(command, config)
+    else:
+        config = Config()
+
+    result = command.run(args, config)
+    if result is None:
+        return 0
+
+    if command.loads_config:
+        # reload, since undoing can change the config itself.
+        config = load_config(resolve_storage_dir())
+
+    mode: AfterChange = command.output(config) if command.output else "list"
+    emit(result, config, mode)
+    if mode == "last-view":
+        replay_last_view(parser, config)
+
+    return result.exit_code
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+
+    parser = build_parser()
+    try:
+        argcomplete.autocomplete(parser)
+        args = parser.parse_args(raw_argv)
+
+        if args.path:
+            from .. import render
+            from ..commands.session import storage_path
+
+            render.render_value(str(storage_path()))
+
+            return 0
+
+        command = resolve_command(args)
+        validate(command, args, parser)
+
+    # argparse calls sys.exit for --help and its own parse errors; convert
+    # that into a return code instead of letting it propagate.
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 1
+
+    return _dispatch(command, args, parser)

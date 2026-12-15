@@ -1,6 +1,6 @@
 # Architecture
 
-`taskli` is a layered CLI over JSON files. `cli.py` parses, `commands/` runs the
+`taskli` is a layered CLI over JSON files. `cli/` parses, `commands/` runs the
 command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
 
 ## Rules
@@ -9,19 +9,22 @@ command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
    leaves` (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports
    only point down. `render` and `storage` don't import each other,
    `commands` and `workspace` never import `render`, and leaves import nothing
-   from the package. Inside `storage/` the
-   order is `lists` and `trash`, then `config` and `ids`, then `documents`,
-   `last_view`, and `undo`, then `files` and `lock`. Inside `models/` it is
-   `trash`, then `lists`, then `tree`, then `config` and `query`, then
+   from the package. Inside `cli/` the order is `app`, then `parser`, then the
+   command files, then `modifiers` and `output`, then `command`. Inside
+   `storage/` it is `lists` and `trash`, then `config` and `ids`, then
+   `documents`, `last_view`, and `undo`, then `files` and `lock`. Inside
+   `models/` it is `trash`, then `lists`, then `tree`, then `config` and `query`, then
    `registry`, then `items` and `dates`, then `attributes`, `ids`, and `undo`.
    Only `render` uses `rich`, only `cli` uses `argparse` and `argcomplete`,
    only `storage` imports `migrations`, and `models` doesn't import `env`,
    `os`, or `pathlib`. Leaves other than `env` and `clock` are pure.
    `lint-imports` checks the imports; the contracts in `pyproject.toml` are the
    source of truth.
-2. **Fast tab completion.** `cli.py` imports `commands`, `render`, `storage`,
-   and the pydantic models inside functions (`TYPE_CHECKING` imports are fine), so
-   completion skips pydantic and rich. `TestColdImport` checks it.
+2. **Fast tab completion.** `cli/` imports `commands`, `render`, `storage`, the
+   pydantic models, and `models`' `registry`, `query`, and `ids` inside
+   functions (`TYPE_CHECKING` imports are fine), so completion skips pydantic
+   and rich. `registry`, `query`, and `ids` are kept out for speed;
+   `TestColdImport` only checks pydantic and rich.
 3. **Pure models.** `models/` holds data, validation, and value parsing: no I/O,
    printing, or argparse. `TaskliItem` methods change an item's status and
    attributes. `TaskliList` methods change which items a list holds and where,
@@ -39,9 +42,9 @@ command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
    `Workspace` also decides what a new list gets (its parents, color, and the
    default list); `storage/` only reads and writes the files.
 5. **One owner for output.** `render.py` prints everything except the `--delete`
-   prompt, which `cli` asks with `input()`. A command returns a `CommandResult` or
-   plain data and never prints. `cli` passes it to `render_*` functions and never
-   calls `print`.
+   prompt, which `cli` asks with `input()`. A `commands/` function returns a
+   `CommandResult` or plain data and never prints. `cli` passes it to `render_*`
+   functions and never calls `print`.
 6. **Locking and undo.** Every `commands/` function that changes files is
    `@undoable` (from `commands/_run.py`): it takes the storage lock, loads the config, and passes the
    command a `Workspace`, so the config is never older than the lock. It runs
@@ -66,9 +69,10 @@ command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
    `save_trash`, `commands.migrate`, and `apply_undo` write the counter. Subtask
    ids are positions, so within a root, sibling order is id order.
 9. **Explicit migrations.** Loading never upgrades an old file: it raises, and
-   only `tk --migrate` rewrites it. Migration steps are frozen: they hard-code old
-   values and don't import from `models`. A list step that changes items needs a
-   matching trash step.
+   only `tk --migrate` rewrites it. `--migrate` is the one `Command` with
+   `loads_config=False`, so nothing loads the config on its way to running.
+   Migration steps are frozen: they hard-code old values and don't import from
+   `models`. A list step that changes items needs a matching trash step.
 10. **One clock.** Only `clock.py` reads the current time. Always call
     `clock.now()` or `clock.today()`, never import them by name, so one patch
     freezes the time. ruff's `TID251` rejects `datetime.now`, `date.today`,

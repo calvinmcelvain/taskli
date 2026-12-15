@@ -6,15 +6,17 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+import taskli.cli
 from taskli.__version__ import __version__
-from taskli.cli import (
+from taskli.cli import main
+from taskli.cli.modifiers import (
     MODIFIER_FLAGS,
-    _complete_due_keywords,
-    _complete_list_names,
-    _complete_start_keywords,
-    _register_modifier_args,
-    main,
+    SCOPE_FLAGS,
+    complete_due_keywords,
+    complete_list_names,
+    complete_start_keywords,
 )
+from taskli.cli.parser import COMMANDS, add_modifiers
 from taskli.migrations import CURRENT_CONFIG_VERSION
 from taskli.models import registry
 from taskli.models.attributes import Color, Priority, Status
@@ -2933,7 +2935,7 @@ class TestTrash:
         capsys.readouterr()
 
         main(["--lists"])
-        names = _complete_list_names("", argparse.Namespace())
+        names = complete_list_names("", argparse.Namespace())
 
         captured = capsys.readouterr()
         assert (taskli_env / ".trash.json").exists()
@@ -3355,7 +3357,7 @@ class TestUndo:
         capsys.readouterr()
 
         main(["--lists"])
-        names = _complete_list_names("", argparse.Namespace())
+        names = complete_list_names("", argparse.Namespace())
 
         captured = capsys.readouterr()
         assert (taskli_env / ".undo").exists()
@@ -3832,6 +3834,17 @@ class TestRenameList:
         assert load_list(taskli_env, "job.meetings").items[0].text == (
             "sub-task"
         )
+
+    def test_empty_name_errors(self, taskli_env, capsys):
+        main(["work", "-a", "task"])
+        capsys.readouterr()
+
+        exit_code = main(["work", "--rename", ""])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "--rename needs a NEW_NAME." in captured.err
+        assert load_list(taskli_env, "work").items[0].text == "task"
 
     def test_missing_list_errors(self, taskli_env, capsys):
         exit_code = main(["ghost", "--rename", "job"])
@@ -4448,19 +4461,41 @@ class TestMigrate:
         assert exit_code == 2
         assert "error:" in captured.err
 
+    def test_unreadable_config_still_reports_every_file(
+        self, taskli_env, capsys
+    ):
+        (taskli_env / "inbox.json").write_text(
+            resource_text("list_v0_legacy.json")
+        )
+        config_file_path(taskli_env).write_text("not valid json")
+
+        exit_code = main(["--migrate"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "migrated 'inbox'." in captured.out
+        assert "could not read 'config'; skipped." in captured.out
+
+    def test_no_config_file_creates_none(self, taskli_env, capsys):
+        exit_code = main(["--migrate"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        assert not config_file_path(taskli_env).exists()
+
 
 class TestModifierRegistryParity:
     def test_flags_are_registry_attributes(self):
         assert set(MODIFIER_FLAGS) <= set(registry.ATTRIBUTES)
 
     def test_every_filterable_attr_has_a_flag_dest(self):
-        # _dispatch indexes MODIFIER_FLAGS[name].filter_dest for every
-        # registry.filterable() name; a gap would KeyError at runtime.
+        # the VIEW command indexes MODIFIER_FLAGS[name].filter_dest for
+        # every registry.filterable() name; a gap would KeyError at runtime.
         for name in registry.filterable():
             assert MODIFIER_FLAGS[name].filter_dest is not None
 
     def test_every_modifier_attr_has_a_flag(self):
-        # _modifier_values iterates MODIFIER_FLAGS for every attribute
+        # the item commands iterate MODIFIER_FLAGS for every attribute
         # carrying modifier_ops; a gap would drop that modifier silently.
         for name, attr in registry.ATTRIBUTES.items():
             if attr.modifier_ops:
@@ -4477,10 +4512,10 @@ class TestModifierRegistryParity:
         assert today_arg.filter_word == "today"
 
     def test_hand_wired_dests_are_all_and_under(self):
-        # _reject_modifiers guards every MODIFIER_FLAGS dest plus these two
+        # parser.validate guards every MODIFIER_FLAGS dest plus these two
         # hand-wired scope flags; any other dest would escape the guard.
         parser = argparse.ArgumentParser()
-        _register_modifier_args(parser)
+        add_modifiers(parser)
         flagged = {
             arg.dest for spec in MODIFIER_FLAGS.values() for arg in spec.args
         }
@@ -4490,11 +4525,30 @@ class TestModifierRegistryParity:
         assert dests - flagged == {"all", "under"}
 
 
+class TestCommands:
+    def test_names_are_unique(self):
+        names = [command.name for command in COMMANDS]
+
+        assert len(names) == len(set(names))
+
+    def test_modifiers_are_real_dests(self):
+        dests = {
+            flag.dest
+            for flag in (
+                *SCOPE_FLAGS,
+                *(f for spec in MODIFIER_FLAGS.values() for f in spec.args),
+            )
+        }
+
+        for command in COMMANDS:
+            assert command.modifiers <= dests, command.name
+
+
 class TestCompletion:
     def test_autocomplete_invoked(self, taskli_env, monkeypatch, capsys):
         calls = []
         monkeypatch.setattr(
-            "taskli.cli.argcomplete.autocomplete",
+            "taskli.cli.app.argcomplete.autocomplete",
             lambda parser, *a, **kw: calls.append(parser),
         )
 
@@ -4504,11 +4558,17 @@ class TestCompletion:
         assert len(calls) == 1
         assert isinstance(calls[0], argparse.ArgumentParser)
 
+    def test_package_init_has_argcomplete_marker(self):
+        with open(taskli.cli.__file__, encoding="utf-8") as init_file:
+            head = init_file.read(1024)
+
+        assert "PYTHON_ARGCOMPLETE_OK" in head
+
     def test_complete_list_names_returns_seeded_names(self, taskli_env):
         main(["alpha", "-a", "first"])
         main(["beta", "-a", "second"])
 
-        names = _complete_list_names("", argparse.Namespace())
+        names = complete_list_names("", argparse.Namespace())
 
         assert names == ["alpha", "beta"]
 
@@ -4522,7 +4582,7 @@ class TestCompletion:
         ids=["filter", "add", "edit"],
     )
     def test_complete_due_keywords(self, namespace, expects_overdue):
-        keywords = _complete_due_keywords("", namespace)
+        keywords = complete_due_keywords("", namespace)
 
         assert "today" in keywords
         assert "next-week" in keywords
@@ -4533,7 +4593,7 @@ class TestCompletion:
         assert ("overdue" in keywords) is expects_overdue
 
     def test_complete_start_keywords(self):
-        keywords = _complete_start_keywords("", argparse.Namespace())
+        keywords = complete_start_keywords("", argparse.Namespace())
 
         assert "today" in keywords
         assert "next-week" in keywords

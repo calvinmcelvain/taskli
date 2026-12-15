@@ -1,0 +1,284 @@
+"""The modifier flag table, the scope flags, and argcomplete callbacks."""
+
+import argparse
+from typing import TYPE_CHECKING, NamedTuple
+
+from ..env import resolve_storage_dir, scan_list_names
+from ..models.attributes import Color, Priority
+from .command import Flag
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from ..models.query import Criterion
+
+
+class ModifierSpec(NamedTuple):
+    args: tuple[Flag, ...]
+    filter_dest: str | None = None
+    multi: bool = False
+    to_criteria: "Callable[[str], tuple[Criterion, ...]] | None" = None
+
+
+def complete_start_keywords(
+    prefix: str, parsed_args: argparse.Namespace, **kwargs: object
+) -> list[str]:
+    """argcomplete callback: keyword tokens accepted by --start."""
+
+    from ..models.dates import DUE_DATE_KEYWORDS, WEEKDAY_INDEX
+
+    return [*DUE_DATE_KEYWORDS, *WEEKDAY_INDEX, "none"]
+
+
+def complete_due_keywords(
+    prefix: str, parsed_args: argparse.Namespace, **kwargs: object
+) -> list[str]:
+    """argcomplete callback: keyword tokens accepted by --due."""
+
+    keywords = complete_start_keywords(prefix, parsed_args)
+    if not (
+        getattr(parsed_args, "add", None) or getattr(parsed_args, "edit", None)
+    ):
+        keywords.append("overdue")
+
+    return keywords
+
+
+def complete_list_names(
+    prefix: str, parsed_args: argparse.Namespace, **kwargs: object
+) -> list[str]:
+    """argcomplete callback: existing list names for the LIST positional."""
+
+    return scan_list_names(resolve_storage_dir())
+
+
+def _due_criteria(token: str) -> "tuple[Criterion, ...]":
+    from ..models.query import due_to_criteria
+
+    return due_to_criteria(token)
+
+
+MODIFIER_FLAGS: dict[str, ModifierSpec] = {
+    "priority": ModifierSpec(
+        args=(
+            Flag(
+                names=("-p", "--priority"),
+                dest="priority",
+                kwargs={
+                    "choices": [p.name.lower() for p in Priority],
+                    "nargs": "?",
+                    "default": None,
+                    "help": (
+                        "Set or filter item's priority. Used to set"
+                        " priority for -a/-e. Used to filter for viewing"
+                        " items."
+                    ),
+                },
+            ),
+        ),
+        filter_dest="priority",
+    ),
+    "tags": ModifierSpec(
+        args=(
+            Flag(
+                names=("--tag",),
+                dest="tag",
+                kwargs={
+                    "action": "append",
+                    "default": [],
+                    "metavar": "TAG",
+                    "help": (
+                        "Set of filter item's tag. Used to add/replace"
+                        " tags for -a/-e. Use to filter for viewing"
+                        " items. NOTE: If you want to add a tag and not"
+                        " REPLACE a tag, use --add-tag instead."
+                    ),
+                },
+            ),
+            Flag(
+                names=("--add-tag",),
+                dest="add_tag",
+                kwargs={
+                    "action": "append",
+                    "default": [],
+                    "metavar": "TAG",
+                    "help": (
+                        "Used to add a tag to an existing set of tags"
+                        " for an item. Can only be used for -e"
+                        " statements."
+                    ),
+                },
+            ),
+        ),
+        filter_dest="tag",
+    ),
+    "due_date": ModifierSpec(
+        args=(
+            Flag(
+                names=("--due",),
+                dest="due",
+                kwargs={
+                    "action": "append",
+                    "nargs": "?",
+                    "const": "",
+                    "default": [],
+                    "metavar": "WHEN",
+                    "help": (
+                        "Set (with -a/-e) or filter (default view) an"
+                        " item's due date. Accepts: today, tomorrow,"
+                        " eow (Friday), eom (last day of the month),"
+                        " '[in] N days', '[in] N weeks', 'next-week',"
+                        " weekday names, 'next fri' (Friday of next"
+                        " week), 'dec 20' or 12-20 (next occurrence),"
+                        " MM-DD-YYYY. With -e, 'none', \"\" or a"
+                        " bare --due clears the due date (no-op with"
+                        " -a). Filtering also accepts 'overdue' and"
+                        " 'none' (items with no due date), and may"
+                        " repeat (values OR together)."
+                    ),
+                },
+                completer=complete_due_keywords,
+            ),
+            Flag(
+                names=("--today",),
+                dest="today",
+                kwargs={
+                    "action": "store_true",
+                    "help": (
+                        "On the default view, show only items due today"
+                        " (--due today)."
+                    ),
+                },
+                filter_word="today",
+            ),
+            Flag(
+                names=("--undated",),
+                dest="undated",
+                kwargs={
+                    "action": "store_true",
+                    "help": (
+                        "On the default view, show only not-done items"
+                        " with no due date (--due none)."
+                    ),
+                },
+                filter_word="none",
+            ),
+        ),
+        filter_dest="due",
+        multi=True,
+        to_criteria=_due_criteria,
+    ),
+    "start_date": ModifierSpec(
+        args=(
+            # first, since `_modifier_values` reads the first arg's dest.
+            Flag(
+                names=("--start",),
+                dest="start",
+                kwargs={
+                    "type": str,
+                    "nargs": "?",
+                    "const": "",
+                    "default": None,
+                    "metavar": "WHEN",
+                    "help": (
+                        "Set an item's start date. -a/-e only. Until that"
+                        " day the item is planned: hidden, with its"
+                        " subtasks, from the default view and reminders."
+                        " Accepts the same dates as --due. With -e,"
+                        " 'none', \"\" or a bare --start clears it."
+                    ),
+                },
+                completer=complete_start_keywords,
+            ),
+            Flag(
+                names=("--planned",),
+                dest="planned",
+                kwargs={
+                    "action": "store_true",
+                    "help": (
+                        "On the default view, show only planned items"
+                        " (start date after today)."
+                    ),
+                },
+            ),
+        ),
+    ),
+    "text": ModifierSpec(
+        args=(
+            Flag(
+                names=("-t", "--text"),
+                dest="text",
+                kwargs={
+                    "type": str,
+                    "default": None,
+                    "help": (
+                        "Replace an item's text. Can use for -e"
+                        " statements only, with a single ID."
+                    ),
+                },
+            ),
+        ),
+    ),
+    "description": ModifierSpec(
+        args=(
+            Flag(
+                names=("--desc",),
+                dest="desc",
+                kwargs={
+                    "type": str,
+                    "nargs": "?",
+                    "const": "",
+                    "default": None,
+                    "metavar": "TEXT",
+                    "help": (
+                        "Set an item's description. -a/-e only. With -e,"
+                        " a bare --desc, \"\" or 'none' clears it."
+                    ),
+                },
+            ),
+        ),
+    ),
+    "color": ModifierSpec(
+        args=(
+            Flag(
+                names=("--color",),
+                dest="color",
+                kwargs={
+                    "choices": [c.name.lower() for c in Color],
+                    "nargs": "?",
+                    "default": None,
+                    "help": "Add/Change color of LIST.",
+                },
+            ),
+        ),
+    ),
+}
+
+SCOPE_FLAGS: tuple[Flag, ...] = (
+    Flag(
+        names=("--all",),
+        dest="all",
+        kwargs={
+            "action": "store_true",
+            "help": (
+                "Used to prune or view across multiple lists. See"
+                " documentation for examples."
+            ),
+        },
+    ),
+    Flag(
+        names=("--under",),
+        dest="under",
+        kwargs={
+            "default": None,
+            "metavar": "ID",
+            "help": (
+                "With -a, add the new item under item ID, in that item's"
+                " list if LIST is omitted. With -e (one item only), nest"
+                " the item and its subtasks under item ID, moving it to"
+                ' that item\'s list if LIST is omitted; pass "" to'
+                " un-nest to the top level."
+            ),
+        },
+    ),
+)
