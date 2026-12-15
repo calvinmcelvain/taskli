@@ -3,7 +3,8 @@ from taskli.storage.last_view import (
     load_last_view,
     save_last_view,
 )
-from taskli.storage.lists import create_list, list_all_lists
+from taskli.storage.lists import list_all_lists
+from utils import create_list
 
 
 class TestLastView:

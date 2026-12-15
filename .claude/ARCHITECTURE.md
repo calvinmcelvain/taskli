@@ -32,25 +32,33 @@ command, `storage/` reads and writes, and `render.py` prints.
    and every write goes through `files.atomic_write`. Only `Document` loads the
    config, lists, and trash into models, stamps their version, or migrates them;
    `ids` scans their raw JSON, and `undo` copies their raw bytes. `env.py` owns
-   the storage folder path and the list-name scan. Compare lists with
-   `is_same_list`, not by name: two names can reach one file.
+   the storage folder path and the list-name scan. Two names can reach one
+   file, so a command loads lists through its `Workspace`, which returns one
+   object per file; it keys them by `list_identity`, never by name. The
+   `Workspace` also decides what a new list gets (its parents, color, and the
+   default list); `storage/` only reads and writes the files.
 5. **One owner for output.** `render.py` prints everything except the `--delete`
    prompt, which `cli` asks with `input()`. `logic` returns a `CommandResult` or
    plain data and never prints. `cli` passes it to `render_*` functions and never
    calls `print`.
 6. **Locking and undo.** Every `logic` function that changes files is
-   `@_undoable`: it runs under the storage lock, load to save, and is recorded
-   for `--undo`. Only `undo` and `migrate` use plain `@_locked`. The lock isn't
-   re-entrant: a decorated function never calls another, and `storage/` never
-   takes the lock itself. The lock file is never deleted. Views take no lock and
-   create no undo entry, except that `_load_pruned` locks to auto-prune and adds
-   to the newest entry. Exempt:
-   - `_mutate`, which runs through a decorated function
+   `@undoable`: it takes the storage lock, loads the config, and passes the
+   command a `Workspace`, so the config is never older than the lock. It runs
+   load to save, and is recorded for `--undo`. Only `undo` and `migrate` use
+   plain `@locked`, since `undo` can restore the config and `migrate` runs on
+   files that may not load. The lock isn't re-entrant: a decorated function
+   never calls another, and `storage/` never takes the lock itself. The lock
+   file is never deleted. Views take no lock, use a read-only `Workspace`, and
+   create no undo entry, except that `_load_pruned` locks to auto-prune with a
+   fresh `Workspace` and adds to the newest entry. A read-only `Workspace` may
+   still create the missing default list, an empty file written without the
+   lock, as loading it always did. Exempt:
    - `delete_prompt`, since nothing should wait while the user answers
    - `record_view`, which writes a throwaway file
 7. **Duplicate, never lose.** An interrupted command may duplicate an item but
    never lose one. Save the trash before a list loses an item, the list before
-   the trash loses an entry, and a move's target before its sources. An undo
+   the trash loses an entry, and a move's target before its sources;
+   `ws.save` writes in the order given. An undo
    deletes its entry last, so it can be rerun.
 8. **Ids.** Top-level ids are unique across lists and aren't reused, except after
    an undo or if the counter file is lost. Only `save_list`, `delete_list`,

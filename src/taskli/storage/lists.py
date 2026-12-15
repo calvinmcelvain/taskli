@@ -9,16 +9,11 @@ from ..exceptions import (
     InvalidListNameError,
     ListAlreadyExistsError,
     ListNotFoundError,
-    TaskliError,
     TooManyAncestorListsError,
 )
 from ..hierarchy import ancestor_chain, descendant_list_names
-from ..models.attributes import Color
-from ..models.config import Config
 from ..models.ids import id_key
 from ..models.lists import TaskliList
-from ..models.query import Sort
-from .config import load_config
 from .documents import LIST
 from .ids import list_root_ids, retire_ids
 
@@ -43,91 +38,34 @@ def list_file_path(storage_dir: Path, name: str) -> Path:
     return storage_dir / f"{name}.json"
 
 
-def _inherited_color(storage_dir: Path, name: str) -> Color | None:
-    """Return the color of the nearest ancestor that loads, or None."""
-
-    for ancestor in reversed(ancestor_chain(name)):
-        if not list_exists(storage_dir, ancestor):
-            continue
-        try:
-            return load_list(storage_dir, ancestor).color
-        except TaskliError:
-            continue
-
-    return None
-
-
-def _new_list_color(
-    storage_dir: Path,
-    name: str,
-    explicit: Color | None,
-    config: Config | None,
-) -> Color | None:
-    """Resolve a new list's color: explicit > inherited > default."""
-
-    if explicit is not None:
-        return explicit
-    if config is None:
-        # without a config, nothing is inherited and there is no default.
-        return None
-    if config.inherit_sublist_color:
-        inherited = _inherited_color(storage_dir, name)
-        if inherited is not None:
-            return inherited
-
-    return config.default_color
-
-
-def ensure_ancestors(
-    storage_dir: Path,
-    name: str,
-    *,
-    config: Config | None = None,
-) -> None:
-    """Create any missing ancestor lists."""
-
-    for ancestor in ancestor_chain(name):
-        if not list_exists(storage_dir, ancestor):
-            if config is None:
-                # without a config, the model's default color applies.
-                save_list(storage_dir, TaskliList(name=ancestor))
-            else:
-                save_list(
-                    storage_dir,
-                    TaskliList(
-                        name=ancestor,
-                        color=_new_list_color(
-                            storage_dir, ancestor, None, config
-                        ),
-                    ),
-                )
-
-    return None
-
-
 def list_exists(storage_dir: Path, name: str) -> bool:
     """Return whether a list's file exists."""
 
     return list_file_path(storage_dir, name).exists()
 
 
-def is_same_list(storage_dir: Path, name: str, other: str) -> bool:
-    """Return whether two list names reach the same file.
+def list_identity(storage_dir: Path, name: str) -> tuple[int, int] | str:
+    """Return a key that is equal for names reaching the same file.
 
     Returns
     -------
-    bool
-        When either file is missing, whether the names are equal.
+    tuple[int, int] | str
+        The file's device and inode, or the name when the file is missing.
     """
 
     # names that differ can share a file through a symlink, or on a
     # filesystem that ignores case or the way accents are encoded.
     path = list_file_path(storage_dir, name)
-    other_path = list_file_path(storage_dir, other)
     try:
-        return os.path.samefile(path, other_path)
+        status = os.stat(path)
     except OSError:
-        return name == other
+        return name
+
+    # some filesystems report no inode, so every file would look the same.
+    if not status.st_ino:
+        return name
+
+    return status.st_dev, status.st_ino
 
 
 def _name_on_disk(storage_dir: Path, name: str) -> str:
@@ -152,29 +90,6 @@ def list_all_lists(storage_dir: Path) -> list[str]:
     """Return the names of all existing lists, sorted."""
 
     return scan_list_names(storage_dir)
-
-
-def create_list(
-    storage_dir: Path,
-    name: str,
-    *,
-    color: Color | None = None,
-    config: Config | None = None,
-) -> TaskliList:
-    """Create an empty list. Without ``config``, an unset color stays None."""
-
-    if list_exists(storage_dir, name):
-        raise ListAlreadyExistsError(f"list '{name}' already exists.")
-
-    ensure_ancestors(storage_dir, name, config=config)
-
-    task_list = TaskliList(
-        name=name,
-        color=_new_list_color(storage_dir, name, color, config),
-    )
-    save_list(storage_dir, task_list)
-
-    return task_list
 
 
 def delete_list(storage_dir: Path, name: str) -> list[str]:
@@ -203,16 +118,12 @@ def delete_list(storage_dir: Path, name: str) -> list[str]:
     return descendants
 
 
-def rename_list(
+def plan_rename(
     storage_dir: Path, old_name: str, new_name: str
 ) -> list[tuple[str, str]]:
-    """Rename a list and all of its descendants.
+    """Validate a rename and return its (old, new) pairs, writing nothing.
 
-    Returns
-    -------
-    list[tuple[str, str]]
-        (old, new) name pairs, sorted by old name. Empty if the name
-        doesn't change.
+    The pairs are empty if the name doesn't change.
     """
 
     if old_name == new_name:
@@ -234,7 +145,11 @@ def rename_list(
         if list_exists(storage_dir, target):
             raise ListAlreadyExistsError(f"list '{target}' already exists.")
 
-    ensure_ancestors(storage_dir, new_name)
+    return renames
+
+
+def apply_rename(storage_dir: Path, renames: list[tuple[str, str]]) -> None:
+    """Save each list under its new name, then delete its old file."""
 
     for old, new in renames:
         task_list = load_list(storage_dir, old)
@@ -243,7 +158,7 @@ def rename_list(
         save_list(storage_dir, task_list)
         list_file_path(storage_dir, old).unlink()
 
-    return renames
+    return None
 
 
 def load_list(storage_dir: Path, name: str) -> TaskliList:
@@ -251,16 +166,6 @@ def load_list(storage_dir: Path, name: str) -> TaskliList:
 
     path = list_file_path(storage_dir, name)
     if not path.exists():
-        config = load_config(storage_dir)
-        canonical_default = config.default_list.replace(
-            config.sublist_delimiter, "."
-        )
-        if name == canonical_default:
-            task_list = TaskliList(name=name)
-            save_list(storage_dir, task_list)
-
-            return task_list
-
         raise ListNotFoundError(
             f"list '{name}' does not exist. Run 'tk --lists' to see "
             "available lists."
@@ -273,32 +178,6 @@ def load_list(storage_dir: Path, name: str) -> TaskliList:
     if task_list.name != name:
         task_list.name = _name_on_disk(storage_dir, name)
     task_list.reindex()
-
-    return task_list
-
-
-def load_or_create_list(
-    storage_dir: Path,
-    name: str,
-    *,
-    config: Config | None = None,
-) -> TaskliList:
-    """Load a list, creating it empty if it doesn't exist yet."""
-
-    if list_exists(storage_dir, name):
-        return load_list(storage_dir, name)
-
-    ensure_ancestors(storage_dir, name, config=config)
-
-    if config is None:
-        # without a config, the model's default color applies.
-        task_list = TaskliList(name=name)
-    else:
-        task_list = TaskliList(
-            name=name,
-            color=_new_list_color(storage_dir, name, None, config),
-        )
-    save_list(storage_dir, task_list)
 
     return task_list
 
@@ -317,20 +196,5 @@ def save_list(storage_dir: Path, task_list: TaskliList) -> None:
     new_ids = {id_key(item.id)[0] for item in task_list.items}
     retire_ids(storage_dir, new_ids | list_root_ids(path))
     LIST.write(path, task_list)
-
-    return None
-
-
-def resort_all_lists(storage_dir: Path, sort: Sort) -> None:
-    """Resort and reindex every list on disk by ``sort``."""
-
-    for name in list_all_lists(storage_dir):
-        try:
-            task_list = load_list(storage_dir, name)
-        except TaskliError:
-            continue
-
-        task_list.resort(sort)
-        save_list(storage_dir, task_list)
 
     return None

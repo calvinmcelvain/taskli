@@ -7,12 +7,13 @@ from typing import Any
 
 import pytest
 
-from taskli.models.attributes import Operator, Priority
+from taskli.hierarchy import ancestor_chain
+from taskli.models.attributes import Color, Operator, Priority
 from taskli.models.config import SortBy
 from taskli.models.items import TaskliItem
 from taskli.models.lists import TaskliList
 from taskli.models.query import Criterion, Sort
-from taskli.storage.lists import save_list
+from taskli.storage.lists import list_exists, save_list
 
 _RESOURCES = Path(__file__).parent / "resources"
 
@@ -172,6 +173,20 @@ def add_subtask(
     parent = task_list.get_item(parent_id)
 
     return task_list.add_item(text, attrs or None, parent=parent)
+
+
+def create_list(
+    storage_dir: Path, name: str, color: Color | None = None
+) -> TaskliList:
+    """Save an empty list and any missing ancestors, without a config."""
+
+    for ancestor in ancestor_chain(name):
+        if not list_exists(storage_dir, ancestor):
+            save_list(storage_dir, TaskliList(name=ancestor))
+    task_list = TaskliList(name=name, color=color)
+    save_list(storage_dir, task_list)
+
+    return task_list
 
 
 def save_items(storage_dir: Path, name: str, *item_ids: str) -> TaskliList:
