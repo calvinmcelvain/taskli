@@ -55,9 +55,6 @@ def batch_actions(
         for item_id, item, task_list in resolved:
             mark(item)
             display_name = ws.name(task_list)
-            result.messages.append(
-                f"marked #{item_id} {label} in '{display_name}'."
-            )
             result.changes.append(
                 Change(label, item_id, item.text, display_name)
             )
@@ -74,7 +71,6 @@ def batch_actions(
     for item_id, item, task_list in removed:
         task_list.remove_item(item)
         display_name = ws.name(task_list)
-        result.messages.append(f"removed #{item_id} from '{display_name}'.")
         result.changes.append(
             Change("removed", item_id, item.text, display_name)
         )

@@ -164,7 +164,7 @@ $ tk -rm 6
 ✓ removed #6 Ship v2 (work)
 
 $ tk --undo
-undid: removed #6 from 'work'.
+undid: removed #6 Ship v2 (work)
 ```
 
 It puts back every file that command changed and deletes any list it created.

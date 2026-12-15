@@ -21,7 +21,7 @@ class TestEdit:
         result = edit("work", ["1"], {"text": "new"})
 
         assert result.exit_code == 0
-        assert result.messages == ["updated #1 in 'work'."]
+        assert [c.summary for c in result.changes] == ["updated #1 new (work)"]
         assert result.item_view.items[0].text == "new"
 
     def test_add_tag_appends_to_existing_tags(self, taskli_env, config):
@@ -46,8 +46,9 @@ class TestEdit:
 
         result = edit("work", ["2"], {"text": "b2"}, parent_id="1")
 
-        assert result.messages == ["updated #1.1 in 'work'."]
-        assert [(c.item_id, c.text) for c in result.changes] == [("1.1", "b2")]
+        assert [c.summary for c in result.changes] == [
+            "updated #1.1 b2 (work)"
+        ]
 
     def test_several_ids_keep_user_order(self, taskli_env, config):
         add("work", ["a", "b", "c"], {})
@@ -56,13 +57,9 @@ class TestEdit:
 
         assert result.exit_code == 0
         assert result.warnings == []
-        assert result.messages == [
-            "updated #3 in 'work'.",
-            "updated #1 in 'work'.",
-        ]
-        assert [(c.action, c.item_id, c.text) for c in result.changes] == [
-            ("updated", "3", "c"),
-            ("updated", "1", "a"),
+        assert [c.summary for c in result.changes] == [
+            "updated #3 c (work)",
+            "updated #1 a (work)",
         ]
         items = load_list(taskli_env, "work").items
         assert [item.priority for item in items] == [
@@ -86,8 +83,7 @@ class TestEdit:
         result = edit("work", ["1", "1"], {"priority": "high"})
 
         assert result.exit_code == 0
-        assert result.messages == ["updated #1 in 'work'."]
-        assert len(result.changes) == 1
+        assert [c.summary for c in result.changes] == ["updated #1 a (work)"]
         assert result.warnings == []
 
     def test_missing_id_among_several_warns(self, taskli_env, config):
@@ -96,9 +92,9 @@ class TestEdit:
         result = edit("work", ["1", "99", "2"], {"priority": "high"})
 
         assert result.exit_code == 1
-        assert result.messages == [
-            "updated #1 in 'work'.",
-            "updated #2 in 'work'.",
+        assert [c.summary for c in result.changes] == [
+            "updated #1 a (work)",
+            "updated #2 b (work)",
         ]
         assert len(result.warnings) == 1
         assert "99" in result.warnings[0]
@@ -138,9 +134,9 @@ class TestEdit:
         result = edit(None, ["1", "2"], {"priority": "high"})
 
         assert result.exit_code == 0
-        assert result.messages == [
-            "updated #1 in 'work'.",
-            "updated #2 in 'home'.",
+        assert [c.summary for c in result.changes] == [
+            "updated #1 a (work)",
+            "updated #2 b (home)",
         ]
         assert result.item_view is None
         assert [view.name for view in result.tree_view] == ["work", "home"]
@@ -173,7 +169,6 @@ class TestEdit:
         assert result.warnings == [
             "moved #1 from 'work/sub' to 'home' as #2.1."
         ]
-        assert result.messages == ["updated #2.1 in 'home'."]
         assert [
             (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("updated", "2.1", "new", "home")]
@@ -205,7 +200,7 @@ class TestEdit:
 
         result = add("work", ["c"], {})
 
-        assert result.messages == ["added #3 to 'work'."]
+        assert [c.summary for c in result.changes] == ["added #3 c (work)"]
 
     @pytest.mark.parametrize(
         ("list_name", "parent_id", "error"),
@@ -241,7 +236,9 @@ class TestEdit:
 
         result = edit(None, ["1.1"], {}, parent_id="")
 
-        assert result.messages == ["updated #3 in 'work'."]
+        assert [c.summary for c in result.changes] == [
+            "updated #3 child (work)"
+        ]
         assert result.item_view.items[0].children == []
         assert ids_and_texts(taskli_env, "work") == [
             ("1", "parent"),
@@ -254,5 +251,5 @@ class TestEdit:
 
         result = edit("work", ["1"], {}, parent_id="")
 
-        assert result.messages == ["updated #1 in 'work'."]
+        assert [c.summary for c in result.changes] == ["updated #1 a (work)"]
         assert ids_and_texts(taskli_env, "work") == [("1", "a"), ("2", "b")]

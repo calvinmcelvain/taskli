@@ -48,7 +48,6 @@ def add(
 
     result = CommandResult(item_view=task_list)
     for item in added:
-        result.messages.append(f"added #{item.id} to '{display_name}'.")
         result.changes.append(
             Change("added", item.id, item.text, display_name)
         )

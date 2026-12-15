@@ -70,6 +70,20 @@ def _render_notices(result: "CommandResult") -> None:
     return None
 
 
+def _render_changes(result: "CommandResult") -> None:
+    from . import render
+
+    for change in result.changes:
+        render.render_change(
+            action=change.action,
+            item_id=change.item_id,
+            text=change.text,
+            list_name=change.list_name,
+        )
+
+    return None
+
+
 def _emit(
     result: "CommandResult",
     config: "Config",
@@ -81,6 +95,7 @@ def _emit(
 
     match mode:
         case "list":
+            _render_changes(result)
             _render_notices(result)
 
             if result.item_view is not None:
@@ -95,17 +110,9 @@ def _emit(
             # only the warnings below print.
             pass
         case "line" | "last-view":
-            for change in result.changes:
-                render.render_change(
-                    action=change.action,
-                    item_id=change.item_id,
-                    text=change.text,
-                    list_name=change.list_name,
-                )
-            # a result with no changes (e.g. nothing to prune) still says so.
-            if not result.changes:
-                for message in result.messages:
-                    render.render_message(message)
+            _render_changes(result)
+            for message in result.messages:
+                render.render_message(message)
         case _:
             assert_never(mode)
 

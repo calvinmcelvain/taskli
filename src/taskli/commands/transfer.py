@@ -53,18 +53,13 @@ def move(
     target_display_name = ws.name(target)
 
     new_ids = ws.new_ids()
-    for item_id, item, source in resolved:
+    for _, item, source in resolved:
         # an interrupted move or a file copied by hand can leave the same
         # id in both lists.
         keeps_id = item.is_root and not any(
             other.id == item.id and other is not item for other in target.items
         )
         source.move_item(item, target, None if keeps_id else next(new_ids))
-        display_name = ws.name(source)
-        result.messages.append(
-            f"moved #{item_id} from '{display_name}' to "
-            f"'{target_display_name}'."
-        )
         result.changes.append(
             Change("moved", item.id, item.text, target_display_name)
         )
@@ -94,14 +89,9 @@ def copy(
     target_display_name = ws.name(target)
 
     new_ids = ws.new_ids()
-    for item_id, item, source in resolved:
+    for _, item, _ in resolved:
         new_id = next(new_ids)
         target.copy_item(item, new_id)
-        display_name = ws.name(source)
-        result.messages.append(
-            f"copied #{item_id} from '{display_name}' to "
-            f"'{target_display_name}'."
-        )
         result.changes.append(
             Change("copied", new_id, item.text, target_display_name)
         )

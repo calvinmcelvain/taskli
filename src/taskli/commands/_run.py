@@ -47,7 +47,9 @@ def undoable[**P](
                 _record_changes(storage_dir, before, [])
                 raise
 
-            messages = result.undo_messages or result.messages
+            messages = [
+                change.summary for change in result.changes
+            ] or result.messages
             if not _record_changes(storage_dir, before, messages):
                 result.warnings.append(
                     "could not save the full undo history; 'tk --undo' may "

@@ -90,10 +90,10 @@ class TestUndo:
         add("work", ["a", "b"], {})
         batch_actions("work", remove=["1"])
 
-        assert undo().messages == ["undid: removed #1 from 'work'."]
+        assert undo().messages == ["undid: removed #1 a (work)"]
         assert undo().messages == [
-            "undid: added #1 to 'work'.",
-            "undid: added #2 to 'work'.",
+            "undid: added #1 a (work)",
+            "undid: added #2 b (work)",
         ]
         with pytest.raises(NothingToUndoError):
             undo()
@@ -112,7 +112,7 @@ class TestUndo:
 
         result = add("work", ["task"], {})
 
-        assert result.messages == ["added #1 to 'work'."]
+        assert [c.summary for c in result.changes] == ["added #1 task (work)"]
 
     def test_reverts_nest_across_lists(self, taskli_env, config):
         add("work", ["a"], {})
@@ -168,7 +168,7 @@ class TestUndo:
 
         result = undo()
 
-        assert result.messages == ["undid: added #1 to 'work'."]
+        assert result.messages == ["undid: added #1 a (work)"]
 
     def test_reverts_failed_command(self, taskli_env, config):
         before = file_contents(taskli_env)
@@ -265,7 +265,7 @@ class TestUndo:
 
         result = undo()
 
-        assert result.messages == ["undid: marked #1 done in 'work'."]
+        assert result.messages == ["undid: done #1 a (work)"]
         assert file_contents(taskli_env) == before
 
     def test_includes_auto_prune_to_trash(self, taskli_env, config):
@@ -381,9 +381,12 @@ class TestUndo:
 
         result = undo()
 
-        assert result.messages == ["undid: added #1 to 'work'."]
+        assert result.messages == ["undid: added #1 a (work)"]
         assert [name for name, _ in list_entries()] == ["home"]
-        assert add("home", ["c"], {}).messages == ["added #3 to 'home'."]
+
+        added = add("home", ["c"], {})
+
+        assert [c.summary for c in added.changes] == ["added #3 c (home)"]
 
     def test_migrating_clears_history(self, taskli_env, config):
         add("work", ["a"], {})
@@ -401,7 +404,7 @@ class TestUndo:
 
         migrate()
 
-        assert undo().messages == ["undid: added #1 to 'work'."]
+        assert undo().messages == ["undid: added #1 a (work)"]
 
     def test_unsaved_history_only_warns(self, taskli_env, config):
         # a file in the way of the folder makes every entry fail to save.
@@ -419,12 +422,28 @@ class TestUndo:
         add("home", ["a"], {})
         add("work", ["b"], {})
         batch_actions("work", done=["2"])
-        pruned = prune("work", True, False)
-        assert len(pruned.messages) == 2
+        prune("work", True, False)
 
         result = undo()
 
-        assert result.messages == ["undid: pruned 1 item(s) from 'work'."]
+        assert result.messages == ["undid: pruned #2 b (work)"]
+
+    def test_undoes_entry_saved_with_old_wording(self, taskli_env, config):
+        add("work", ["a", "b"], {})
+        batch_actions("work", remove=["1"])
+        entry_path = max((taskli_env / ".undo").glob("*.json"))
+        entry = json.loads(entry_path.read_text())
+        entry["messages"] = ["removed #1 from 'work'."]
+        entry_path.write_text(json.dumps(entry))
+
+        result = undo()
+
+        assert result.exit_code == 0
+        assert result.messages == ["undid: removed #1 from 'work'."]
+        assert [item.text for item in load_list(taskli_env, "work").items] == [
+            "a",
+            "b",
+        ]
 
     def test_works_after_failed_auto_prune(
         self, taskli_env, config, monkeypatch

@@ -25,7 +25,7 @@ class TestMove:
         result = move("src", "dst", ["1", "99"])
 
         assert result.exit_code == 1
-        assert len(result.messages) == 1
+        assert len(result.changes) == 1
         assert len(result.warnings) == 1
         assert load_list(taskli_env, "src").items == []
 
@@ -34,7 +34,7 @@ class TestMove:
 
         result = move("src", "dst", ["1", "1"])
 
-        assert len(result.messages) == 1
+        assert len(result.changes) == 1
         assert len(load_list(taskli_env, "dst").items) == 1
 
     def test_nested_path_partial_success(self, taskli_env, config):
@@ -44,7 +44,7 @@ class TestMove:
         result = move("src", "dst", ["1.1", "1.9"])
 
         assert result.exit_code == 1
-        assert len(result.messages) == 1
+        assert len(result.changes) == 1
         assert len(result.warnings) == 1
         assert [i.text for i in load_list(taskli_env, "dst").items] == [
             "child"
@@ -58,7 +58,7 @@ class TestMove:
         result = move("src", "dst", ["1", "1.1"])
 
         assert result.exit_code == 0
-        assert len(result.messages) == 1
+        assert len(result.changes) == 1
         assert load_list(taskli_env, "src").items == []
 
         target = load_list(taskli_env, "dst")
@@ -73,7 +73,6 @@ class TestMove:
 
         result = move("src", "dst.sub", ["2"])
 
-        assert result.messages == ["moved #2 from 'src' to 'dst/sub'."]
         assert [
             (c.action, c.item_id, c.text, c.list_name) for c in result.changes
         ] == [("moved", "2", "task", "dst/sub")]
@@ -96,9 +95,9 @@ class TestMove:
 
         result = move(None, "dst", ["1.1", "1.2"])
 
-        assert result.messages == [
-            "moved #1.1 from 'src' to 'dst'.",
-            "moved #1.2 from 'src' to 'dst'.",
+        assert [c.summary for c in result.changes] == [
+            "moved #2 a (dst)",
+            "moved #3 b (dst)",
         ]
         assert ids_and_texts(taskli_env, "dst") == [("2", "a"), ("3", "b")]
 
@@ -111,9 +110,9 @@ class TestMove:
 
         assert result.exit_code == 1
         assert result.warnings == ["no item with id 99."]
-        assert result.messages == [
-            "moved #1 from 'work' to 'dst'.",
-            "moved #2 from 'home' to 'dst'.",
+        assert [c.summary for c in result.changes] == [
+            "moved #1 a (dst)",
+            "moved #2 b (dst)",
         ]
         assert result.item_view.name == "dst"
         assert ids_and_texts(taskli_env, "dst") == [
@@ -235,7 +234,7 @@ class TestCopy:
 
         result = copy("src", "dst", ["1", "1"])
 
-        assert len(result.messages) == 1
+        assert len(result.changes) == 1
         assert len(load_list(taskli_env, "dst").items) == 1
 
     def test_copies_nested_path_partial_success(self, taskli_env, config):
@@ -278,9 +277,9 @@ class TestCopy:
         result = copy(None, "dst", ["1", "99", "2"])
 
         assert result.exit_code == 1
-        assert result.messages == [
-            "copied #1 from 'work' to 'dst'.",
-            "copied #2 from 'home' to 'dst'.",
+        assert [c.summary for c in result.changes] == [
+            "copied #3 a (dst)",
+            "copied #4 b (dst)",
         ]
         assert ids_and_texts(taskli_env, "dst") == [("3", "a"), ("4", "b")]
         assert ids_and_texts(taskli_env, "work") == [("1", "a")]

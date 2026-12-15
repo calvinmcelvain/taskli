@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leave it out.
 - Confirmation lines show an id with a `#` (`✓ done #5.1 Write report (work)`).
 - A restored top-level item gets its old id back if it is still free.
+- `after_change list` prints the same item lines as `line`, then the lists.
+  `--undo` prints one `undid:` line per item change, worded like those lines
+  (`undid: removed #6 Write report (work)`).
+- `--prune` prints one line per pruned item instead of a count for each list.
+  With nothing to remove it prints `nothing to prune.` once. `silent_prune`
+  now prints just those lines.
+- `-mv` and `--copy` in `list` mode and in `undid:` lines show the item's new
+  id and target list, not the source list and the old id.
 
 ### Added
 

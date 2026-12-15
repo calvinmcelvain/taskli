@@ -75,7 +75,6 @@ def edit(
     result = CommandResult(warnings=warnings, exit_code=1 if failures else 0)
     for _, item, task_list in resolved:
         display_name = ws.name(task_list)
-        result.messages.append(f"updated #{item.id} in '{display_name}'.")
         result.changes.append(
             Change("updated", item.id, item.text, display_name)
         )
