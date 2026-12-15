@@ -55,10 +55,7 @@ def _grouped_lists(
     item_filter: Filter,
     planned: bool,
 ) -> tuple[list[TaskliList], int]:
-    """Build filtered views of a list and its descendants in ``all_names``.
-
-    Also returns how many matching planned subtrees the views hide.
-    """
+    """Build filtered views of a list and its descendants in ``all_names``."""
 
     lists: list[TaskliList] = []
     hidden = 0
@@ -79,12 +76,9 @@ def _grouped_lists(
 
 
 def _drop_unmatched_lists(lists: list[TaskliList]) -> list[TaskliList]:
-    """Drop empty lists, keeping in-group ancestors of any non-empty one.
+    """Drop empty lists, keeping in-group ancestors of any non-empty one."""
 
-    Ancestor retention only sees names present in ``lists``, so callers
-    must pass a full group (as ``_grouped_lists`` builds it).
-    """
-
+    # ancestors are only found among `lists`, so pass a full group.
     present = {tl.name for tl in lists}
     keep: set[str] = set()
     for tl in lists:
@@ -103,31 +97,7 @@ def list_view(
     include_descendants: bool,
     planned: bool = False,
 ) -> tuple[list[TaskliList], int]:
-    """Return the filtered tree view for a single list.
-
-    Parameters
-    ----------
-    list_name : str
-        The list to view.
-    item_filter : Filter
-        The criteria to filter items by; empty matches everything.
-    include_descendants : bool
-        Whether to include descendant lists in the view.
-    planned : bool, optional
-        Whether to show only the items starting after today, with their
-        subtrees and ancestors, instead of hiding them. By default
-        False.
-
-    Returns
-    -------
-    tuple[list[TaskliList], int]
-        The list, then any descendants, each filtered. When descendants
-        are included and a filter is active or ``planned`` is set, lists
-        left empty are dropped (ancestors of a kept list are retained
-        for tree connectivity); an all-empty result is ``[]``. The
-        number is how many planned subtrees with a match were hidden, 0
-        when ``planned`` is set.
-    """
+    """Return the filtered tree view for a single list."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
     all_names = list_all_lists(ws.storage_dir) if include_descendants else []
@@ -144,27 +114,7 @@ def list_view(
 def all_views(
     item_filter: Filter, planned: bool = False
 ) -> tuple[list[list[TaskliList]], int]:
-    """Return one filtered tree view per root list on disk.
-
-    Parameters
-    ----------
-    item_filter : Filter
-        The criteria to filter items by; empty matches everything.
-    planned : bool, optional
-        Whether to show only the items starting after today, with their
-        subtrees and ancestors, instead of hiding them. By default
-        False.
-
-    Returns
-    -------
-    tuple[list[list[TaskliList]], int]
-        One group per root list. With a filter active or ``planned``
-        set, groups left with no surviving lists are omitted, so the
-        result may be shorter than the number of roots (or empty); empty
-        too when no lists exist. The number is how many planned subtrees
-        with a match were hidden across every list, 0 when ``planned``
-        is set.
-    """
+    """Return one filtered tree view per root list on disk."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
     all_names = list_all_lists(ws.storage_dir)

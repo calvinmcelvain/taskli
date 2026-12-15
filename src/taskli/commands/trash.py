@@ -11,42 +11,14 @@ from .result import Change, CommandResult
 
 
 def trash_entries() -> list[TrashEntry]:
-    """Return every entry in the trash.
-
-    Returns
-    -------
-    list[TrashEntry]
-        The entries, newest first; an entry's trash number is its
-        1-based position.
-    """
+    """Return every entry in the trash."""
 
     return load_trash(resolve_storage_dir()).entries
 
 
 @undoable
 def restore(ws: Workspace, numbers: list[str]) -> CommandResult:
-    """Put items from the trash back in the lists they came from.
-
-    Parameters
-    ----------
-    numbers : list[str]
-        Trash numbers to restore, tolerating unknown ones.
-
-    Returns
-    -------
-    CommandResult
-        One message and one ``"restored"`` change per restored item (at
-        its id in the list), one warning per unknown number, plus every
-        affected list as the tree view; the exit code is 1 when any
-        number was unknown.
-
-    Notes
-    -----
-    An item returns under its original parent, or to the top level when
-    that parent is gone. At the top level it gets its old id back, or a
-    new one if that id is in use or belonged to a subtask. A deleted
-    origin list is recreated. Nothing is written when no number matches.
-    """
+    """Put items from the trash back in the lists they came from."""
 
     taken, unknown = ws.trash.take(numbers)
 

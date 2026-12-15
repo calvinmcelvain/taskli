@@ -45,32 +45,7 @@ def move(
     target_name: str,
     item_ids: list[str],
 ) -> CommandResult:
-    """Move items to the top level of a list, tolerating missing ids.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The source list, or ``None`` to find each id in any list. Only
-        valid as ``None`` with ``item_ids``.
-    target_name : str
-        The destination list, created if missing. It may also be a
-        source.
-    item_ids : list[str]
-        Ids to move; empty moves every item in the source.
-
-    Returns
-    -------
-    CommandResult
-        One message per moved id, one ``"moved"`` change per moved item
-        (at its id in the target), one warning per failed id, plus the
-        target list as the item view; the exit code is 1 when any id
-        failed.
-
-    Notes
-    -----
-    A top-level item keeps its id, unless the target already has another
-    item with that id. A subtask gets a new one.
-    """
+    """Move items to the top level of a list, tolerating missing ids."""
 
     resolved, target, result = _resolve_transfer(
         ws, list_name, target_name, item_ids
@@ -111,27 +86,7 @@ def copy(
     target_name: str,
     item_ids: list[str],
 ) -> CommandResult:
-    """Copy items to the top level of a list, tolerating missing ids.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The source list, or ``None`` to find each id in any list. Only
-        valid as ``None`` with ``item_ids``.
-    target_name : str
-        The destination list, created if missing. It may also be a
-        source.
-    item_ids : list[str]
-        Ids to copy; empty copies every item in the source.
-
-    Returns
-    -------
-    CommandResult
-        One message per copied id, one ``"copied"`` change per copied
-        item (at its new id in the target), one warning per failed id,
-        plus the target list as the item view; the exit code is 1 when
-        any id failed.
-    """
+    """Copy items to the top level of a list, tolerating missing ids."""
 
     resolved, target, result = _resolve_transfer(
         ws, list_name, target_name, item_ids

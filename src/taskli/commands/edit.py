@@ -16,39 +16,7 @@ def edit(
     modifiers: dict[str, object],
     parent_id: str | None = None,
 ) -> CommandResult:
-    """Apply the same modifiers to one or more items.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The only list to look ids up in, or ``None`` to find each id in
-        any list. This goes for ``parent_id`` too.
-    item_ids : list[str]
-        Ids to edit. Failed lookups are tolerated when several are
-        given; a single one is an error and saves nothing.
-    modifiers : dict[str, object]
-        Raw modifier values keyed by field name. The reserved
-        ``add_tag`` key appends to each item's existing tags instead of
-        replacing them.
-    parent_id : str | None, optional
-        The id of an existing item to re-nest the item under, or
-        ``None`` to leave its position alone. An empty string un-nests
-        the item back to the top level, giving a subtask a new global
-        id. Valid with a single id only.
-
-    Returns
-    -------
-    CommandResult
-        One message and one ``"updated"`` change per edited item (at its
-        post-edit id), one warning per failed id, plus the changed lists
-        as the item view, or as the tree view when there are several;
-        the exit code is 1 when any id failed.
-
-    Notes
-    -----
-    Nesting an item under one in another list moves it to that list, and
-    adds a warning that doesn't affect the exit code.
-    """
+    """Apply the same modifiers to one or more items."""
 
     lists, load_errors = ws.search(list_name)
 

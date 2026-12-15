@@ -12,20 +12,7 @@ from .result import CommandResult
 
 @undoable
 def set_list_color(ws: Workspace, name: str, color: str) -> CommandResult:
-    """Recolor an existing list.
-
-    Parameters
-    ----------
-    name : str
-        The list to recolor.
-    color : str
-        Color name (lower-cased).
-
-    Returns
-    -------
-    CommandResult
-        The status message plus the list as the item view.
-    """
+    """Recolor an existing list."""
 
     task_list = ws.list(name)
     task_list.set_color(Color[color.upper()])
@@ -38,21 +25,7 @@ def set_list_color(ws: Workspace, name: str, color: str) -> CommandResult:
 
 @undoable
 def new_list(ws: Workspace, name: str, color: str | None) -> CommandResult:
-    """Create and persist a new, empty list.
-
-    Parameters
-    ----------
-    name : str
-        The new list's name.
-    color : str | None
-        Color name (lower-cased), or None to inherit the nearest ancestor
-        list's color, falling back to the config default.
-
-    Returns
-    -------
-    CommandResult
-        The status message plus the new list as the item view.
-    """
+    """Create and persist a new, empty list."""
 
     explicit = Color[color.upper()] if color else None
 
@@ -66,26 +39,7 @@ def new_list(ws: Workspace, name: str, color: str | None) -> CommandResult:
 
 @undoable
 def rename(ws: Workspace, old_name: str, new_name: str) -> CommandResult:
-    """Rename a list and its descendants, updating references to them.
-
-    Parameters
-    ----------
-    old_name : str
-        The list's current name.
-    new_name : str
-        The list's new name.
-
-    Returns
-    -------
-    CommandResult
-        A single status message.
-
-    Notes
-    -----
-    Trash entries from a renamed list are updated too, so restoring them
-    goes to the new name. This includes entries from its already deleted
-    sublists, unless the new name would be nested too deep to restore to.
-    """
+    """Rename a list and its descendants, updating references to them."""
 
     old_display = ws.name(old_name)
     new_display = ws.name(new_name)
@@ -137,18 +91,7 @@ def rename(ws: Workspace, old_name: str, new_name: str) -> CommandResult:
 
 
 def delete_prompt(name: str) -> str:
-    """Build the confirmation prompt for deleting a list.
-
-    Parameters
-    ----------
-    name : str
-        The list to be deleted.
-
-    Returns
-    -------
-    str
-        The prompt text, naming any descendant lists that would also go.
-    """
+    """Build the confirmation prompt for deleting a list."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
     descendants = descendant_list_names(name, list_all_lists(ws.storage_dir))
@@ -168,18 +111,7 @@ def delete_prompt(name: str) -> str:
 
 @undoable
 def delete_confirmed(ws: Workspace, name: str) -> CommandResult:
-    """Delete a list and its descendants after confirmation.
-
-    Parameters
-    ----------
-    name : str
-        The list to delete.
-
-    Returns
-    -------
-    CommandResult
-        A single status message; no list view (the list is gone).
-    """
+    """Delete a list and its descendants after confirmation."""
 
     display_name = ws.name(name)
 
@@ -197,14 +129,7 @@ def delete_confirmed(ws: Workspace, name: str) -> CommandResult:
 
 
 def list_entries() -> list[tuple[str, Color | None]]:
-    """Return every list name paired with its color.
-
-    Returns
-    -------
-    list[tuple[str, Color | None]]
-        (name, color) for every list on disk, color None if the file
-        fails to load.
-    """
+    """Return every list name paired with its color."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
 
@@ -219,12 +144,6 @@ def list_entries() -> list[tuple[str, Color | None]]:
 
 
 def has_any_lists() -> bool:
-    """Return whether any list exists on disk.
-
-    Returns
-    -------
-    bool
-        True if at least one list file is present.
-    """
+    """Return whether any list exists on disk."""
 
     return bool(list_all_lists(resolve_storage_dir()))

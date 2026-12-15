@@ -16,24 +16,9 @@ from .result import CommandResult
 
 @locked
 def undo() -> CommandResult:
-    """Revert the file changes of the last recorded command.
+    """Revert the file changes of the last recorded command."""
 
-    Returns
-    -------
-    CommandResult
-        One message per message recorded for the reverted command, or a
-        single generic one when there were none, plus every changed list that
-        still exists as the tree view.
-
-    Notes
-    -----
-    Undoing is not recorded itself, so calling this again steps back
-    further. The id counter is reverted too, so the ids of undone items
-    are handed out again. Nothing is changed when a file other than the
-    counter has changed since the command was recorded. An undo that
-    fails partway can be run again.
-    """
-
+    # undoing isn't recorded, so calling it again steps back further.
     storage_dir = resolve_storage_dir()
     entry = load_undo(storage_dir)
     if entry is None:

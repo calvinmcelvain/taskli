@@ -20,39 +20,10 @@ def batch_actions(
     in_progress: list[str] | None = None,
     remove: list[str] | None = None,
 ) -> CommandResult:
-    """Apply status marks and removals in a single pass.
+    """Apply status marks and removals in a single pass."""
 
-    Parameters
-    ----------
-    list_name : str | None
-        The only list to look ids up in, or ``None`` to find each id in
-        any list.
-    done, undone, in_progress : list[str] | None
-        Ids to mark done / not done / in progress, respectively.
-    remove : list[str] | None
-        Ids to move to the trash, each with its whole subtree.
-
-    Returns
-    -------
-    CommandResult
-        One message and one change per acted-on id (at the id as given,
-        before any removal), one warning per failed id, plus the changed
-        lists as the item view, or as the tree view when there are
-        several; the exit code is 1 when any id failed.
-
-    Notes
-    -----
-    Every id is looked up before anything is changed. Marks are applied
-    before removals, so an item that is marked and then removed goes to
-    the trash with its new status. An id under both a mark flag and
-    ``remove`` (only possible via distinct raw strings, as
-    ``-d 1.1 -rm 1``) is honoured for both -- the CLI rejects the same
-    raw string under two flags before this is called.
-
-    The trash is written before the lists, so an interrupted removal
-    leaves a duplicate rather than losing the item.
-    """
-
+    # marks apply before removals, so a marked item goes to the
+    # trash with its new status.
     marks = [
         (TaskliItem.mark_done, "done", done or []),
         (TaskliItem.mark_in_progress, "in progress", in_progress or []),

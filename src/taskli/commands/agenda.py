@@ -20,16 +20,7 @@ from ..workspace import Workspace
 
 
 def check_reminders() -> tuple[int, int]:
-    """Count overdue and due-today items across every list on disk.
-
-    An item that starts after today isn't counted, nor is its subtree.
-
-    Returns
-    -------
-    tuple[int, int]
-        (overdue, due_today) item counts, including nested subtasks.
-        A list that fails to load is skipped rather than raising.
-    """
+    """Count overdue and due-today items across every list on disk."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
     overdue_filter = Filter(due_to_criteria("overdue"))
@@ -52,24 +43,7 @@ def check_reminders() -> tuple[int, int]:
 def agenda(
     window: str | None,
 ) -> tuple[list[tuple[str, TaskliItem]], list[tuple[str, TaskliItem]]]:
-    """Return the items due and starting within a window, across every list.
-
-    Parameters
-    ----------
-    window : str | None
-        An explicit window token (``today``/``week``/``overdue``/``N``),
-        or None to fall back to ``config.agenda_window``.
-
-    Returns
-    -------
-    tuple[list[tuple[str, TaskliItem]], list[tuple[str, TaskliItem]]]
-        (due, planned), each a list of (list name, item) rows including
-        nested subtasks. ``due`` holds the started items due within the
-        window, sorted by due date. ``planned`` holds the other items
-        starting from today through the window's last day, sorted by
-        start date, and is empty for ``overdue``. A list that fails to
-        load is skipped rather than raising.
-    """
+    """Return the items due and starting within a window, across every list."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
     token = window or ws.config.agenda_window

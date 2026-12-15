@@ -14,30 +14,7 @@ def add(
     modifiers: dict[str, object],
     parent_id: str | None = None,
 ) -> CommandResult:
-    """Add one or more items to a list, creating the list if missing.
-
-    Parameters
-    ----------
-    list_name : str | None
-        The target list, or ``None`` for the list holding
-        ``parent_id``. Only valid as ``None`` with a ``parent_id``.
-    texts : list[str]
-        One entry per item to add.
-    modifiers : dict[str, object]
-        Raw modifier values keyed by field name, applied to every item
-        added in this call. A missing ``priority`` falls back to the
-        config default.
-    parent_id : str | None, optional
-        The id of an existing item to nest the new items under, or
-        ``None`` to add them at the top level, each with a new global
-        id.
-
-    Returns
-    -------
-    CommandResult
-        One message and one ``"added"`` change (at the item's
-        post-sort id) per added item, plus the list as the item view.
-    """
+    """Add one or more items to a list, creating the list if missing."""
 
     # resolve before load_or_create so a bad value doesn't leave an empty
     # list file behind.

@@ -50,21 +50,10 @@ def _migrate_files(storage_dir: Path) -> list[tuple[str, str]]:
 
 @locked
 def migrate() -> CommandResult:
-    """Bring the config, list, and trash files up to the current schema.
+    """Bring the config, list, and trash files up to the current schema."""
 
-    Returns
-    -------
-    CommandResult
-        One message per migrated or already-current file, one warning per
-        file whose JSON could not be read; ``exit_code`` is 1 when any
-        file was unreadable.
-
-    Notes
-    -----
-    Migrating can't be undone. The undo history is cleared when any file
-    was migrated, since it holds copies on the old schema.
-    """
-
+    # the undo history holds old-schema copies, so it is cleared
+    # once any file migrates.
     storage_dir = resolve_storage_dir()
     outcomes = _migrate_files(storage_dir)
     if any(outcome == "migrated" for _, outcome in outcomes):

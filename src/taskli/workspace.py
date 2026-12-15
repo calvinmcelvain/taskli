@@ -292,14 +292,10 @@ class Workspace:
         *,
         drop_covered: bool = False,
     ) -> tuple[_List[Found], _List[TaskliError]]:
-        """Resolve ids to items, deduped by identity, and collect the failures.
+        """Resolve ids to items, deduped by identity, and note failures."""
 
-        With ``drop_covered``, also drop any resolved item that lives inside
-        another resolved item's subtree -- for the whole-subtree ops
-        (remove / move / copy) the ancestor already carries it. The mark ops
-        leave it off, since marking does not cascade.
-        """
-
+        # an ancestor already carries a covered item in the
+        # whole-subtree ops (remove, move, copy); marking doesn't cascade.
         resolved: list[Found] = []
         failures: list[TaskliError] = []
         seen: set[int] = set()
@@ -351,12 +347,10 @@ class Workspace:
         *,
         required: bool = False,
     ) -> _List[str]:
-        """Turn failed lookups into warnings, or into an error if required.
+        """Turn failed lookups into warnings, or into an error if required."""
 
-        The lists that failed to load matter only when an id wasn't found,
-        since one of them may have it. An outdated one is always an error.
-        """
-
+        # an id that wasn't found may be in a list that failed to
+        # load, so those errors only matter then; an outdated one always does.
         warnings = [str(failure) for failure in failures]
         if any(isinstance(failure, ItemNotFoundError) for failure in failures):
             for _, error in load_errors:

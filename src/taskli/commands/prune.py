@@ -15,25 +15,7 @@ def prune(
     prune_all: bool,
     target_given: bool,
 ) -> CommandResult:
-    """Remove done items from one or more lists.
-
-    Parameters
-    ----------
-    list_name : str
-        The primary list to prune.
-    prune_all : bool
-        When true, also prune descendants (with a target) or every list
-        on disk (without one).
-    target_given : bool
-        Whether an explicit list name was passed on the command line.
-
-    Returns
-    -------
-    CommandResult
-        One message per pruned list and one ``"pruned"`` change per
-        removed item (at its pre-prune id), plus every pruned list as
-        the tree view unless ``config.silent_prune`` is set.
-    """
+    """Remove done items from one or more lists."""
 
     names = [list_name]
     if prune_all:
