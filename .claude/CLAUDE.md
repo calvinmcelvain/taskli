@@ -46,7 +46,12 @@ structure. The modules in `src/taskli/`:
 
 | Module | Holds |
 |---|---|
-| `cli.py` | Argument parsing, validation, and dispatch |
+| `cli/app.py` | `main`, error handling, and dispatch |
+| `cli/parser.py` | `COMMANDS`, the parser, choosing and validating a command |
+| `cli/command.py` | `Command`, `Flag`, `Group` |
+| `cli/modifiers.py` | `MODIFIER_FLAGS` and completers |
+| `cli/output.py` | Passing results to `render` |
+| `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `config`, `migrate` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
@@ -82,8 +87,12 @@ structure. The modules in `src/taskli/`:
 ### Adding things
 
 - An attribute that users can set or filter needs an entry in both
-  `registry.ATTRIBUTES` and `cli.MODIFIER_FLAGS`. `TestModifierRegistryParity`
-  checks it.
+  `registry.ATTRIBUTES` and `cli.modifiers.MODIFIER_FLAGS`.
+  `TestModifierRegistryParity` checks it.
+- A new CLI flag that acts needs a `Command` in a `cli/` command file and an
+  entry in `parser.COMMANDS`. A new command file also goes in the "Cli layers"
+  contract in `pyproject.toml`. Its `run` returns a `CommandResult`, or None
+  when it rendered a view.
 - A new nullable field with a default needs no migration.
 - A command that changes files needs a `commands/` function with `@undoable`, a
   `ws: Workspace` first argument, and a `CommandResult` return, and a case in
@@ -100,8 +109,10 @@ These override the `python-style` skill where they differ.
   explain it.
 - Comments only for a non-obvious why, in one or two lines.
 - Line length is 79.
-- `cli.py`: no docstrings, no module constants beyond `MODIFIER_FLAGS`, truthy
-  checks over `is not None`, plain values over new dataclasses.
+- `cli/`: no function docstrings (argcomplete callbacks keep their one-liners),
+  no module constants beyond the `Command` objects, `COMMANDS`,
+  `ITEM_COMMANDS`, the `Group`s, and the flag tables, truthy checks over
+  `is not None`, plain values over new dataclasses.
 - `models/__init__.py` and `storage/__init__.py` export nothing: import from the
   owning module.
 - Styled output uses rich `Text`, never bracket markup.

@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is now a normal error.
 - The error for a missing list now suggests `tk --lists`. It used to name a
   command that doesn't exist (`task --lists`).
+- `--rename ""` is now an error. It used to show the default view.
 
 ## [1.3.0] - 2026-12-14
 
