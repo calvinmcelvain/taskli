@@ -34,6 +34,7 @@ bare word, so a list can be named anything, including `add` or `config`.
 | `--delete` | Delete a list and its sublists (asks first). | `tk groceries --delete` |
 | `-l, --lists` | Show every list as a tree. | `tk --lists` |
 | `--agenda [WINDOW]` | Everything due across all lists, chronologically, then items starting in the window. See [`--agenda`](#--agenda). | `tk --agenda 3` |
+| `--find TEXT` | Fuzzy-search item text and descriptions across all lists, best match first. See [searching](tasks.md#searching-every-list). Ignores `LIST`. | `tk --find report` |
 | `--config [KEY [VALUE]]` | View or change [settings](config.md). | `tk --config default_sort priority` |
 | `--migrate` | [Upgrade](config.md#upgrading-files) list, config, and trash files to the current schema. | `tk --migrate` |
 | `--version` | Print the installed version. | `tk --version` |
@@ -130,7 +131,7 @@ The due table leaves out items that haven't started yet, and their subtasks.
 Every command falls into exactly one group:
 
 1. **List management**: `-n`, `--delete`, `--rename`, `-l`, `--prune`,
-   `--migrate`, `--agenda`, `--trash`, `--restore`, `--undo`
+   `--migrate`, `--agenda`, `--find`, `--trash`, `--restore`, `--undo`
 2. **Item action**: `-a`, `-rm`, `-d`, `-u`, `-i`, `-e`, `-D`, `-mv`, `--copy`
 3. **Config**: `--config`
 4. **Default view**: nothing from the groups above

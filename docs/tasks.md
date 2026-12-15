@@ -139,6 +139,31 @@ headed `planned` lists them by start date.
 When anything is overdue or due today, a one-line reminder also prints
 above other commands. Turn it off with `tk --config show_reminders false`.
 
+### Searching every list
+
+`tk --find TEXT` fuzzy-searches item text and descriptions across all lists,
+subtasks included:
+
+```bash
+tk --find report
+tk --find qrev
+tk --find "quarterly review"
+```
+
+- The characters of each word must appear in order, but not next to each
+  other, and case is ignored. `qrev` matches `quarterly review`; a typo like
+  `quartly` does not.
+- Several words must all match, in any order. Each word can match the text or
+  the description.
+- Done items and [planned](#start-dates) items are included.
+- Results come in a table like the agenda's, best match first. Text matches
+  rank above description-only matches; ties go by list, then id. Each id works
+  directly with `-d`, `-e` and the other item actions.
+- `LIST` is ignored and modifiers are rejected. Blank `TEXT` is a usage error.
+- With no match, it prints `no items match "TEXT".`
+- The search is recorded as the last view, so `after_change last-view` shows
+  it again after a change.
+
 ## Start dates
 
 `--start` hides a task until the day you can work on it. Set it on `-a`/`-e`,

@@ -105,6 +105,7 @@ class TestLocking:
             "all_views",
             "check_reminders",
             "delete_prompt",
+            "find",
             "has_any_lists",
             "item_details",
             "last_view",

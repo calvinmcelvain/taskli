@@ -17,7 +17,7 @@ from .item_commands import ITEM_COMMANDS
 from .list_commands import COLOR, DELETE, LISTS, NEW, PRUNE, RENAME
 from .migrate import MIGRATE
 from .modifiers import MODIFIER_FLAGS, SCOPE_FLAGS, complete_list_names
-from .view_commands import AGENDA, VIEW
+from .view_commands import AGENDA, FIND, VIEW
 
 # the order is the --help order. COLOR comes after the other list commands
 # because --new also takes --color.
@@ -29,6 +29,7 @@ COMMANDS: tuple[Command, ...] = (
     RENAME,
     MIGRATE,
     AGENDA,
+    FIND,
     TRASH,
     RESTORE,
     UNDO,

@@ -52,15 +52,15 @@ structure. The modules in `src/taskli/`:
 | `cli/modifiers.py` | `MODIFIER_FLAGS`, completers, and binding modifiers to an `-a` |
 | `cli/output.py` | Passing results to `_render` |
 | `cli/_render/console.py` | The two consoles, `print_out`, `print_err` |
-| `cli/_render/cells.py` | Cell helpers shared by the views |
+| `cli/_render/cells.py` | Cell helpers and the cross-list table shared by the views |
 | `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
-| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `trash`, `details`, `config` |
+| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config` |
 | `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `config`, `migrate` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
 | `commands/_shared.py` | Helpers used by more than one command |
-| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `details`, `views`, `session` |
+| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `find`, `details`, `views`, `session` |
 | `storage/config.py` | The config file |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
 | `storage/files.py` | `atomic_write` |
@@ -73,6 +73,7 @@ structure. The modules in `src/taskli/`:
 | `models/attributes.py` | `Priority`, `Status`, `Color`, `Operator` |
 | `models/config.py` | `Config`, the user settings |
 | `models/dates.py` | Parsing for dates, agenda windows, and recurrence rules |
+| `models/fuzzy.py` | Fuzzy matching and scoring of item text |
 | `models/ids.py` | Sort key for dotted item ids |
 | `models/items.py` | `TaskliItem` and its status and field changes |
 | `models/lists.py` | `TaskliList` and the changes to which items it holds |
