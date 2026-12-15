@@ -1,19 +1,27 @@
 """Shared builders and helpers for test call sites."""
 
 import json
+import os
+from contextlib import contextmanager
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from taskli.commands.trash import trash_entries
 from taskli.hierarchy import ancestor_chain
 from taskli.models.attributes import Color, Operator, Priority
 from taskli.models.config import SortBy
 from taskli.models.items import TaskliItem
 from taskli.models.lists import TaskliList
 from taskli.models.query import Criterion, Sort
-from taskli.storage.lists import list_exists, save_list
+from taskli.storage.lists import (
+    list_exists,
+    list_file_path,
+    load_list,
+    save_list,
+)
 
 _RESOURCES = Path(__file__).parent / "resources"
 
@@ -198,3 +206,60 @@ def save_items(storage_dir: Path, name: str, *item_ids: str) -> TaskliList:
     save_list(storage_dir, task_list)
 
     return task_list
+
+
+def trashed_texts():
+    return [entry.item.text for entry in trash_entries()]
+
+
+def file_contents(storage_dir):
+    paths = [*storage_dir.glob("*.json"), *storage_dir.glob("*.next-id")]
+
+    return {path.name: path.read_bytes() for path in paths}
+
+
+def copy_file(storage_dir, name, new_name):
+    contents = list_file_path(storage_dir, name).read_bytes()
+    list_file_path(storage_dir, new_name).write_bytes(contents)
+
+
+def link_list(storage_dir, name, target_name):
+    target = list_file_path(storage_dir, target_name)
+    list_file_path(storage_dir, name).symlink_to(target)
+
+
+def save_shared_id(storage_dir):
+    work = TaskliList(name="work")
+    add_item(work, "a", item_id="1")
+    add_item(work, "b", item_id="1")
+    add_item(work, "c", item_id="2")
+    save_list(storage_dir, work)
+
+
+def block_reads(monkeypatch, file_name):
+    read_text = Path.read_text
+
+    def fail_on_file(path, *args, **kwargs):
+        if path.name == file_name:
+            raise PermissionError("read refused")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", fail_on_file)
+
+
+def ids_and_texts(storage_dir, name):
+    return [(i.id, i.text) for i in load_list(storage_dir, name).items]
+
+
+@contextmanager
+def failing_writes(monkeypatch, file_name):
+    replace = os.replace
+
+    def fail_on_file(source, target):
+        if target.name == file_name:
+            raise OSError("disk full")
+        replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("taskli.storage.files.os.replace", fail_on_file)
+        yield

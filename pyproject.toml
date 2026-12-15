@@ -198,7 +198,8 @@ exhaustive = true
 exhaustive_ignores = ["__version__"]
 layers = [
     "cli",
-    "logic",
+    "commands",
+    "workspace",
     "render | storage",
     "models",
     "clock | env | exceptions | hierarchy | migrations",
@@ -232,9 +233,9 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "logic never renders"
+name = "commands never render"
 type = "forbidden"
-source_modules = ["taskli.logic"]
+source_modules = ["taskli.commands", "taskli.workspace"]
 forbidden_modules = ["taskli.render"]
 
 [[tool.importlinter.contracts]]

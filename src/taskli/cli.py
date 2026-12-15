@@ -19,7 +19,7 @@ from .models.ids import id_key
 from .models.query import Criterion, Filter, due_to_criteria
 
 if TYPE_CHECKING:
-    from .logic import CommandResult
+    from .commands.result import CommandResult
     from .models.config import AfterChange, Config
     from .models.lists import TaskliList
 
@@ -990,20 +990,22 @@ def _run_item_action(
     namespace: argparse.Namespace,
     config: "Config",
 ) -> "CommandResult":
-    from . import logic
-
     match action:
         case ItemActionCommands.ADD:
+            from .commands.add import add
+
             texts = [" ".join(words) for words in namespace.add]
 
-            return logic.add(
+            return add(
                 list_name,
                 texts,
                 _modifier_values(action, namespace),
                 parent_id=namespace.under,
             )
         case ItemActionCommands.STATUS:
-            return logic.batch_actions(
+            from .commands.status import batch_actions
+
+            return batch_actions(
                 list_name,
                 done=namespace.done,
                 undone=namespace.undone,
@@ -1011,19 +1013,25 @@ def _run_item_action(
                 remove=namespace.remove,
             )
         case ItemActionCommands.MOVE:
+            from .commands.transfer import move
+
             target, *ids = namespace.move
             target_name = target.replace(config.sublist_delimiter, ".")
 
-            return logic.move(list_name, target_name, ids)
+            return move(list_name, target_name, ids)
         case ItemActionCommands.COPY:
+            from .commands.transfer import copy
+
             target, *ids = namespace.copy
             target_name = target.replace(config.sublist_delimiter, ".")
 
-            return logic.copy(list_name, target_name, ids)
+            return copy(list_name, target_name, ids)
+
+    from .commands.edit import edit
 
     # only EDIT reaches here: DETAILS is handled in _dispatch, and the
     # match above returns for every other action.
-    return logic.edit(
+    return edit(
         list_name,
         namespace.edit,
         _modifier_values(ItemActionCommands.EDIT, namespace),
@@ -1053,7 +1061,7 @@ def _lookup_list_name(
         case _:
             has_id = True
 
-    # None has logic look the ids up in every list.
+    # None has the command look the ids up in every list.
     if has_id and not namespace.list:
         return None
 
@@ -1061,16 +1069,19 @@ def _lookup_list_name(
 
 
 def _render_agenda(namespace: argparse.Namespace, config: "Config") -> None:
-    from . import logic, render
+    from . import render
+    from .commands.agenda import agenda
 
-    due, planned = logic.agenda(namespace.agenda or None)
+    due, planned = agenda(namespace.agenda or None)
     render.render_agenda(due, planned, config.sublist_delimiter)
 
     return None
 
 
 def _render_view(namespace: argparse.Namespace, config: "Config") -> None:
-    from . import logic, render
+    from . import render
+    from .commands.lists import has_any_lists
+    from .commands.views import all_views, list_view
 
     criteria: list[Criterion] = []
     any_of: tuple[tuple[Criterion, ...], ...] = ()
@@ -1107,19 +1118,19 @@ def _render_view(namespace: argparse.Namespace, config: "Config") -> None:
     item_filter = Filter(tuple(criteria), any_of=any_of)
 
     if not namespace.list and namespace.all:
-        groups, hidden = logic.all_views(item_filter, namespace.planned)
+        groups, hidden = all_views(item_filter, namespace.planned)
         for group in groups:
             render.render_list_tree(group, config.sublist_delimiter)
         if not groups:
             # all_views returns no groups either for a filter that matched
             # nothing or for genuinely-empty storage; has_any_lists
             # tells the two apart.
-            if logic.has_any_lists():
+            if has_any_lists():
                 render.render_message("no items match the given filter.")
             else:
                 render.render_list_names([])
     else:
-        views, hidden = logic.list_view(
+        views, hidden = list_view(
             _list_name(namespace, config),
             item_filter,
             namespace.all,
@@ -1155,9 +1166,9 @@ def _view_dests() -> list[str]:
 def _record_view(
     op: ListCommands, namespace: argparse.Namespace, config: "Config"
 ) -> None:
-    from . import logic
+    from .commands.session import record_view
 
-    logic.record_view(
+    record_view(
         {
             "op": op.value,
             **{dest: getattr(namespace, dest) for dest in _view_dests()},
@@ -1171,9 +1182,9 @@ def _record_view(
 
 
 def _replay_last_view(config: "Config") -> None:
-    from . import logic
+    from .commands.session import last_view
 
-    view = logic.last_view()
+    view = last_view()
     if not view:
         return None
 
@@ -1219,11 +1230,13 @@ def _dispatch(
     namespace: argparse.Namespace,
     op: ListCommands | ItemActionCommands | ConfigCommands,
 ) -> int:
-    from . import logic, render
+    from . import render
     from .storage.config import load_config
 
     if op is ListCommands.MIGRATE:
-        result = logic.migrate()
+        from .commands.migrate import migrate
+
+        result = migrate()
         _render_notices(result)
 
         return result.exit_code
@@ -1240,7 +1253,9 @@ def _dispatch(
         )
     )
     if config.show_reminders and op is not ListCommands.AGENDA and not replays:
-        overdue, due_today = logic.check_reminders()
+        from .commands.agenda import check_reminders
+
+        overdue, due_today = check_reminders()
         if overdue or due_today:
             render.render_reminder(overdue, due_today)
 
@@ -1248,10 +1263,12 @@ def _dispatch(
 
     match op:
         case ListCommands.LISTS:
+            from .commands.lists import list_entries
+
             default_name = config.default_list.replace(
                 config.sublist_delimiter, "."
             )
-            render.render_list_names(logic.list_entries(), default_name)
+            render.render_list_names(list_entries(), default_name)
 
             return 0
         case ListCommands.AGENDA:
@@ -1260,25 +1277,31 @@ def _dispatch(
 
             return 0
         case ListCommands.TRASH:
-            render.render_trash(
-                logic.trash_entries(), config.sublist_delimiter
-            )
+            from .commands.trash import trash_entries
+
+            render.render_trash(trash_entries(), config.sublist_delimiter)
 
             return 0
         case ListCommands.RESTORE:
+            from .commands.trash import restore
+
             return _emit(
-                logic.restore(namespace.restore),
+                restore(namespace.restore),
                 config,
                 _bring_back_mode(config),
             )
         case ListCommands.UNDO:
-            result = logic.undo()
+            from .commands.history import undo
+
+            result = undo()
 
             # reload, since undoing can change the config itself.
             config = load_config(resolve_storage_dir())
 
             return _emit(result, config, _bring_back_mode(config))
         case ConfigCommands.CONFIG:
+            from .commands.config import set_config
+
             key = namespace.config[0] if namespace.config else None
             value = namespace.config[1] if len(namespace.config) > 1 else None
 
@@ -1291,34 +1314,46 @@ def _dispatch(
 
                 return 0
 
-            return _emit(logic.set_config(key, value), config)
+            return _emit(set_config(key, value), config)
         case ListCommands.NEW:
-            return _emit(logic.new_list(list_name, namespace.color), config)
+            from .commands.lists import new_list
+
+            return _emit(new_list(list_name, namespace.color), config)
         case ListCommands.DELETE:
-            prompt = logic.delete_prompt(list_name)
+            from .commands.lists import delete_confirmed, delete_prompt
+
+            prompt = delete_prompt(list_name)
             if not _confirm(prompt):
                 render.render_message("aborted.")
 
                 return 1
 
-            return _emit(logic.delete_confirmed(list_name), config)
+            return _emit(delete_confirmed(list_name), config)
         case ListCommands.COLOR:
+            from .commands.lists import set_list_color
+
             return _emit(
-                logic.set_list_color(list_name, namespace.color),
+                set_list_color(list_name, namespace.color),
                 config,
             )
         case ListCommands.PRUNE:
+            from .commands.prune import prune
+
             return _emit(
-                logic.prune(list_name, namespace.all, bool(namespace.list)),
+                prune(list_name, namespace.all, bool(namespace.list)),
                 config,
                 config.after_change,
             )
         case ListCommands.RENAME:
+            from .commands.lists import rename
+
             new_name = namespace.rename.replace(config.sublist_delimiter, ".")
 
-            return _emit(logic.rename(list_name, new_name), config)
+            return _emit(rename(list_name, new_name), config)
         case ItemActionCommands.DETAILS:
-            task_list, item = logic.item_details(
+            from .commands.details import item_details
+
+            task_list, item = item_details(
                 _lookup_list_name(
                     ItemActionCommands.DETAILS, namespace, config
                 ),
@@ -1358,9 +1393,10 @@ def main(argv: list[str] | None = None) -> int:
         namespace = parser.parse_args(raw_argv)
 
         if namespace.path:
-            from . import logic, render
+            from . import render
+            from .commands.session import storage_path
 
-            render.render_value(str(logic.storage_path()))
+            render.render_value(str(storage_path()))
 
             return 0
 
