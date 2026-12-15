@@ -1,7 +1,6 @@
 import pytest
 
 from taskli.exceptions import ListAlreadyExistsError, ListNotFoundError
-from taskli.logic import Workspace
 from taskli.models.attributes import Color, Priority
 from taskli.models.lists import TaskliList
 from taskli.storage.config import load_config
@@ -12,6 +11,7 @@ from taskli.storage.lists import (
     load_list,
     save_list,
 )
+from taskli.workspace import Workspace
 from utils import add_item, add_subtask, create_list, resource_text
 
 
@@ -26,7 +26,7 @@ def real_file_key(monkeypatch):
     def key(storage_dir, name):
         return str(list_file_path(storage_dir, name).resolve())
 
-    monkeypatch.setattr("taskli.logic.list_identity", key)
+    monkeypatch.setattr("taskli.workspace.list_identity", key)
 
 
 class TestList:

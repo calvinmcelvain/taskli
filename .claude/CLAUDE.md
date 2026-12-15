@@ -47,7 +47,11 @@ structure. The modules in `src/taskli/`:
 | Module | Holds |
 |---|---|
 | `cli.py` | Argument parsing, validation, and dispatch |
-| `logic.py` | `Workspace` (what a command loads, finds, and saves through), `@undoable`, and one function per command |
+| `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
+| `commands/_run.py` | `@undoable` and `@locked` |
+| `commands/result.py` | `CommandResult` and `Change` |
+| `commands/_shared.py` | Helpers used by more than one command |
+| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `details`, `views`, `session` |
 | `render.py` | All output |
 | `storage/config.py` | The config file |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
@@ -81,7 +85,7 @@ structure. The modules in `src/taskli/`:
   `registry.ATTRIBUTES` and `cli.MODIFIER_FLAGS`. `TestModifierRegistryParity`
   checks it.
 - A new nullable field with a default needs no migration.
-- A command that changes files needs a `logic` function with `@undoable`, a
+- A command that changes files needs a `commands/` function with `@undoable`, a
   `ws: Workspace` first argument, and a `CommandResult` return, and a case in
   `TestUndo.test_restores_every_file`.
 - New domain errors subclass `TaskliError`; the CLI then handles them.

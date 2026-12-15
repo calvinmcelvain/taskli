@@ -1,14 +1,15 @@
 # Architecture
 
-`taskli` is a layered CLI over JSON files. `cli.py` parses, `logic.py` runs the
-command, `storage/` reads and writes, and `render.py` prints.
+`taskli` is a layered CLI over JSON files. `cli.py` parses, `commands/` runs the
+command on a `Workspace`, `storage/` reads and writes, and `render.py` prints.
 
 ## Rules
 
-1. **Layers.** `cli -> logic -> {render, storage} -> models -> leaves` (`clock`,
-   `env`, `exceptions`, `hierarchy`, `migrations`). Imports only point down.
-   `render` and `storage` don't import each other, `logic` never imports
-   `render`, and leaves import nothing from the package. Inside `storage/` the
+1. **Layers.** `cli -> commands -> workspace -> {render, storage} -> models ->
+   leaves` (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports
+   only point down. `render` and `storage` don't import each other,
+   `commands` and `workspace` never import `render`, and leaves import nothing
+   from the package. Inside `storage/` the
    order is `lists` and `trash`, then `config` and `ids`, then `documents`,
    `last_view`, and `undo`, then `files` and `lock`. Inside `models/` it is
    `trash`, then `lists`, then `tree`, then `config` and `query`, then
@@ -18,8 +19,8 @@ command, `storage/` reads and writes, and `render.py` prints.
    `os`, or `pathlib`. Leaves other than `env` and `clock` are pure.
    `lint-imports` checks the imports; the contracts in `pyproject.toml` are the
    source of truth.
-2. **Fast tab completion.** `cli.py` imports `logic`, `render`, `storage`, and
-   the pydantic models inside functions (`TYPE_CHECKING` imports are fine), so
+2. **Fast tab completion.** `cli.py` imports `commands`, `render`, `storage`,
+   and the pydantic models inside functions (`TYPE_CHECKING` imports are fine), so
    completion skips pydantic and rich. `TestColdImport` checks it.
 3. **Pure models.** `models/` holds data, validation, and value parsing: no I/O,
    printing, or argparse. `TaskliItem` methods change an item's status and
@@ -27,7 +28,7 @@ command, `storage/` reads and writes, and `render.py` prints.
    along with the ids and `modified_at` that follow from a move. They use the
    functions in `tree.py`; outside `models/`, only `walk_items` is called.
    Callers don't assign item fields or edit `items` or `children`. The model
-   doesn't allocate global ids; `logic` passes them in.
+   doesn't allocate global ids; the `Workspace` passes them in.
 4. **One owner for files.** `storage/` owns the contents of every project file,
    and every write goes through `files.atomic_write`. Only `Document` loads the
    config, lists, and trash into models, stamps their version, or migrates them;
@@ -38,18 +39,18 @@ command, `storage/` reads and writes, and `render.py` prints.
    `Workspace` also decides what a new list gets (its parents, color, and the
    default list); `storage/` only reads and writes the files.
 5. **One owner for output.** `render.py` prints everything except the `--delete`
-   prompt, which `cli` asks with `input()`. `logic` returns a `CommandResult` or
+   prompt, which `cli` asks with `input()`. A command returns a `CommandResult` or
    plain data and never prints. `cli` passes it to `render_*` functions and never
    calls `print`.
-6. **Locking and undo.** Every `logic` function that changes files is
-   `@undoable`: it takes the storage lock, loads the config, and passes the
+6. **Locking and undo.** Every `commands/` function that changes files is
+   `@undoable` (from `commands/_run.py`): it takes the storage lock, loads the config, and passes the
    command a `Workspace`, so the config is never older than the lock. It runs
    load to save, and is recorded for `--undo`. Only `undo` and `migrate` use
    plain `@locked`, since `undo` can restore the config and `migrate` runs on
    files that may not load. The lock isn't re-entrant: a decorated function
    never calls another, and `storage/` never takes the lock itself. The lock
    file is never deleted. Views take no lock, use a read-only `Workspace`, and
-   create no undo entry, except that `_load_pruned` locks to auto-prune with a
+   create no undo entry, except that `views._load_pruned` locks to auto-prune with a
    fresh `Workspace` and adds to the newest entry. A read-only `Workspace` may
    still create the missing default list, an empty file written without the
    lock, as loading it always did. Exempt:
@@ -62,7 +63,7 @@ command, `storage/` reads and writes, and `render.py` prints.
    deletes its entry last, so it can be rerun.
 8. **Ids.** Top-level ids are unique across lists and aren't reused, except after
    an undo or if the counter file is lost. Only `save_list`, `delete_list`,
-   `save_trash`, `logic.migrate`, and `apply_undo` write the counter. Subtask
+   `save_trash`, `commands.migrate`, and `apply_undo` write the counter. Subtask
    ids are positions, so within a root, sibling order is id order.
 9. **Explicit migrations.** Loading never upgrades an old file: it raises, and
    only `tk --migrate` rewrites it. Migration steps are frozen: they hard-code old
