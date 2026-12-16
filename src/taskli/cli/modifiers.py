@@ -333,6 +333,32 @@ SCOPE_FLAGS: tuple[Flag, ...] = (
             ),
         },
     ),
+    Flag(
+        names=("--before",),
+        dest="before",
+        kwargs={
+            "default": None,
+            "metavar": "ID",
+            "help": (
+                "With -a, add the new item just before item ID, in that"
+                " item's list and under its parent. With -e (one item only),"
+                " move the item to just before its sibling ID. Needs"
+                " default_sort manual."
+            ),
+        },
+    ),
+    Flag(
+        names=("--after",),
+        dest="after",
+        kwargs={
+            "default": None,
+            "metavar": "ID",
+            "help": (
+                "Like --before, but just after item ID. Needs default_sort"
+                " manual."
+            ),
+        },
+    ),
 )
 
 

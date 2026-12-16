@@ -55,8 +55,15 @@ def _run_add(args: Namespace, config: "Config") -> "CommandResult | None":
     from ..commands.add import NewItem, add
 
     shared, *own = args.bound
+    # _check_add rejects an empty id, so truthiness is safe here.
     items = [
-        NewItem(" ".join(words), _modifier_values(ADD.name, part), part.under)
+        NewItem(
+            " ".join(words),
+            _modifier_values(ADD.name, part),
+            part.under,
+            part.before or part.after,
+            bool(part.after),
+        )
         for words, part in zip(args.add, own, strict=True)
     ]
 
@@ -65,7 +72,40 @@ def _run_add(args: Namespace, config: "Config") -> "CommandResult | None":
         items,
         _modifier_values(ADD.name, shared),
         parent_id=shared.under,
+        anchor=shared.before or shared.after,
+        after=bool(shared.after),
     )
+
+
+def _check_anchor(
+    before: str | None, after: str | None, parser: ArgumentParser
+) -> None:
+    # not truthiness checks: --before "" must reach _check_ids, not vanish.
+    if before is not None and after is not None:
+        parser.error("--before and --after cannot both be given.")
+
+    return _check_ids([i for i in (before, after) if i is not None], parser)
+
+
+def _check_add(args: Namespace, parser: ArgumentParser) -> None:
+    shared, *own = args.bound
+    for part in (shared, *own):
+        _check_anchor(part.before, part.after, parser)
+
+    for part in own:
+        # an item's own anchor replaces the shared one.
+        placed = (
+            part
+            if part.before is not None or part.after is not None
+            else shared
+        )
+        under = part.under if part.under is not None else shared.under
+        if under is not None and (
+            placed.before is not None or placed.after is not None
+        ):
+            parser.error("--under cannot be combined with --before/--after.")
+
+    return None
 
 
 def _run_status(args: Namespace, config: "Config") -> "CommandResult | None":
@@ -115,6 +155,8 @@ def _run_edit(args: Namespace, config: "Config") -> "CommandResult | None":
         args.edit,
         _modifier_values(EDIT.name, args),
         parent_id=args.under,
+        anchor=args.before or args.after,
+        after=bool(args.after),
     )
 
 
@@ -130,6 +172,13 @@ def _check_edit(args: Namespace, parser: ArgumentParser) -> None:
             parser.error("-t/--text takes a single id.")
         if args.under is not None:
             parser.error("--under takes a single id.")
+
+    _check_anchor(args.before, args.after, parser)
+    if args.before is not None or args.after is not None:
+        if args.under is not None:
+            parser.error("--under cannot be combined with --before/--after.")
+        if len(args.edit) > 1:
+            parser.error("--before/--after take a single id.")
 
     return None
 
@@ -212,8 +261,19 @@ ADD = Command(
         ),
     ),
     modifiers=frozenset(
-        {"priority", "tag", "due", "start", "every", "desc", "under"}
+        {
+            "priority",
+            "tag",
+            "due",
+            "start",
+            "every",
+            "desc",
+            "under",
+            "before",
+            "after",
+        }
     ),
+    check=_check_add,
     output=after_change,
 )
 
@@ -299,6 +359,8 @@ EDIT = Command(
             "every",
             "desc",
             "under",
+            "before",
+            "after",
         }
     ),
     check=_check_edit,

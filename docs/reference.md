@@ -62,6 +62,8 @@ Modifiers layer on top of an action.
 | `-t, --text TEXT` | New text for `-e` (single id only). |
 | `--desc TEXT` | Set a description on `-a`/`-e`. On `-e`, `none`, `""`, or a bare `--desc` clears it (on `-a` it adds the item without one, or drops a shared description). |
 | `--under ID` | With `-a`: nest the new item under item `ID`, in that item's list if you give no `LIST`. With `-e` (single id only): nest the item under item `ID`, moving it to that item's list if needed; `--under ""` moves it to the top level. With a `LIST`, `ID` must be in it. With several `-a`, it nests every item only when it comes before the first `-a`. See [subtasks](tasks.md#subtasks). |
+| `--before ID` | Place the item just above item `ID`. Needs `default_sort manual`, else exit 1. With `-a`: goes in `ID`'s list and under its parent, so `LIST` can be omitted; can't combine with `--under`. With `-e` (single id only): `ID` must be a sibling; can't combine with `--under`. Moving a subtask renumbers its siblings. See [manual order](tasks.md#manual-order). |
+| `--after ID` | Like `--before`, but places the item just below item `ID`. Can't combine with `--before`. |
 | `--all` | Default view or `--prune`: include sublists (or every list when no `LIST`). |
 
 A modifier that doesn't apply to the chosen action is an argument error
@@ -85,6 +87,8 @@ and tagged `home`, and is due tomorrow.
   `work` and `urgent`.
 - `--under` binds the same way. `tk --under 5 -a "Cut branch" -a "Tag build"`
   nests both items under 5. With `--under 5` last, only `Tag build` is nested.
+- `--before` and `--after` bind the same way. With several `-a` after
+  `--after 5`, the items follow 5 in `-a` order.
 - A clear value (`--due none`, `--start none`, `--every none`,
   `--desc none`) after an `-a` drops the shared value for that item.
 - Two `--due` in the same spot are an error (exit 2), also when both come before
@@ -184,8 +188,9 @@ tk -e 6 7.1 8 -p high --add-tag urgent
 ```
 
 When `-e` gets only one id and it's missing, that's an error rather than a
-warning: nothing is saved and the call exits `1`. `-t` and `--under` take a
-single id, so giving either with several is an argument error (exit 2).
+warning: nothing is saved and the call exits `1`. `-t`, `--under`,
+`--before`, and `--after` take a single id, so giving any of them with several
+is an argument error (exit 2).
 
 ## Item ids
 
@@ -240,5 +245,5 @@ a new id and resets them all to not started. See
 | Code | Meaning |
 |---|---|
 | `0` | Success, including when `-e --under` moved the item to another list. |
-| `1` | A domain error (missing list or item, an id that more than one item has, invalid value, outdated schema), another command was still changing your lists after a 10-second wait, any id or trash number in a batch failed, or `--undo` had nothing to undo, refused to overwrite a later change, or couldn't finish. |
+| `1` | A domain error (missing list or item, an id that more than one item has, invalid value, `--before`/`--after` without `default_sort manual`, outdated schema), another command was still changing your lists after a 10-second wait, any id or trash number in a batch failed, or `--undo` had nothing to undo, refused to overwrite a later change, or couldn't finish. |
 | `2` | Invalid command line (unknown flag, modifier not valid for the action, `LIST` given with `--undo`). |

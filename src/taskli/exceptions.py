@@ -14,6 +14,7 @@ __all__ = [
     "InvalidConfigValueError",
     "InvalidModifierValueError",
     "InvalidReparentError",
+    "InvalidPlacementError",
     "UnknownViewError",
     "InvalidViewNameError",
     "CorruptedConfigFileError",
@@ -80,6 +81,10 @@ class InvalidModifierValueError(TaskliError):
 
 class InvalidReparentError(TaskliError):
     """Raised when re-nesting an item under itself or its own descendant."""
+
+
+class InvalidPlacementError(TaskliError):
+    """Raised when --before or --after can't place an item."""
 
 
 class UnknownViewError(TaskliError):

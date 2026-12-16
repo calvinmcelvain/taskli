@@ -277,6 +277,9 @@ class TestSort:
         with pytest.raises(InvalidConfigValueError):
             Sort(attr_key)
 
+    def test_from_default_sort_manual_is_none(self):
+        assert Sort.from_default_sort("manual") is None
+
     def test_from_default_sort_rejects_unknown_value(self):
         with pytest.raises(InvalidConfigValueError):
             Sort.from_default_sort("bogus")

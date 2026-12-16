@@ -19,7 +19,7 @@ from ..exceptions import (
 )
 from .attributes import Color, Priority, is_clear_token
 from .dates import MAX_AGENDA_DAYS, parse_agenda_window
-from .registry import sortable
+from .registry import MANUAL_SORT, sortable
 
 __all__ = ["AfterChange", "Config", "SortBy", "Delimters"]
 
@@ -59,7 +59,7 @@ class Config(BaseModel):
     @field_validator("default_sort")
     @classmethod
     def _validate_default_sort(cls, value: str) -> str:
-        if value not in sortable():
+        if value != MANUAL_SORT and value not in sortable():
             raise ValueError(
                 f"'{value}' is not a valid value for 'default_sort'."
             )

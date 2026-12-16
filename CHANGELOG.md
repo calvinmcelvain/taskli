@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--every` repeats a task. `tk work -a "Water plants" --every week` adds the
   next one when you mark it done (`day`, `week`, a weekday, `N days`, or
   `N weeks`). `--every none` stops it.
+- `default_sort manual` keeps items in the order you give them. `--before ID`
+  and `--after ID` on `-a` and `-e` place an item next to another one, and
+  fail unless `default_sort` is `manual`. Switching to another sort overwrites
+  the order.
 
 ### Fixed
 

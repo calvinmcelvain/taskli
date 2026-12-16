@@ -6,13 +6,18 @@ from taskli.commands.lists import delete_confirmed, new_list
 from taskli.commands.prune import prune
 from taskli.commands.result import Change, CommandResult
 from taskli.commands.status import batch_actions
-from taskli.exceptions import InvalidModifierValueError, ItemNotFoundError
+from taskli.exceptions import (
+    InvalidModifierValueError,
+    InvalidPlacementError,
+    ItemNotFoundError,
+    ListNotFoundError,
+)
 from taskli.models.attributes import Color, Priority
 from taskli.models.lists import TaskliList
 from taskli.storage.config import save_config
 from taskli.storage.lists import load_list
 from taskli.storage.trash import trash_file_path
-from utils import file_contents, ids_and_texts
+from utils import file_contents, ids_and_texts, item_texts
 
 
 class TestAdd:
@@ -183,6 +188,133 @@ class TestAdd:
 
         with pytest.raises(ItemNotFoundError, match="no item with id 9\\.$"):
             add(None, ["child"], {}, parent_id="9")
+
+        assert file_contents(taskli_env) == before
+
+
+class TestAddPlacement:
+    def test_before_anchor_takes_new_global_id(
+        self, taskli_env, config, manual
+    ):
+        add("work", ["a", "b", "c"], {})
+
+        result = add("work", ["x"], {}, anchor="2")
+
+        assert [c.summary for c in result.changes] == ["added #4 x (work)"]
+        assert item_texts(taskli_env, "work") == ["a", "x", "b", "c"]
+
+    def test_after_anchor(self, taskli_env, config, manual):
+        add("work", ["a", "b", "c"], {})
+
+        add("work", ["x"], {}, anchor="3", after=True)
+
+        assert item_texts(taskli_env, "work") == ["a", "b", "c", "x"]
+
+    def test_before_first_item(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        add("work", ["x"], {}, anchor="1")
+
+        assert item_texts(taskli_env, "work") == ["x", "a", "b"]
+
+    def test_subtask_anchor_places_subtask(self, taskli_env, config, manual):
+        add("work", ["p"], {})
+        add("work", ["a", "b"], {}, parent_id="1")
+
+        result = add("work", ["x"], {}, anchor="1.1", after=True)
+
+        assert [c.summary for c in result.changes] == ["added #1.2 x (work)"]
+        [parent] = load_list(taskli_env, "work").items
+        assert [(c.id, c.text) for c in parent.children] == [
+            ("1.1", "a"),
+            ("1.2", "x"),
+            ("1.3", "b"),
+        ]
+
+    def test_anchor_finds_list(self, taskli_env, config, manual):
+        add("work", ["a"], {})
+        add("home", ["b"], {})
+
+        result = add(None, ["x"], {}, anchor="2")
+
+        assert [c.summary for c in result.changes] == ["added #3 x (home)"]
+        assert item_texts(taskli_env, "home") == ["x", "b"]
+        assert item_texts(taskli_env, "work") == ["a"]
+
+    def test_shared_after_keeps_order(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        add("work", ["x", "y", "z"], {}, anchor="1", after=True)
+
+        assert item_texts(taskli_env, "work") == ["a", "x", "y", "z", "b"]
+
+    def test_shared_before_keeps_order(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        add("work", ["x", "y"], {}, anchor="2")
+
+        assert item_texts(taskli_env, "work") == ["a", "x", "y", "b"]
+
+    def test_own_anchor_replaces_shared(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        add(
+            "work",
+            [NewItem("x", {}, anchor="2"), NewItem("y", {})],
+            {},
+            anchor="1",
+            after=True,
+        )
+
+        assert item_texts(taskli_env, "work") == ["a", "y", "x", "b"]
+
+    def test_unanchored_item_appends(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        add(
+            "work",
+            [NewItem("x", {}, anchor="2"), NewItem("y", {})],
+            {},
+        )
+
+        assert item_texts(taskli_env, "work") == ["a", "x", "b", "y"]
+
+    def test_order_survives_save_and_load(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+        add("work", ["x"], {}, anchor="2")
+
+        result = add("work", ["y"], {})
+
+        assert [c.summary for c in result.changes] == ["added #4 y (work)"]
+        assert item_texts(taskli_env, "work") == ["a", "x", "b", "y"]
+
+    def test_needs_manual_sort(self, taskli_env, config):
+        add("work", ["a"], {})
+        before = file_contents(taskli_env)
+
+        with pytest.raises(InvalidPlacementError, match="default_sort manual"):
+            add("fresh", ["x"], {}, anchor="1")
+
+        assert file_contents(taskli_env) == before
+
+    def test_missing_anchor_leaves_files_unchanged(
+        self, taskli_env, config, manual
+    ):
+        add("work", ["a"], {})
+        before = file_contents(taskli_env)
+
+        with pytest.raises(ItemNotFoundError, match="no item with id 9"):
+            add(None, ["x"], {}, anchor="9")
+
+        assert file_contents(taskli_env) == before
+
+    def test_anchor_in_new_list_creates_no_list(
+        self, taskli_env, config, manual
+    ):
+        before = file_contents(taskli_env)
+
+        with pytest.raises(ListNotFoundError):
+            add("fresh", ["x"], {}, anchor="9")
 
         assert file_contents(taskli_env) == before
 

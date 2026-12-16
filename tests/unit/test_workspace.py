@@ -403,6 +403,44 @@ class TestResortAll:
         assert [item.text for item in reloaded.items] == ["high", "low"]
 
 
+class TestManualSort:
+    def test_resort_all_keeps_order(self, ws, taskli_env):
+        ws.config.default_sort = "manual"
+        task_list = create_list(taskli_env, "work")
+        add_item(task_list, "low", priority=Priority.LOW)
+        add_item(task_list, "high", priority=Priority.HIGH)
+        save_list(taskli_env, task_list)
+
+        ws.resort_all()
+
+        reloaded = load_list(taskli_env, "work")
+        assert [item.text for item in reloaded.items] == ["low", "high"]
+
+    def test_resort_keeps_order(self, ws, taskli_env):
+        ws.config.default_sort = "manual"
+        task_list = create_list(taskli_env, "work")
+        add_item(task_list, "low", priority=Priority.LOW)
+        add_item(task_list, "high", priority=Priority.HIGH)
+
+        ws.resort(task_list)
+
+        assert [item.text for item in task_list.items] == ["low", "high"]
+
+    def test_switching_back_keeps_stored_order(self, ws, taskli_env):
+        task_list = create_list(taskli_env, "work")
+        add_item(task_list, "low", priority=Priority.LOW)
+        add_item(task_list, "high", priority=Priority.HIGH)
+        save_list(taskli_env, task_list)
+        ws.config.default_sort = "priority"
+        ws.resort_all()
+
+        ws.config.default_sort = "manual"
+        ws.resort_all()
+
+        reloaded = load_list(taskli_env, "work")
+        assert [item.text for item in reloaded.items] == ["high", "low"]
+
+
 class TestRename:
     def test_moves_list_and_returns_pairs(self, ws, taskli_env):
         task_list = create_list(taskli_env, "work")

@@ -3,7 +3,11 @@
 from typing import cast
 
 from .. import clock
-from ..exceptions import InvalidModifierValueError, TaskliError
+from ..exceptions import (
+    InvalidModifierValueError,
+    InvalidPlacementError,
+    TaskliError,
+)
 from ..models import registry
 from ..models.items import TaskliItem
 from ..models.lists import TaskliList
@@ -44,6 +48,18 @@ def per_item(typed: dict[str, object]) -> dict[str, object]:
         key: list(value) if isinstance(value, list) else value
         for key, value in typed.items()
     }
+
+
+def require_manual(ws: Workspace) -> None:
+    """Raise unless default_sort is manual, which --before/--after need."""
+
+    if ws.config.default_sort != registry.MANUAL_SORT:
+        raise InvalidPlacementError(
+            "--before/--after need default_sort manual; run "
+            "'tk --config default_sort manual'."
+        )
+
+    return None
 
 
 def touched_lists(resolved: list[Found]) -> list[TaskliList]:
