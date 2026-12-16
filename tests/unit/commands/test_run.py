@@ -104,7 +104,9 @@ class TestLocking:
             "agenda",
             "all_views",
             "check_reminders",
+            "current_items",
             "delete_prompt",
+            "display_settings",
             "find",
             "has_any_lists",
             "item_details",
@@ -113,6 +115,7 @@ class TestLocking:
             "list_view",
             "list_views",
             "storage_path",
+            "storage_signature",
             "trash_entries",
             "view_flags",
         }

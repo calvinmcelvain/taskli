@@ -1,7 +1,10 @@
 """The command table, the argparse parser, and command validation."""
 
 import argparse
+import contextlib
+import io
 import shlex
+from typing import TYPE_CHECKING
 
 from ..__version__ import __version__
 from .command import (
@@ -12,6 +15,7 @@ from .command import (
     Command,
     Flag,
     Group,
+    list_name,
 )
 from .config import CONFIG
 from .history_commands import RESTORE, TRASH, UNDO
@@ -25,7 +29,12 @@ from .modifiers import (
     join_modifiers,
 )
 from .saved_views import DROP_VIEW, SAVE_VIEW, VIEW_FLAGS, VIEWS
-from .view_commands import AGENDA, FIND, VIEW
+from .ui_commands import UI
+from .view_commands import AGENDA, FIND, VIEW, view_filter
+
+if TYPE_CHECKING:
+    from ..models.config import Config
+    from ..tui.state import ViewSpec
 
 # the order is the --help order. COLOR comes after the other list commands
 # because --new also takes --color.
@@ -38,6 +47,7 @@ COMMANDS: tuple[Command, ...] = (
     MIGRATE,
     AGENDA,
     FIND,
+    UI,
     TRASH,
     RESTORE,
     UNDO,
@@ -148,6 +158,19 @@ def _view_name(args: argparse.Namespace) -> str:
     return ""
 
 
+def _parse_saved_view(
+    parser: argparse.ArgumentParser, name: str
+) -> argparse.Namespace:
+    from ..commands.saved_views import view_flags
+
+    stored = parser.parse_args(shlex.split(view_flags(name)))
+    join_modifiers(parser, stored)
+    if _view_name(stored):
+        parser.error(f"saved view '{name}' can't use another view.")
+
+    return stored
+
+
 def expand_view(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> argparse.Namespace:
@@ -158,13 +181,7 @@ def expand_view(
     if args.view and args.list and args.list.startswith("@"):
         parser.error("give one saved view, not --view and @NAME.")
 
-    from ..commands.saved_views import view_flags
-
-    stored = parser.parse_args(shlex.split(view_flags(name)))
-    join_modifiers(parser, stored)
-    if _view_name(stored):
-        parser.error(f"saved view '{name}' can't use another view.")
-
+    stored = _parse_saved_view(parser, name)
     merged = argparse.Namespace(**vars(stored))
     merged.viewed = True
     for dest, value in vars(args).items():
@@ -183,6 +200,40 @@ def expand_view(
             setattr(merged, dest, value)
 
     return merged
+
+
+def saved_view_spec(
+    parser: argparse.ArgumentParser, name: str, config: "Config"
+) -> "ViewSpec":
+    from ..exceptions import UnsupportedViewError
+    from ..tui.state import ViewSpec
+
+    # parser.error prints usage and exits; the TUI needs a catchable error.
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            stored = _parse_saved_view(parser, name)
+            command = resolve_command(stored)
+    except SystemExit:
+        raise UnsupportedViewError(name) from None
+
+    if command is AGENDA:
+        return ViewSpec("agenda", window=stored.agenda or None)
+    if command is FIND:
+        return ViewSpec("find", text=stored.find)
+    if command is not VIEW:
+        raise UnsupportedViewError(name)
+
+    item_filter = view_filter(stored)
+    if not stored.list and stored.all:
+        return ViewSpec("all", item_filter=item_filter, planned=stored.planned)
+
+    return ViewSpec(
+        "list",
+        list_name=list_name(stored, config),
+        item_filter=item_filter,
+        planned=stored.planned,
+        include_descendants=stored.all,
+    )
 
 
 def resolve_command(args: argparse.Namespace) -> Command:

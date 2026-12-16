@@ -11,6 +11,7 @@ from .attributes import is_clear_token
 __all__ = [
     "MAX_AGENDA_DAYS",
     "MAX_RECURRENCE_DAYS",
+    "format_date",
     "midnight",
     "next_due",
     "parse_agenda_window",
@@ -78,6 +79,12 @@ def midnight(value: date) -> datetime:
     """Return midnight of ``value``'s day; a datetime's time is dropped."""
 
     return datetime(value.year, value.month, value.day)
+
+
+def format_date(value: date) -> str:
+    """Return ``value`` in the MM-DD-YYYY form ``parse_due_date`` reads."""
+
+    return value.strftime("%m-%d-%Y")
 
 
 def _next_occurrence(month: int, day: int) -> date | None:

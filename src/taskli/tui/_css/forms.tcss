@@ -1,0 +1,77 @@
+/* Item form */
+ItemForm { align: center middle; }
+ItemForm #dialog {
+    width: 72;
+    height: auto;
+    max-height: 95%;
+    border: thick $accent;
+    background: $surface;
+    padding: 0 1;
+}
+ItemForm #title { text-style: bold; }
+ItemForm #fields { height: auto; }
+ItemForm TextArea { height: 5; }
+ItemForm #error { color: $error; height: auto; }
+ItemForm #hint { color: $text-muted; }
+
+/* Name form */
+NameForm { align: center middle; }
+NameForm #dialog {
+    width: 60;
+    height: auto;
+    border: thick $accent;
+    background: $surface;
+    padding: 0 1;
+}
+NameForm #title { text-style: bold; }
+NameForm #error { color: $error; height: auto; }
+
+/* Filter form */
+FilterForm { align: center middle; }
+FilterForm #dialog {
+    width: 64;
+    height: auto;
+    border: thick $accent;
+    background: $surface;
+    padding: 0 1;
+}
+FilterForm #title { text-style: bold; }
+FilterForm #error { color: $error; height: auto; }
+FilterForm #hint { color: $text-muted; }
+
+/* List picker */
+ListPicker { align: center middle; }
+ListPicker #dialog {
+    width: 60;
+    height: auto;
+    max-height: 80%;
+    border: thick $accent;
+    background: $surface;
+    padding: 0 1;
+}
+ListPicker #title { text-style: bold; }
+ListPicker OptionList { height: auto; max-height: 15; }
+
+/* Confirm dialog */
+ConfirmDialog { align: center middle; }
+ConfirmDialog #dialog {
+    width: 60;
+    height: auto;
+    border: thick $warning;
+    background: $surface;
+    padding: 0 1;
+}
+ConfirmDialog #hint { color: $text-muted; }
+
+/* Color picker */
+ColorPicker { align: center middle; }
+ColorPicker #dialog {
+    width: 30;
+    height: auto;
+    max-height: 95%;
+    border: thick $accent;
+    background: $surface;
+    padding: 0 1;
+}
+ColorPicker #title { text-style: bold; }
+ColorPicker OptionList { height: auto; }

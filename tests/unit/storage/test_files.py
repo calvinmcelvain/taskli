@@ -3,10 +3,43 @@ import os
 
 import pytest
 
+from taskli.env import LAST_VIEW_FILE_NAME, LOCK_FILE_NAME
 from taskli.models.config import Config
 from taskli.storage.config import config_file_path, save_config
+from taskli.storage.files import change_signature
 from taskli.storage.lists import list_file_path, load_list, save_list
 from utils import add_item, create_list
+
+
+class TestChangeSignature:
+    def test_lists_each_file_by_name_with_its_size(self, tmp_path):
+        create_list(tmp_path, "work")
+        size = list_file_path(tmp_path, "work").stat().st_size
+
+        state = change_signature(tmp_path)
+
+        assert state["work.json"][1] == size
+
+    def test_changes_when_a_list_is_saved(self, tmp_path):
+        task_list = create_list(tmp_path, "work")
+        before = change_signature(tmp_path)
+
+        add_item(task_list, "task")
+        save_list(tmp_path, task_list)
+
+        assert change_signature(tmp_path) != before
+
+    def test_skips_files_that_change_without_the_lists(self, tmp_path):
+        (tmp_path / LOCK_FILE_NAME).write_text("")
+        (tmp_path / LAST_VIEW_FILE_NAME).write_text("{}")
+        (tmp_path / ".taskli-abc.tmp").write_text("")
+
+        assert change_signature(tmp_path) == {}
+
+    def test_skips_folders(self, tmp_path):
+        (tmp_path / ".undo").mkdir()
+
+        assert change_signature(tmp_path) == {}
 
 
 class TestAtomicWrite:

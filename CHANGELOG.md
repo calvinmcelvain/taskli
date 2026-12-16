@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `--after ID` on `-a` and `-e` place an item next to another one, and
   fail unless `default_sort` is `manual`. Switching to another sort overwrites
   the order.
+- `tk --ui [LIST]` opens a full-screen terminal UI with a list sidebar, a task
+  tree, and a details pane, plus Agenda and Trash tabs. One keypress marks
+  tasks done, edits, moves, reorders, or removes them, and `ctrl+z` undoes.
+  Install it with the `tui` extra (`uv tool install 'taskli-cli[tui]'`);
+  without it, `tk --ui` prints that hint and exits 1. See
+  [the guide](docs/tui.md).
 
 ### Fixed
 

@@ -1,0 +1,58 @@
+/* App shell */
+TabbedContent, ContentSwitcher, TabPane {
+    height: 1fr;
+}
+TabPane {
+    padding: 0;
+}
+
+/* Tasks tab */
+TasksTab {
+    height: 1fr;
+}
+TasksTab #task-pane {
+    width: 1fr;
+}
+TasksTab #task-footer {
+    height: auto;
+    padding: 0 1;
+}
+
+/* Sidebar */
+Sidebar {
+    width: 24;
+    border: round $panel;
+    &:focus {
+        border: round $accent;
+    }
+}
+
+/* Agenda tab */
+AgendaTab {
+    height: 1fr;
+}
+
+/* Trash tab */
+TrashTab {
+    height: 1fr;
+}
+
+/* Task tree */
+TaskTree, TrashTree {
+    width: 1fr;
+    height: 1fr;
+    border: round $panel;
+    &:focus {
+        border: round $accent;
+    }
+}
+
+/* Details pane */
+Details {
+    width: 44;
+    border: round $panel;
+    padding: 0 1;
+    &:focus {
+        border: round $accent;
+    }
+}

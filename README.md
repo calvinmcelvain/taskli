@@ -222,6 +222,7 @@ Every flag and rule lives in the [full reference](https://github.com/calvinmcelv
 - [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md): priorities, tags, due and start dates, descriptions, subtasks
 - [Lists and sublists](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md): nesting, colors, moving, cascading delete and rename, the trash, undo
 - [Configuration](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md): every setting
+- [Terminal UI](https://github.com/calvinmcelvain/taskli/blob/main/docs/tui.md): `tk --ui`, a full-screen browser (needs the `tui` extra)
 - [Tab completion](https://github.com/calvinmcelvain/taskli/blob/main/docs/completion.md): bash, zsh, PowerShell
 - [Stability](https://github.com/calvinmcelvain/taskli/blob/main/docs/stability.md): what stays compatible across 1.x
 - [Changelog](https://github.com/calvinmcelvain/taskli/blob/main/CHANGELOG.md)

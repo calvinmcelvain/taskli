@@ -5,6 +5,7 @@ import pytest
 from taskli.exceptions import InvalidModifierValueError
 from taskli.models.dates import (
     DUE_DATE_KEYWORDS,
+    format_date,
     next_due,
     parse_agenda_window,
     parse_due_date,
@@ -16,6 +17,16 @@ from utils import freeze_today
 @pytest.fixture(autouse=True)
 def fixed_today(monkeypatch):
     freeze_today(monkeypatch, date(2026, 3, 10))
+
+
+class TestFormatDate:
+    def test_uses_the_month_day_year_form(self):
+        assert format_date(datetime(2026, 3, 5)) == "03-05-2026"
+
+    def test_round_trips_through_parse_due_date(self):
+        value = datetime(2027, 12, 20)
+
+        assert parse_due_date(format_date(value)) == value
 
 
 class TestParseDueDate:

@@ -1,0 +1,576 @@
+"""The trees of tasks: grouped by list, by agenda section, and the trash."""
+
+from typing import NamedTuple
+
+from textual.binding import Binding
+from textual.content import Content
+from textual.message import Message
+from textual.widgets import Tree
+from textual.widgets.tree import TreeNode
+
+from ..models.items import TaskliItem
+from ..models.lists import TaskliList
+from ..models.trash import TrashEntry
+from ..models.tree import walk_items
+from .state import (
+    Key,
+    Shown,
+    ShownEntry,
+    keep_marks,
+    remember_cursor,
+    restore_cursor,
+    root_id_of,
+    toggle_mark,
+)
+from .style import item_label, list_label, rich_text
+
+Section = tuple[str, list[tuple[str, TaskliItem]]]
+
+
+class Row(NamedTuple):
+    """What a tree node holds: a list's name, and an item or its header."""
+
+    list_name: str
+    item: TaskliItem | None
+
+
+class TaskTree(Tree[Row]):
+    """Items as a tree, with marks, and done items that can be hidden."""
+
+    BINDINGS = [
+        Binding("space", "mark", "Mark"),
+        Binding("H", "toggle_done", "Hide done"),
+        Binding("P", "toggle_planned", "Planned"),
+        Binding("j", "cursor_down", "Down", show=False),
+        Binding("k", "cursor_up", "Up", show=False),
+        Binding("h,left", "collapse", "Collapse", show=False),
+        Binding("l,right", "expand", "Expand", show=False),
+    ]
+
+    class RowChanged(Message):
+        def __init__(self, row: Row | None) -> None:
+            super().__init__()
+            self.row = row
+
+    class PlannedToggled(Message):
+        pass
+
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__("tasks", id=id)
+        self.set_reactive(Tree.show_root, False)
+        self.set_reactive(Tree.guide_depth, 3)
+        self.hide_done = False
+        self.marks: set[Key] = set()
+        # the text each mark was made on, which a later change must match.
+        self._mark_texts: dict[Key, str] = {}
+        self._groups: list[list[TaskliList]] = []
+        self._headers = False
+        self._delimiter = "."
+        self._collapsed: set[Key] = set()
+        self._filter_note = ""
+
+    def load(
+        self,
+        groups: list[list[TaskliList]],
+        *,
+        headers: bool,
+        delimiter: str,
+        keep_cursor: bool,
+    ) -> None:
+        """Show list groups, keeping the marks whose task is unchanged."""
+
+        self._groups = groups
+        self._headers = headers
+        self._delimiter = delimiter
+        self._rebuild(keep_cursor=keep_cursor)
+
+    def cursor_row(self) -> Row | None:
+        """Return the row under the cursor, or None."""
+
+        node = self._cursor()
+
+        return node.data if node is not None else None
+
+    def labels(self, *, nested: bool = True) -> list[str]:
+        """Return each row's text in order, or just the top level's."""
+
+        found: list[str] = []
+
+        def walk(node: TreeNode[Row]) -> None:
+            for child in node.children:
+                found.append(str(child.label))
+                if nested:
+                    walk(child)
+
+        walk(self.root)
+
+        return found
+
+    def marked_or_cursor(self) -> list[Shown]:
+        """Return the marked items, or the cursor's item when none are."""
+
+        if self.marks:
+            return [
+                (
+                    row.list_name,
+                    row.item.id,
+                    self._mark_texts.get(
+                        (row.list_name, row.item.id), row.item.text
+                    ),
+                )
+                for row in self._all_rows()
+                if row.item is not None
+                and (row.list_name, row.item.id) in self.marks
+            ]
+        row = self.cursor_row()
+        if row is None or row.item is None:
+            return []
+
+        return [(row.list_name, row.item.id, row.item.text)]
+
+    def cursor_siblings(self) -> list[str]:
+        """Return the ids on screen beside the cursor's, in order."""
+
+        node = self._cursor()
+        if node is None or node.parent is None:
+            return []
+
+        return [
+            child.data.item.id
+            for child in node.parent.children
+            if child.data is not None and child.data.item is not None
+        ]
+
+    def set_filter_note(self, note: str) -> None:
+        """Show a note about the filter in the border."""
+
+        self._filter_note = note
+        self._show_subtitle()
+
+    def select_item(self, list_name: str, item_id: str) -> bool:
+        """Move the cursor to an item, opening the nodes above it."""
+
+        node = self._find(self.root, (list_name, item_id))
+        if node is None:
+            return False
+        parent = node.parent
+        while parent is not None and not parent.is_root:
+            if parent.is_collapsed:
+                parent.expand()
+            parent = parent.parent
+        # builds the lines, which gives each node its row.
+        self.get_node_at_line(0)
+        self.move_cursor(node)
+
+        return True
+
+    def action_mark(self) -> None:
+        node = self._cursor()
+        row = node.data if node is not None else None
+        if node is None or row is None or row.item is None:
+            return
+        had_marks = bool(self.marks)
+        toggle_mark(
+            self.marks,
+            self._mark_texts,
+            (row.list_name, row.item.id),
+            row.item.text,
+        )
+        if bool(self.marks) == had_marks:
+            node.set_label(rich_text(self._label_for(row.list_name, row.item)))
+        else:
+            # the first and last mark add or drop the gutter on every row.
+            self._rebuild(keep_cursor=True)
+
+    def action_toggle_done(self) -> None:
+        self.hide_done = not self.hide_done
+        self._show_subtitle()
+        self._rebuild(keep_cursor=True)
+
+    def action_toggle_planned(self) -> None:
+        self.post_message(self.PlannedToggled())
+
+    def action_collapse(self) -> None:
+        node = self._cursor()
+        if node is None:
+            return
+        if node.allow_expand and node.is_expanded:
+            node.collapse()
+        elif node.parent is not None and not node.parent.is_root:
+            self.move_cursor(node.parent)
+
+    def action_expand(self) -> None:
+        node = self._cursor()
+        if node is not None and node.allow_expand and node.is_collapsed:
+            node.expand()
+
+    def on_tree_node_highlighted(
+        self, event: Tree.NodeHighlighted[Row]
+    ) -> None:
+        event.stop()
+        self.post_message(self.RowChanged(event.node.data))
+
+    def on_tree_node_collapsed(self, event: Tree.NodeCollapsed[Row]) -> None:
+        event.stop()
+        key = self._key(event.node)
+        if key is not None:
+            self._collapsed.add(key)
+
+    def on_tree_node_expanded(self, event: Tree.NodeExpanded[Row]) -> None:
+        event.stop()
+        key = self._key(event.node)
+        if key is not None:
+            self._collapsed.discard(key)
+
+    def _gutter(self, key: Key) -> str:
+        if not self.marks:
+            return ""
+
+        return "✓ " if key in self.marks else "  "
+
+    def _label_for(self, list_name: str, item: TaskliItem) -> Content:
+        return item_label(item, gutter=self._gutter((list_name, item.id)))
+
+    def _show_subtitle(self) -> None:
+        notes = ["done hidden" if self.hide_done else "", self._filter_note]
+        self.border_subtitle = " · ".join(note for note in notes if note)
+
+    def _cursor(self) -> TreeNode[Row] | None:
+        if self.cursor_line < 0:
+            return None
+
+        return self.get_node_at_line(self.cursor_line)
+
+    def _rows(self) -> list[Row]:
+        """Return the rows on screen, top to bottom."""
+
+        rows: list[Row] = []
+        for line in range(self.last_line + 1):
+            node = self.get_node_at_line(line)
+            if node is not None and node.data is not None:
+                rows.append(node.data)
+
+        return rows
+
+    def _all_rows(self) -> list[Row]:
+        """Return every row in display order, under collapsed nodes too."""
+
+        rows: list[Row] = []
+
+        def walk(node: TreeNode[Row]) -> None:
+            for child in node.children:
+                if child.data is not None:
+                    rows.append(child.data)
+                walk(child)
+
+        walk(self.root)
+
+        return rows
+
+    def _root_ids(self) -> list[str | None]:
+        return [
+            root_id_of(row.item.id) if row.item is not None else None
+            for row in self._rows()
+        ]
+
+    @staticmethod
+    def _key(node: TreeNode[Row]) -> Key | None:
+        row = node.data
+        if row is None or row.item is None:
+            return None
+
+        return (row.list_name, row.item.id)
+
+    def _find(self, node: TreeNode[Row], key: Key) -> TreeNode[Row] | None:
+        for child in node.children:
+            if self._key(child) == key:
+                return child
+            found = self._find(child, key)
+            if found is not None:
+                return found
+
+        return None
+
+    def _rebuild(self, *, keep_cursor: bool) -> None:
+        # one message once the cursor has settled, not one per highlight.
+        with self.prevent(Tree.NodeHighlighted):
+            self._refill(keep_cursor=keep_cursor)
+        self.post_message(self.RowChanged(self.cursor_row()))
+
+    def _refill(self, *, keep_cursor: bool) -> None:
+        # the line count of the old tree is only known before `clear`.
+        cursor = (
+            remember_cursor(self.cursor_line, self._root_ids())
+            if keep_cursor
+            else None
+        )
+        self.unselect()
+        self.clear()
+        self._populate()
+        # a mark on a task with no row (done and hidden) would still act.
+        before = len(self.marks)
+        keep_marks(
+            self.marks,
+            self._mark_texts,
+            {
+                (row.list_name, row.item.id): row.item.text
+                for row in self._all_rows()
+                if row.item is not None
+            },
+        )
+        if len(self.marks) != before:
+            # the gutter shows only while marks exist.
+            self.clear()
+            self._populate()
+
+        # builds the lines, which gives each node its row.
+        self.get_node_at_line(0)
+        line = restore_cursor(cursor, self._root_ids())
+        if line is not None:
+            self.cursor_line = line
+
+    def _populate(self) -> None:
+        for group in self._groups:
+            for index, task_list in enumerate(group):
+                parent = self.root
+                if self._headers or index > 0:
+                    parent = self._add_header(task_list)
+                self._add_items(parent, task_list.name, task_list.items)
+
+    def _add_header(self, task_list: TaskliList) -> TreeNode[Row]:
+        name = task_list.display_name(self._delimiter)
+        label = list_label(name, task_list.color, bold=True)
+        node = self.root.add(
+            rich_text(label), Row(task_list.name, None), expand=True
+        )
+        # an empty list stays a header with nothing under it.
+        node.allow_expand = bool(task_list.items)
+
+        return node
+
+    def _add_items(
+        self,
+        parent: TreeNode[Row],
+        list_name: str,
+        items: list[TaskliItem],
+    ) -> None:
+        for item in items:
+            if self.hide_done and all(i.done for i in walk_items([item])):
+                continue
+            node = parent.add(
+                rich_text(self._label_for(list_name, item)),
+                Row(list_name, item),
+                expand=(list_name, item.id) not in self._collapsed,
+            )
+            self._add_items(node, list_name, item.children)
+            node.allow_expand = bool(node.children)
+
+
+class AgendaTree(TaskTree):
+    """Tasks from every list, flat under a header for each section."""
+
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__(id=id)
+        self._sections: list[Section] = []
+
+    def load_sections(
+        self,
+        sections: list[Section],
+        *,
+        delimiter: str,
+        keep_cursor: bool,
+    ) -> None:
+        """Show agenda sections, keeping the marks whose task is unchanged."""
+
+        self._sections = sections
+        self._delimiter = delimiter
+        self._rebuild(keep_cursor=keep_cursor)
+
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        # done and planned tasks aren't in the agenda to hide or show.
+        if action in ("toggle_done", "toggle_planned"):
+            return False
+
+        return super().check_action(action, parameters)
+
+    def _refill(self, *, keep_cursor: bool) -> None:
+        node = self._cursor() if keep_cursor else None
+        key = self._key(node) if node is not None else None
+        super()._refill(keep_cursor=keep_cursor)
+        # a top-level id alone can't tell a task from its own subtasks, which
+        # are rows here, so the cursor goes back by the full key.
+        if key is not None:
+            self.select_item(*key)
+        elif node is None and self.last_line >= 1:
+            # a fresh tree starts on its first task, not on a header.
+            self.cursor_line = 1
+
+    def _populate(self) -> None:
+        for title, rows in self._sections:
+            header = self.root.add(
+                rich_text(Content.styled(title, "bold")),
+                Row("", None),
+                expand=True,
+            )
+            for list_name, item in rows:
+                header.add_leaf(
+                    rich_text(self._label_for(list_name, item)),
+                    Row(list_name, item),
+                )
+
+    def _label_for(self, list_name: str, item: TaskliItem) -> Content:
+        name = list_name.replace(".", self._delimiter)
+
+        return Content.assemble(
+            self._gutter((list_name, item.id)),
+            (f"{name}  ", "dim"),
+            item_label(item),
+        )
+
+
+class TrashRow(NamedTuple):
+    """A trashed item and its trash number."""
+
+    number: int
+    entry: TrashEntry
+
+
+class TrashTree(Tree[TrashRow]):
+    """The trash, newest first, with marks."""
+
+    BINDINGS = [
+        Binding("space", "mark", "Mark"),
+        Binding("j", "cursor_down", "Down", show=False),
+        Binding("k", "cursor_up", "Up", show=False),
+    ]
+
+    class RowChanged(Message):
+        def __init__(self, row: TrashRow | None) -> None:
+            super().__init__()
+            self.row = row
+
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__("trash", id=id)
+        self.set_reactive(Tree.show_root, False)
+        self.set_reactive(Tree.guide_depth, 3)
+        self.marks: set[int] = set()
+        # the text each mark was made on, which a later restore must match.
+        self._mark_texts: dict[int, str] = {}
+        self._entries: list[TrashEntry] = []
+        self._delimiter = "."
+
+    def load(
+        self,
+        entries: list[TrashEntry],
+        *,
+        delimiter: str,
+        keep_cursor: bool,
+    ) -> None:
+        """Show trash entries, keeping the marks whose entry is unchanged."""
+
+        self._entries = entries
+        self._delimiter = delimiter
+        keep_marks(
+            self.marks,
+            self._mark_texts,
+            {
+                number: entry.item.text
+                for number, entry in enumerate(entries, start=1)
+            },
+        )
+        self._rebuild(keep_cursor=keep_cursor)
+
+    def cursor_row(self) -> TrashRow | None:
+        """Return the row under the cursor, or None."""
+
+        node = self._cursor()
+
+        return node.data if node is not None else None
+
+    def labels(self) -> list[str]:
+        """Return each row's text in order."""
+
+        return [str(node.label) for node in self.root.children]
+
+    def marked_or_cursor(self) -> list[ShownEntry]:
+        """Return the marked entries, or the cursor's when none are."""
+
+        if self.marks:
+            return [
+                (
+                    node.data.number,
+                    self._mark_texts.get(
+                        node.data.number, node.data.entry.item.text
+                    ),
+                )
+                for node in self.root.children
+                if node.data is not None and node.data.number in self.marks
+            ]
+        row = self.cursor_row()
+        if row is None:
+            return []
+
+        return [(row.number, row.entry.item.text)]
+
+    def action_mark(self) -> None:
+        node = self._cursor()
+        row = node.data if node is not None else None
+        if node is None or row is None:
+            return
+        had_marks = bool(self.marks)
+        toggle_mark(
+            self.marks, self._mark_texts, row.number, row.entry.item.text
+        )
+        if bool(self.marks) == had_marks:
+            node.set_label(rich_text(self._label_for(row)))
+        else:
+            # the first and last mark add or drop the gutter on every row.
+            self._rebuild(keep_cursor=True)
+
+    def on_tree_node_highlighted(
+        self, event: Tree.NodeHighlighted[TrashRow]
+    ) -> None:
+        event.stop()
+        self.post_message(self.RowChanged(event.node.data))
+
+    def _cursor(self) -> TreeNode[TrashRow] | None:
+        if self.cursor_line < 0:
+            return None
+
+        return self.get_node_at_line(self.cursor_line)
+
+    def _label_for(self, row: TrashRow) -> Content:
+        gutter = ""
+        if self.marks:
+            gutter = "✓ " if row.number in self.marks else "  "
+        entry = row.entry
+        name = entry.list_name.replace(".", self._delimiter)
+        removed = entry.removed_at.strftime("%Y-%m-%d %H:%M")
+
+        return Content.assemble(
+            gutter,
+            (f"#{row.number} ", "bold"),
+            (f"{name}  ", "dim"),
+            item_label(entry.item, detail=False),
+            (f"  {removed}", "dim"),
+        )
+
+    def _rebuild(self, *, keep_cursor: bool) -> None:
+        # the cursor row is its position, which only `clear` resets.
+        line = max(self.cursor_line, 0) if keep_cursor else 0
+        # one message once the cursor has settled, not one per highlight.
+        with self.prevent(Tree.NodeHighlighted):
+            self.unselect()
+            self.clear()
+
+            for number, entry in enumerate(self._entries, start=1):
+                row = TrashRow(number, entry)
+                self.root.add_leaf(rich_text(self._label_for(row)), row)
+
+            # builds the lines, which gives each node its row.
+            self.get_node_at_line(0)
+            if self._entries:
+                self.cursor_line = min(line, len(self._entries) - 1)
+        self.post_message(self.RowChanged(self.cursor_row()))

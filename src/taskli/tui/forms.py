@@ -1,0 +1,424 @@
+"""Modal screens: the item form, filter form, pickers, and dialogs."""
+
+from collections.abc import Callable, Sequence
+from typing import ClassVar, cast
+
+from textual.app import ComposeResult
+from textual.binding import Binding, BindingType
+from textual.containers import Vertical, VerticalScroll
+from textual.content import Content
+from textual.screen import ModalScreen
+from textual.widgets import Input, Label, OptionList, Select, Static, TextArea
+from textual.widgets.option_list import Option
+
+from ..commands.result import CommandResult
+from ..exceptions import StaleItemError, TaskliError
+from ..models import registry
+from ..models.attributes import Color, Priority
+from ..models.fuzzy import fuzzy_score
+from ..models.query import Filter, build_filter
+from .actions import Host
+
+_ITEM_INPUTS = ("text", "due", "start", "tag", "every", "under")
+_MODIFIER_NAMES = (
+    ("due", "due_date"),
+    ("start", "start_date"),
+    ("every", "recurrence"),
+    ("description", "description"),
+)
+_CANCEL_KEYS: list[BindingType] = [
+    Binding("escape", "cancel", "Cancel", show=False)
+]
+
+
+def _tokens(raw: str) -> list[str]:
+    return [token.strip() for token in raw.split(",") if token.strip()]
+
+
+def item_modifiers(values: dict[str, str], editing: bool) -> dict[str, object]:
+    """Map ItemForm values to modifiers; editing keeps empties to clear."""
+
+    modifiers: dict[str, object] = {}
+    if editing:
+        modifiers["text"] = values["text"]
+    if values["priority"]:
+        modifiers["priority"] = values["priority"]
+    for key, name in _MODIFIER_NAMES:
+        if values[key] or editing:
+            modifiers[name] = values[key]
+    tags = _tokens(values["tag"])
+    if tags or editing:
+        modifiers["tags"] = tags
+
+    return modifiers
+
+
+def filter_from_values(values: dict[str, str]) -> Filter:
+    """Build a Filter from raw comma text per filterable attribute."""
+
+    return build_filter({name: _tokens(raw) for name, raw in values.items()})
+
+
+def _select_text(select: Select[str]) -> str:
+    value = select.value
+
+    return value if isinstance(value, str) else ""
+
+
+class _SubmitForm(ModalScreen[CommandResult | None]):
+    """A form whose submit callback runs commands and may raise."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *_CANCEL_KEYS,
+        Binding("ctrl+s", "save", "Save", show=False),
+    ]
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def show_error(self, message: str) -> None:
+        self.query_one("#error", Static).update(Content(message))
+
+    def finish(self, run: Callable[[], CommandResult]) -> None:
+        """Dismiss with the command's result, or show its error and stay."""
+
+        try:
+            result = run()
+        except TaskliError as error:
+            self.show_error(str(error))
+            if isinstance(error, StaleItemError):
+                cast(Host, self.app).reload_visible()
+            return None
+
+        self.dismiss(result)
+
+        return None
+
+
+class ItemForm(_SubmitForm):
+    """The add and edit form; ``submit`` receives each field's raw text."""
+
+    AUTO_FOCUS = "Input"
+
+    def __init__(
+        self,
+        title: str,
+        submit: Callable[[dict[str, str]], CommandResult],
+        initial: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__()
+        self._title = title
+        self._submit = submit
+        self._initial = initial or {}
+
+    def compose(self) -> ComposeResult:
+        initial = self._initial
+        labels = [p.label for p in Priority]
+        with Vertical(id="dialog"):
+            yield Label(self._title, id="title")
+            with VerticalScroll(id="fields"):
+                yield Label("Text")
+                yield Input(initial.get("text", ""), id="text", compact=True)
+                yield Label("Priority")
+                yield Select(
+                    [(label, label) for label in labels],
+                    prompt="default",
+                    value=(
+                        initial["priority"]
+                        if initial.get("priority") in labels
+                        else Select.NULL
+                    ),
+                    id="priority",
+                    compact=True,
+                )
+                yield Label("Due")
+                yield Input(initial.get("due", ""), id="due", compact=True)
+                yield Label("Start")
+                yield Input(initial.get("start", ""), id="start", compact=True)
+                yield Label("Tags (comma separated)")
+                yield Input(initial.get("tag", ""), id="tag", compact=True)
+                yield Label("Repeat")
+                yield Input(initial.get("every", ""), id="every", compact=True)
+                yield Label("Description")
+                yield TextArea(
+                    initial.get("description", ""),
+                    id="description",
+                    compact=True,
+                )
+                yield Label("Under (parent id, empty for top level)")
+                yield Input(initial.get("under", ""), id="under", compact=True)
+            yield Static("", id="error")
+            yield Label("ctrl+s / enter save, esc cancel", id="hint")
+
+    def values(self) -> dict[str, str]:
+        """Return the raw text of every field."""
+
+        values = {
+            key: self.query_one(f"#{key}", Input).value.strip()
+            for key in _ITEM_INPUTS
+        }
+        values["priority"] = _select_text(self.query_one("#priority", Select))
+        description = self.query_one("#description", TextArea).text
+        values["description"] = description.strip()
+
+        return values
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.action_save()
+
+    def action_save(self) -> None:
+        values = self.values()
+        if not values["text"]:
+            self.show_error("text is required.")
+            return None
+
+        self.finish(lambda: self._submit(values))
+
+        return None
+
+
+class NameForm(_SubmitForm):
+    """A one-line form; ``submit`` receives the typed name."""
+
+    def __init__(
+        self,
+        title: str,
+        submit: Callable[[str], CommandResult],
+        initial: str = "",
+    ) -> None:
+        super().__init__()
+        self._title = title
+        self._submit = submit
+        self._initial = initial
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Label(self._title, id="title")
+            yield Input(self._initial, id="name", compact=True)
+            yield Static("", id="error")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.action_save()
+
+    def action_save(self) -> None:
+        name = self.query_one("#name", Input).value.strip()
+        if not name:
+            self.show_error("a name is required.")
+            return None
+
+        self.finish(lambda: self._submit(name))
+
+        return None
+
+
+class FilterForm(ModalScreen[Filter | None]):
+    """One field per filterable attribute; dismisses with a Filter."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    AUTO_FOCUS = "Input"
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *_CANCEL_KEYS,
+        Binding("ctrl+s", "apply", "Apply", show=False),
+    ]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Label("Filter", id="title")
+            for name in registry.filterable():
+                # a filter takes one tag, so the field is not plural.
+                label = "tag" if name == "tags" else name.replace("_", " ")
+                yield Label(label.capitalize())
+                if name == "priority":
+                    yield Select(
+                        [(p.label, p.label) for p in Priority],
+                        prompt="any",
+                        id=f"filter-{name}",
+                        compact=True,
+                    )
+                else:
+                    yield Input(
+                        id=f"filter-{name}",
+                        placeholder="tag" if name == "tags" else "",
+                        compact=True,
+                    )
+            yield Static("", id="error")
+            yield Label(
+                "due takes comma-separated values; ctrl+s / enter apply, "
+                "esc cancel",
+                id="hint",
+            )
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.action_apply()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def action_apply(self) -> None:
+        values: dict[str, str] = {}
+        for name in registry.filterable():
+            widget = self.query_one(f"#filter-{name}")
+            if isinstance(widget, Select):
+                values[name] = _select_text(widget)
+            elif isinstance(widget, Input):
+                values[name] = widget.value
+        try:
+            item_filter = filter_from_values(values)
+        except TaskliError as error:
+            self.query_one("#error", Static).update(Content(str(error)))
+            return None
+
+        self.dismiss(item_filter)
+
+        return None
+
+
+def _rank(names: Sequence[str], query: str) -> list[str]:
+    if not query:
+        return list(names)
+
+    scored = [
+        (score, name)
+        for name in names
+        if (score := fuzzy_score(query, name, None)) is not None
+    ]
+    scored.sort(key=lambda pair: (pair[1] != query, -pair[0], pair[1]))
+
+    return [name for _, name in scored]
+
+
+class ListPicker(ModalScreen[str | None]):
+    """Fuzzy-pick a list name, or type a new one."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *_CANCEL_KEYS,
+        Binding("down", "move(1)", show=False),
+        Binding("up", "move(-1)", show=False),
+    ]
+
+    def __init__(
+        self, names: Sequence[str], title: str = "Pick a list"
+    ) -> None:
+        super().__init__()
+        self._names = list(names)
+        self._title = title
+        self._choices: list[str] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Label(self._title, id="title")
+            yield Input(id="query", placeholder="type to filter", compact=True)
+            yield OptionList(id="matches", compact=True)
+
+    def on_mount(self) -> None:
+        self._show("")
+
+    def _show(self, query: str) -> None:
+        query = query.strip()
+        self._choices = _rank(self._names, query)
+        options = [Option(Content(name)) for name in self._choices]
+        # typing a name that doesn't exist yet creates it.
+        if query and query not in self._names:
+            self._choices.append(query)
+            options.append(Option(Content(f"+ new: {query}")))
+        matches = self.query_one("#matches", OptionList)
+        matches.set_options(options)
+        matches.highlighted = 0 if options else None
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        self._show(event.value)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        index = self.query_one("#matches", OptionList).highlighted
+        if index is not None:
+            self.dismiss(self._choices[index])
+
+    def on_option_list_option_selected(
+        self, event: OptionList.OptionSelected
+    ) -> None:
+        event.stop()
+        self.dismiss(self._choices[event.option_index])
+
+    def action_move(self, step: int) -> None:
+        matches = self.query_one("#matches", OptionList)
+        if step > 0:
+            matches.action_cursor_down()
+        else:
+            matches.action_cursor_up()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ConfirmDialog(ModalScreen[bool]):
+    """Ask a yes/no question."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("y", "answer(True)", "Yes", show=False),
+        Binding("n,escape", "answer(False)", "No", show=False),
+    ]
+
+    def __init__(self, message: str) -> None:
+        super().__init__()
+        self._message = message
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(Content(self._message), id="message")
+            yield Label("y yes, n no", id="hint")
+
+    def action_answer(self, answer: bool) -> None:
+        self.dismiss(answer)
+
+
+class ColorPicker(ModalScreen[str | None]):
+    """Pick a list color; dismisses with its lowercase name."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    BINDINGS: ClassVar[list[BindingType]] = [*_CANCEL_KEYS]
+
+    def __init__(self, current: str | None = None) -> None:
+        super().__init__()
+        self._current = (current or "").lower()
+
+    def compose(self) -> ComposeResult:
+        names = [color.name.lower() for color in Color]
+        with Vertical(id="dialog"):
+            yield Label("List color", id="title")
+            yield OptionList(
+                *(
+                    Option(Content.styled(f"■ {name}", color.value), id=name)
+                    for name, color in zip(names, Color, strict=True)
+                ),
+                id="colors",
+                compact=True,
+            )
+
+    def on_mount(self) -> None:
+        names = [color.name.lower() for color in Color]
+        if self._current in names:
+            colors = self.query_one("#colors", OptionList)
+            colors.highlighted = names.index(self._current)
+
+    def on_option_list_option_selected(
+        self, event: OptionList.OptionSelected
+    ) -> None:
+        event.stop()
+        self.dismiss(event.option_id)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
