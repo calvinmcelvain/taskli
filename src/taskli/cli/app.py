@@ -14,8 +14,15 @@ from ..exceptions import TaskliError
 from .command import Command
 from .modifiers import BindingAppend, join_modifiers
 from .output import emit
-from .parser import build_parser, expand_view, resolve_command, validate
+from .parser import (
+    build_parser,
+    expand_view,
+    resolve_command,
+    saved_view_spec,
+    validate,
+)
 from .saved_views import SAVE_VIEW, strip_save_view
+from .ui_commands import UI
 from .view_commands import replay_last_view
 
 if TYPE_CHECKING:
@@ -115,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if command is SAVE_VIEW:
             args.view_flags = strip_save_view(raw_argv, parser)
+        if command is UI:
+            args.resolve_view = functools.partial(saved_view_spec, parser)
 
     # argparse calls sys.exit for --help and its own parse errors; convert
     # that into a return code instead of letting it propagate.

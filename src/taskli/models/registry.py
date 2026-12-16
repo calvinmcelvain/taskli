@@ -46,6 +46,8 @@ class Attribute:
     render_style: Callable[[TaskliItem], str | None] | None = None
     parse: Callable[[str], object] | None = None
     modifier_ops: frozenset[str] = frozenset()
+    # each filter token is one OR-alternative, not a single operand.
+    filter_alternatives: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,11 +119,11 @@ ATTRIBUTES: dict[str, Attribute] = {
             item.due_date.date().isoformat() if item.due_date else ""
         ),
         render_style=_due_render_style,
-        # the operators due_to_criteria emits. The view path routes --due
-        # through the due_date spec's per-token to_criteria, not the generic
-        # single-operator filter.
+        # the operators due_to_criteria emits. build_filter routes --due
+        # through due_to_criteria, not the generic single-operator filter.
         filter_operators=(Operator.EQ, Operator.LT),
         filter_default_operator=Operator.EQ,
+        filter_alternatives=True,
         sort_key=lambda item: (
             item.due_date is None,
             item.due_date or datetime.max,

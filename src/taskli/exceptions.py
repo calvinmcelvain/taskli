@@ -28,6 +28,9 @@ __all__ = [
     "NothingToUndoError",
     "UndoConflictError",
     "UndoInterruptedError",
+    "TuiNotInstalledError",
+    "UnsupportedViewError",
+    "StaleItemError",
 ]
 
 
@@ -137,3 +140,26 @@ class UndoConflictError(TaskliError):
 
 class UndoInterruptedError(TaskliError):
     """Raised when undoing fails partway and can be run again."""
+
+
+class UnsupportedViewError(TaskliError):
+    """Raised when a saved view can't be shown in the TUI."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"saved view '{name}' can't be shown in the TUI")
+
+
+class StaleItemError(TaskliError):
+    """Raised when an item on screen no longer matches what is stored."""
+
+    def __init__(self) -> None:
+        super().__init__("that item changed; the view was reloaded")
+
+
+class TuiNotInstalledError(TaskliError):
+    """Raised when --ui runs without the tui extra installed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the TUI needs the tui extra: uv tool install 'taskli-cli[tui]'"
+        )

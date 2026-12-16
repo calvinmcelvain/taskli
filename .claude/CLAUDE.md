@@ -11,7 +11,8 @@ runs as `tk` or `taskli`.
 - List names are dotted (`work.meetings`), with at most two sublist levels.
 - Items are a tree of any depth. Top-level ids are global numbers (`142`);
   subtask ids are positions (`142.1`).
-- Dependencies: `rich`, `pydantic` v2, `argcomplete`.
+- Dependencies: `rich`, `pydantic` v2, `argcomplete`; `textual` is optional
+  (the `[tui]` extra).
 
 ## Commands
 
@@ -55,7 +56,8 @@ structure. The modules in `src/taskli/`:
 | `cli/_render/cells.py` | Cell helpers and the cross-list table shared by the views |
 | `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
 | `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config`, `saved_views` |
-| `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `saved_views`, `config`, `migrate` |
+| `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `saved_views`, `ui_commands`, `config`, `migrate` |
+| `tui/*.py` | The Textual front end for `tk --ui`: `app`, one module per tab, `keys` (the task keys the tabs share), `forms`, the widgets, `actions`, `state`, `style`; styles in `_css/app.tcss` and `forms.tcss` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
@@ -63,7 +65,7 @@ structure. The modules in `src/taskli/`:
 | `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `find`, `details`, `views`, `saved_views`, `session` |
 | `storage/config.py` | The config file |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
-| `storage/files.py` | `atomic_write` |
+| `storage/files.py` | `atomic_write` and `change_signature` |
 | `storage/ids.py` | Item ids in use and the saved counter |
 | `storage/last_view.py` | The record of the most recent view |
 | `storage/saved_views.py` | The saved views file (`.saved-views.json`) |
@@ -136,6 +138,8 @@ Tests:
 - Use the `taskli_env` fixture for anything that touches storage.
 - CLI tests call `taskli.cli.main(argv)` and assert on the return code and
   `capsys`. The `after_change_list` fixture gives the list-style output.
+- `tests/unit/tui/` is split by behavior (tabs, keys, forms, stale items), not
+  by module, because Pilot scenarios span widgets.
 - `freeze_today` in `tests/utils.py` pins the date.
 - JSON fixtures live in `tests/resources/`.
 

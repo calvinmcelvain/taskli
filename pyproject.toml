@@ -31,6 +31,9 @@ dependencies = [
     "argcomplete>=3.0,<4",
 ]
 
+[project.optional-dependencies]
+tui = ["textual>=8.0,<9"]
+
 [project.urls]
 Homepage = "https://github.com/calvinmcelvain/taskli"
 Repository = "https://github.com/calvinmcelvain/taskli"
@@ -51,6 +54,7 @@ dev = [
     "isort>=5.13",
     "ruff>=0.5",
     "import-linter>=2.17",
+    "textual>=8.0,<9",
 ]
 
 [tool.hatch.version]
@@ -198,6 +202,7 @@ exhaustive = true
 exhaustive_ignores = ["__version__"]
 layers = [
     "cli",
+    "tui",
     "commands",
     "workspace",
     "storage",
@@ -241,7 +246,7 @@ layers = [
     "__main__",
     "app",
     "parser",
-    "config | history_commands | item_commands | list_commands | migrate | saved_views | view_commands",
+    "config | history_commands | item_commands | list_commands | migrate | saved_views | ui_commands | view_commands",
     "modifiers | output",
     "command | _render",
 ]
@@ -258,6 +263,21 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Tui layers"
+type = "layers"
+containers = ["taskli.tui"]
+exhaustive = true
+layers = [
+    "app",
+    "tasks | agenda | trash",
+    "keys",
+    "forms",
+    "sidebar | task_tree | details",
+    "actions",
+    "state | style",
+]
+
+[[tool.importlinter.contracts]]
 name = "render only reads models"
 type = "forbidden"
 source_modules = ["taskli.cli._render"]
@@ -270,10 +290,24 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "Only render uses rich"
+name = "Only render and tui.style use rich"
 type = "protected"
 protected_modules = ["rich"]
-allowed_importers = ["taskli.cli._render"]
+allowed_importers = ["taskli.cli._render", "taskli.tui.style"]
+
+[[tool.importlinter.contracts]]
+name = "Only tui uses textual"
+type = "protected"
+protected_modules = ["textual"]
+allowed_importers = ["taskli.tui"]
+
+[[tool.importlinter.contracts]]
+name = "tui never prints or parses"
+type = "forbidden"
+source_modules = ["taskli.tui"]
+forbidden_modules = ["taskli.cli", "argparse", "argcomplete", "rich"]
+# a Textual `Tree` label has to be a rich `Text`.
+ignore_imports = ["taskli.tui.style -> rich"]
 
 [[tool.importlinter.contracts]]
 name = "Only cli parses arguments"

@@ -44,14 +44,15 @@ from utils import (
 
 
 class TestColdImport:
-    def test_import_skips_pydantic_and_rich(self):
+    def test_import_skips_pydantic_rich_and_textual(self):
         result = subprocess.run(  # noqa: S603
             [
                 sys.executable,
                 "-c",
                 "import taskli.cli, sys;"
                 " sys.exit(1 if ('pydantic' in sys.modules"
-                " or 'rich' in sys.modules) else 0)",
+                " or 'rich' in sys.modules"
+                " or 'textual' in sys.modules) else 0)",
             ],
             capture_output=True,
         )
@@ -5138,6 +5139,20 @@ class TestModifierRegistryParity:
         assert spec.multi
         (today_arg,) = (arg for arg in spec.args if arg.dest == "today")
         assert today_arg.filter_word == "today"
+
+    def test_multi_flags_are_the_filter_alternatives(self):
+        multi = {
+            name
+            for name in registry.filterable()
+            if MODIFIER_FLAGS[name].multi
+        }
+        alternatives = {
+            name
+            for name, attr in registry.filterable().items()
+            if attr.filter_alternatives
+        }
+
+        assert multi == alternatives
 
     def test_hand_wired_dests_are_the_scope_flags(self):
         # parser.validate guards every MODIFIER_FLAGS dest plus these

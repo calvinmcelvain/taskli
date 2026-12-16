@@ -2,23 +2,17 @@
 
 import argparse
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
 from ..env import resolve_storage_dir, scan_list_names
 from ..models.attributes import Color, Priority
 from .command import Flag
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from ..models.query import Criterion
 
 
 class ModifierSpec(NamedTuple):
     args: tuple[Flag, ...]
     filter_dest: str | None = None
     multi: bool = False
-    to_criteria: "Callable[[str], tuple[Criterion, ...]] | None" = None
 
 
 def complete_start_keywords(
@@ -76,12 +70,6 @@ def complete_view_names(
     from ..storage.view_names import read_view_names
 
     return read_view_names(resolve_storage_dir())
-
-
-def _due_criteria(token: str) -> "tuple[Criterion, ...]":
-    from ..models.query import due_to_criteria
-
-    return due_to_criteria(token)
 
 
 MODIFIER_FLAGS: dict[str, ModifierSpec] = {
@@ -193,7 +181,6 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
         ),
         filter_dest="due",
         multi=True,
-        to_criteria=_due_criteria,
     ),
     "start_date": ModifierSpec(
         args=(

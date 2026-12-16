@@ -1,0 +1,576 @@
+"""The Tasks tab: lists, their tasks, and the selected task's details."""
+
+from collections.abc import Callable
+from functools import partial
+
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.content import Content
+from textual.message import Message
+from textual.timer import Timer
+from textual.widgets import Static
+
+from ..commands import lists, saved_views, views
+from ..commands.result import CommandResult
+from ..commands.session import DisplaySettings, display_settings
+from ..exceptions import TaskliError
+from ..models.query import Filter, combine_filters
+from ..models.registry import MANUAL_SORT
+from . import actions
+from .details import Details
+from .forms import (
+    ColorPicker,
+    ConfirmDialog,
+    FilterForm,
+    ItemForm,
+    NameForm,
+    item_modifiers,
+)
+from .keys import TaskKeys
+from .sidebar import Sidebar, Target
+from .state import Shown, ViewSpec, describe_filter
+from .task_tree import TaskTree
+
+_LIST_ACTIONS = frozenset(
+    {"new_list", "rename_list", "delete_list", "color_list"}
+)
+
+
+# Horizontal first, since a widget takes its CSS from its first base only.
+class TasksTab(Horizontal, TaskKeys):
+    """Sidebar, task tree, and details, wired to one another."""
+
+    HIGHLIGHT_DELAY = 0.15
+
+    # here rather than on the panes, so the details pane shares the keys.
+    BINDINGS = [
+        Binding("a", "add_task", "Add"),
+        Binding("A,+", "add_subtask", "Subtask"),
+        Binding("f", "filter_tasks", "Filter"),
+        Binding("escape", "clear_filter", "Clear filter"),
+        Binding(">", "indent_task", "Indent", show=False),
+        Binding("<", "outdent_task", "Outdent", show=False),
+        Binding(
+            "shift+up", "reorder_task(-1)", "Up", show=False, priority=True
+        ),
+        Binding(
+            "shift+down", "reorder_task(1)", "Down", show=False, priority=True
+        ),
+        Binding("n", "new_list", "New list"),
+        Binding("R", "rename_list", "Rename"),
+        Binding("D", "delete_list", "Delete"),
+        Binding("c", "color_list", "Color"),
+    ]
+
+    class AgendaRequested(Message):
+        def __init__(self, window: str | None) -> None:
+            super().__init__()
+            self.window = window
+
+    def __init__(
+        self,
+        initial_list: str | None,
+        resolve_view: Callable[[str], ViewSpec],
+        *,
+        id: str | None = None,
+    ) -> None:
+        super().__init__(id=id)
+        self._initial_list = initial_list
+        self._resolve_view = resolve_view
+        self.spec = ViewSpec("list", include_descendants=True)
+        self.planned = False
+        self.user_filter: Filter | None = None
+        self._delimiter = "."
+        # read on every reload, so a key press never touches the disk.
+        self._display: DisplaySettings | None = None
+        # a list opens once the sidebar cursor has rested on it.
+        self._pending_open: Timer | None = None
+
+    @property
+    def sidebar(self) -> Sidebar:
+        return self.query_one(Sidebar)
+
+    @property
+    def task_tree(self) -> TaskTree:
+        return self.query_one(TaskTree)
+
+    @property
+    def details(self) -> Details:
+        return self.query_one(Details)
+
+    @property
+    def _task_tree(self) -> TaskTree:
+        return self.task_tree
+
+    def compose(self) -> ComposeResult:
+        yield Sidebar(id="sidebar")
+        with Vertical(id="task-pane"):
+            yield TaskTree(id="task-tree")
+            yield Static("", id="task-footer", markup=False)
+        yield Details(id="details")
+
+    def on_mount(self) -> None:
+        try:
+            settings = self._load_settings()
+            name = self._initial_list or settings.default_list
+            name = name.replace(settings.delimiter, ".")
+            # first, since reading the default list can create it.
+            self.open_list(name)
+            self._load_sidebar(settings.default_list)
+            self._select_in_sidebar(name)
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+        # after the tab bar and the first layout have taken their focus.
+        self.call_after_refresh(self.task_tree.focus)
+
+    def reload(self) -> None:
+        """Read every list again, keeping the cursor on the same task."""
+
+        settings = self._load_settings()
+        self._load_sidebar(settings.default_list)
+        self._fill(keep_cursor=True)
+
+    def reload_lists(self) -> None:
+        """Read the sidebar's lists and views, and the display settings."""
+
+        self._load_sidebar(self._load_settings().default_list)
+
+    def open_list(self, name: str) -> None:
+        """Show a list and its sublists, and select it in the sidebar."""
+
+        self.show(self._plain_spec(name))
+        self._select_in_sidebar(name)
+
+    def show(self, spec: ViewSpec) -> None:
+        """Show what a view spec describes, in this tab or another."""
+
+        # a list highlighted a moment ago must not replace this view.
+        self._cancel_pending_open()
+        if spec.kind == "agenda":
+            self.post_message(self.AgendaRequested(spec.window))
+
+            return
+        if spec.kind == "find":
+            self.notify(
+                "search isn't available in the TUI yet",
+                severity="warning",
+            )
+
+            return
+        self.spec = spec
+        self.planned = spec.planned
+        self._fill(keep_cursor=False)
+
+    def on_sidebar_list_selected(self, event: Sidebar.ListSelected) -> None:
+        event.stop()
+        self._cancel_pending_open()
+        if event.activate:
+            self.task_tree.focus()
+            self._open_highlighted(event.name)
+        else:
+            self._pending_open = self.set_timer(
+                self.HIGHLIGHT_DELAY,
+                partial(self._open_highlighted, event.name),
+            )
+
+    def _open_highlighted(self, name: str) -> None:
+        self._pending_open = None
+        if self.spec != self._plain_spec(name):
+            self.open_list(name)
+
+    def _cancel_pending_open(self) -> None:
+        if self._pending_open is not None:
+            self._pending_open.stop()
+            self._pending_open = None
+
+    def on_sidebar_view_selected(self, event: Sidebar.ViewSelected) -> None:
+        event.stop()
+        try:
+            spec = self._resolve_view(event.name)
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+
+            return
+        self.show(spec)
+        if spec.kind in ("list", "all"):
+            self.task_tree.focus()
+
+    def on_task_tree_row_changed(self, event: TaskTree.RowChanged) -> None:
+        event.stop()
+        row = event.row
+        if row is None or row.item is None:
+            self.details.show("", None)
+        else:
+            self.details.show(row.list_name, row.item, self._delimiter)
+
+    def on_task_tree_planned_toggled(
+        self, event: TaskTree.PlannedToggled
+    ) -> None:
+        event.stop()
+        self.planned = not self.planned
+        self.spec = self.spec._replace(planned=self.planned)
+        self._fill(keep_cursor=True)
+
+    def on_details_subtask_jump(self, event: Details.SubtaskJump) -> None:
+        event.stop()
+        if self.task_tree.select_item(event.list_name, event.item_id):
+            self.task_tree.focus()
+
+    def on_details_add_subtask(self, event: Details.AddSubtask) -> None:
+        event.stop()
+        self._open_add(
+            event.list_name,
+            event.parent_id,
+            None,
+            [(event.list_name, event.parent_id, event.parent_text)],
+        )
+
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        focused = self.app.focused
+        if isinstance(focused, Sidebar):
+            return action in _LIST_ACTIONS
+        if action in _LIST_ACTIONS:
+            return False
+        if isinstance(focused, Details):
+            return action == "add_subtask" or (
+                action == "mark_status" and parameters != ("remove",)
+            )
+        if not isinstance(focused, TaskTree):
+            return False
+        if action == "clear_filter":
+            return self.user_filter is not None
+
+        return True
+
+    def action_add_task(self) -> None:
+        row = self.task_tree.cursor_row()
+        if row is None:
+            self._open_add(self._empty_pane_list(), "", None)
+        elif row.item is None:
+            self._open_add(row.list_name, "", None)
+        else:
+            parent = actions.parent_of(row.item.id)
+            self._open_add(
+                row.list_name,
+                parent,
+                row.item.id,
+                [(row.list_name, row.item.id, row.item.text)],
+            )
+
+    def action_add_subtask(self) -> None:
+        target = self._cursor_item()
+        if target is None:
+            self.notify("no task selected", severity="warning", markup=False)
+
+            return
+        list_name, item = target
+        self._open_add(
+            list_name,
+            item.id,
+            None,
+            [(list_name, item.id, item.text)],
+        )
+
+    def action_filter_tasks(self) -> None:
+        self.app.push_screen(FilterForm(), self._apply_filter)
+
+    def action_clear_filter(self) -> None:
+        self._apply_filter(Filter())
+
+    def action_indent_task(self) -> None:
+        target = self._cursor_item()
+        if target is None:
+            return
+        list_name, item = target
+        parent = actions.indent_parent(
+            item.id, self.task_tree.cursor_siblings()
+        )
+        if parent is None:
+            self.notify(
+                "nothing above to indent under",
+                severity="warning",
+                markup=False,
+            )
+
+            return
+        self._change(
+            list_name,
+            partial(actions.reparent, (list_name, item.id, item.text), parent),
+        )
+
+    def action_outdent_task(self) -> None:
+        target = self._cursor_item()
+        if target is None:
+            return
+        list_name, item = target
+        parent = actions.outdent_parent(item.id)
+        if parent is None:
+            self.notify(
+                "already at the top level", severity="warning", markup=False
+            )
+
+            return
+        self._change(
+            list_name,
+            partial(actions.reparent, (list_name, item.id, item.text), parent),
+        )
+
+    def action_reorder_task(self, step: int) -> None:
+        target = self._cursor_item()
+        if target is None:
+            return
+        list_name, item = target
+        neighbour = actions.neighbour_id(
+            item.id, self.task_tree.cursor_siblings(), step
+        )
+        if neighbour is None:
+            return
+        self._change(
+            list_name,
+            partial(
+                actions.reorder,
+                (list_name, item.id, item.text),
+                neighbour,
+                step > 0,
+            ),
+        )
+
+    def action_new_list(self) -> None:
+        self.app.push_screen(
+            NameForm("New list", self._create_list), self._after_new_list
+        )
+
+    def action_rename_list(self) -> None:
+        old = self._selected_list()
+        if old is None:
+            return
+        new = old
+
+        def submit(typed: str) -> CommandResult:
+            nonlocal new
+            new = typed.replace(self._delimiter, ".")
+
+            return actions.rename_list(old, new)
+
+        def done(result: CommandResult | None) -> None:
+            if result is not None:
+                self._after_rename(old, new, result)
+
+        self.app.push_screen(
+            NameForm("Rename list", submit, old.replace(".", self._delimiter)),
+            done,
+        )
+
+    def action_delete_list(self) -> None:
+        name = self._selected_list()
+        if name is None:
+            return
+        try:
+            prompt = lists.delete_prompt(name)
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+
+            return
+        self.app.push_screen(
+            ConfirmDialog(prompt), partial(self._delete_confirmed, name)
+        )
+
+    def action_color_list(self) -> None:
+        name = self._selected_list()
+        if name is None:
+            return
+        color = dict(lists.list_entries()).get(name)
+        self.app.push_screen(
+            ColorPicker(color.name.lower() if color else None),
+            partial(self._color_chosen, name),
+        )
+
+    def _status_targets(self) -> list[Shown]:
+        if not self.details.has_focus:
+            return self.task_tree.marked_or_cursor()
+        target = self.details.shown_target()
+
+        return [target] if target is not None else []
+
+    def _empty_pane_list(self) -> str:
+        if self.spec.list_name:
+            return self.spec.list_name
+        settings = self._settings()
+
+        return settings.default_list if settings else ""
+
+    def _change(
+        self, list_name: str, run: Callable[[], CommandResult]
+    ) -> None:
+        """Run a command on one item, then follow the item."""
+
+        self._select_changed(list_name, self._host.run_command(run))
+
+    def _open_add(
+        self,
+        list_name: str,
+        under: str,
+        anchor_id: str | None,
+        shown: list[Shown] | None = None,
+    ) -> None:
+        settings = self._settings()
+        if settings is None:
+            return
+        manual = settings.default_sort == MANUAL_SORT
+
+        def submit(values: dict[str, str]) -> CommandResult:
+            # right after the cursor row only with manual sort, and only
+            # while the parent is still the one the form started with.
+            same_parent = values["under"] == under
+            beside = manual and same_parent
+            # a parent typed into the form has no row on screen to check.
+            used = same_parent and bool(under or beside)
+            checked = shown if shown and used else []
+
+            return actions.add_item(
+                list_name,
+                values["text"],
+                item_modifiers(values, editing=False),
+                values["under"] or None,
+                anchor_id if beside else None,
+                checked,
+            )
+
+        self.app.push_screen(
+            ItemForm("Add task", submit, {"under": under}),
+            self._after_form(list_name),
+        )
+
+    def _load_settings(self) -> DisplaySettings:
+        settings = display_settings()
+        self._display = settings
+        self._delimiter = settings.delimiter
+
+        return settings
+
+    def _settings(self) -> DisplaySettings | None:
+        if self._display is not None:
+            return self._display
+        try:
+            return self._load_settings()
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+
+            return None
+
+    def _selected_list(self) -> str | None:
+        target = self.sidebar.selected_target()
+        if target is None or target.kind != "list":
+            self.notify(
+                "select a list first", severity="warning", markup=False
+            )
+
+            return None
+
+        return target.name
+
+    def _create_list(self, name: str) -> CommandResult:
+        return actions.new_list(name.replace(self._delimiter, "."))
+
+    def _after_new_list(self, result: CommandResult | None) -> None:
+        if result is None:
+            return
+        self._host.finish(result)
+        if result.item_view is not None:
+            self.open_list(result.item_view.name)
+
+    def _after_rename(self, old: str, new: str, result: CommandResult) -> None:
+        # the open list moves with its name, so the reload finds it.
+        open_name = self.spec.list_name or ""
+        if open_name == old or open_name.startswith(f"{old}."):
+            self.spec = self.spec._replace(
+                list_name=new + open_name[len(old) :]
+            )
+        self._host.finish(result)
+        self._select_in_sidebar(new)
+
+    def _delete_confirmed(self, name: str, confirmed: bool) -> None:
+        settings = self._settings()
+        if not confirmed or settings is None:
+            return
+        default = settings.default_list.replace(settings.delimiter, ".")
+        # leave the list first, so the reload doesn't look for it.
+        self.open_list(default)
+        result = self._host.run_command(partial(actions.delete_list, name))
+        if result is None or result.exit_code:
+            self.open_list(name)
+        else:
+            self._select_in_sidebar(default)
+
+    def _color_chosen(self, name: str, color: str | None) -> None:
+        if color is not None:
+            self._host.run_command(partial(actions.color_list, name, color))
+
+    def _apply_filter(self, item_filter: Filter | None) -> None:
+        if item_filter is None:
+            return
+        self.user_filter = item_filter if item_filter.active else None
+        self.task_tree.set_filter_note(describe_filter(self.user_filter))
+        self.refresh_bindings()
+        self._fill(keep_cursor=True)
+
+    def _plain_spec(self, name: str) -> ViewSpec:
+        return ViewSpec(
+            "list",
+            list_name=name,
+            planned=self.planned,
+            include_descendants=True,
+        )
+
+    def _load_sidebar(self, default_list: str) -> None:
+        self.sidebar.load(
+            lists.list_entries(), saved_views.list_views(), default_list
+        )
+
+    def _select_in_sidebar(self, name: str) -> None:
+        self.sidebar.select_target(Target("list", name), quiet=True)
+
+    def _fill(self, *, keep_cursor: bool) -> None:
+        spec = self.spec
+        item_filter = combine_filters(spec.item_filter, self.user_filter)
+        try:
+            if spec.kind == "all":
+                groups, hidden = views.all_views(item_filter, self.planned)
+                headers = True
+                title = "all lists"
+            else:
+                name = spec.list_name or ""
+                group, hidden = views.list_view(
+                    name,
+                    item_filter,
+                    spec.include_descendants,
+                    self.planned,
+                )
+                groups, headers = [group], False
+                title = name.replace(".", self._delimiter)
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+
+            return
+        self.task_tree.border_title = title
+        self.task_tree.load(
+            groups,
+            headers=headers,
+            delimiter=self._delimiter,
+            keep_cursor=keep_cursor,
+        )
+        self._show_footer(hidden)
+
+    def _show_footer(self, hidden: int) -> None:
+        footer = self.query_one("#task-footer", Static)
+        if self.planned:
+            text = "planned tasks only (P shows all)"
+        elif hidden:
+            text = f"{hidden} hidden (P shows planned)"
+        else:
+            text = ""
+        footer.update(Content.styled(text, "dim"))
+        footer.display = bool(text)

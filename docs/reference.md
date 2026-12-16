@@ -11,6 +11,10 @@ bare word, so a list can be named anything, including `add` or `config`.
 
 `taskli` is an alias for `tk`; use whichever you prefer.
 
+Other pages: [tasks](tasks.md), [lists](lists.md), [config](config.md),
+[terminal UI](tui.md), [completion](completion.md),
+[stability](stability.md).
+
 ## All flags
 
 | Flag | Purpose | Example |
@@ -39,6 +43,7 @@ bare word, so a list can be named anything, including `add` or `config`.
 | `--save-view NAME` | Save the flags of a default view, `--agenda`, or `--find` as a view. Replaces an existing name. | `tk work -p high --save-view focus` |
 | `--drop-view NAME` | Delete a saved view. Takes no `LIST`. | `tk --drop-view focus` |
 | `--views` | List the saved views. | `tk --views` |
+| `--ui [LIST]` | Open the [terminal UI](tui.md), on `LIST` when given. Needs the `tui` extra. | `tk --ui work` |
 | `--config [KEY [VALUE]]` | View or change [settings](config.md). | `tk --config default_sort priority` |
 | `--migrate` | [Upgrade](config.md#upgrading-files) list, config, and trash files to the current schema. | `tk --migrate` |
 | `--version` | Print the installed version. | `tk --version` |

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
@@ -6,6 +7,7 @@ from taskli.exceptions import (
     InvalidConfigValueError,
     InvalidModifierValueError,
 )
+from taskli.models import registry
 from taskli.models.attributes import Operator, Priority
 from taskli.models.lists import TaskliList
 from taskli.models.query import (
@@ -14,10 +16,17 @@ from taskli.models.query import (
     Sort,
     agenda_criteria,
     agenda_end,
+    build_filter,
+    combine_filters,
     due_to_criteria,
     planned_criteria,
 )
-from utils import add_item, freeze_today
+from utils import (
+    add_item,
+    freeze_today,
+    priority_criterion,
+    tag_criterion,
+)
 
 
 class TestOperator:
@@ -481,3 +490,86 @@ class TestPlannedCriteria:
         result = todo.filtered_items(Filter(planned_criteria()))
 
         assert [i.text for i in result] == ["now", "soon"]
+
+
+class TestBuildFilter:
+    def test_priority_and_tag_use_their_first_token(self):
+        values = {"priority": ["high", "low"], "tags": ["a", "b"]}
+
+        result = build_filter(values)
+
+        assert result == Filter(
+            (
+                Criterion("priority", Operator.EQ, Priority.HIGH),
+                Criterion("tags", Operator.CONTAINS, "a"),
+            )
+        )
+
+    def test_due_tokens_are_or_alternatives(self, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+
+        result = build_filter({"due_date": ["today", "none"]})
+
+        assert result == Filter(
+            any_of=(due_to_criteria("today"), due_to_criteria("none"))
+        )
+
+    def test_empty_values_give_an_inactive_filter(self):
+        assert not build_filter({}).active
+        assert not build_filter({"priority": [], "due_date": []}).active
+
+    def test_a_bad_priority_names_the_attribute(self):
+        with pytest.raises(InvalidModifierValueError, match="'priority'"):
+            build_filter({"priority": ["urgent"]})
+
+    def test_a_bad_due_value_keeps_its_own_error(self):
+        with pytest.raises(InvalidModifierValueError, match="date must be"):
+            build_filter({"due_date": ["notadate"]})
+
+    def test_two_attributes_with_alternatives_are_rejected(self, monkeypatch):
+        attributes = dict(registry.filterable())
+        attributes["priority"] = replace(
+            attributes["priority"], filter_alternatives=True
+        )
+        # filterable() is cached, so patch it rather than ATTRIBUTES.
+        monkeypatch.setattr(registry, "filterable", lambda: attributes)
+
+        with pytest.raises(AssertionError, match="filter_alternatives"):
+            build_filter({})
+
+
+class TestCombineFilters:
+    def test_an_item_has_to_pass_both(self):
+        high = Filter((priority_criterion(Priority.HIGH),))
+        tagged = Filter((tag_criterion("a"),))
+        both = add_item(TaskliList(name="x"), "t", priority=Priority.HIGH)
+        both.add_tags(["a"])
+        only_high = add_item(TaskliList(name="x"), "t", priority=Priority.HIGH)
+
+        combined = combine_filters(high, tagged)
+
+        assert combined.matches(both)
+        assert not combined.matches(only_high)
+
+    def test_each_filters_any_of_groups_both_apply(self):
+        low = priority_criterion(Priority.LOW)
+        high = priority_criterion(Priority.HIGH)
+        first = Filter(any_of=((low,), (high,)))
+        second = Filter(any_of=((tag_criterion("a"),), (tag_criterion("b"),)))
+        item = add_item(TaskliList(name="x"), "t", priority=Priority.HIGH)
+
+        combined = combine_filters(first, second)
+        assert not combined.matches(item)
+
+        item.add_tags(["b"])
+        assert combined.matches(item)
+
+    def test_keeps_the_groups_of_the_only_filter_that_has_them(self):
+        group = ((priority_criterion(Priority.LOW),),)
+
+        combined = combine_filters(None, Filter(any_of=group))
+
+        assert combined.any_of == group
+
+    def test_nothing_combined_matches_everything(self):
+        assert not combine_filters(None, None).active

@@ -1,9 +1,11 @@
 """Shared builders and helpers for test call sites."""
 
+import asyncio
 import json
 import os
 import subprocess
 import sys
+from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from datetime import date, datetime, time
 from pathlib import Path
@@ -24,6 +26,7 @@ from taskli.storage.lists import (
     load_list,
     save_list,
 )
+from taskli.tui.state import ViewSpec
 
 _RESOURCES = Path(__file__).parent / "resources"
 
@@ -315,3 +318,56 @@ def complete_line(line: str, tmp_path: Path) -> list[str]:
     assert result.returncode == 0, result.stderr.decode()
 
     return out_file.read_text(encoding="utf-8").split("\n")
+
+
+async def settle(pilot: Any) -> None:
+    """Wait until the app has handled its messages and finished its workers."""
+
+    await pilot.pause()
+    await pilot.app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+async def wait_for(
+    pilot: Any, condition: Callable[[], bool], timeout: float = 3.0
+) -> None:
+    """Wait until ``condition`` holds, failing once ``timeout`` passes."""
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not condition():
+        assert loop.time() < deadline, "timed out waiting for the condition"
+        await pilot.pause(0.05)
+
+
+def resolve(name: str) -> ViewSpec:
+    """Resolve a saved view name to the list of that name."""
+
+    return ViewSpec("list", list_name=name)
+
+
+def record_toasts(monkeypatch: Any, app: Any) -> list[tuple[str, str]]:
+    """Capture the app's toasts as (message, severity) pairs."""
+
+    toasts: list[tuple[str, str]] = []
+
+    def notify(message: str, **kwargs: Any) -> None:
+        toasts.append((message, kwargs.get("severity", "information")))
+
+    monkeypatch.setattr(app, "notify", notify)
+
+    return toasts
+
+
+def run_pilot(
+    app: Any,
+    scenario: Callable[[Any], Awaitable[None]],
+    size: tuple[int, int] = (140, 40),
+) -> None:
+    """Run ``scenario(pilot)`` against a Textual app, sync."""
+
+    async def main() -> None:
+        async with app.run_test(size=size) as pilot:
+            await scenario(pilot)
+
+    asyncio.run(main())

@@ -1,8 +1,12 @@
 import pytest
 
 from taskli.commands.add import add
-from taskli.commands.details import item_details
-from taskli.exceptions import AmbiguousItemError, ItemNotFoundError
+from taskli.commands.details import current_items, item_details
+from taskli.exceptions import (
+    AmbiguousItemError,
+    ItemNotFoundError,
+    ListNotFoundError,
+)
 from taskli.models.items import TaskliItem
 from taskli.models.lists import TaskliList
 from utils import copy_file
@@ -50,3 +54,27 @@ class TestItemDetails:
 
         with pytest.raises(AmbiguousItemError, match="'home', 'work'"):
             item_details(None, "1")
+
+
+class TestCurrentItems:
+    def test_returns_the_items_that_exist(self, taskli_env, config):
+        add("work", ["parent"], {})
+        add("work", ["child"], {}, parent_id="1")
+
+        items = current_items("work", ["1", "1.1"])
+
+        assert {key: item.text for key, item in items.items()} == {
+            "1": "parent",
+            "1.1": "child",
+        }
+
+    def test_omits_missing_ids(self, taskli_env, config):
+        add("work", ["only"], {})
+
+        items = current_items("work", ["1", "9", "1.4"])
+
+        assert list(items) == ["1"]
+
+    def test_a_missing_list_raises(self, taskli_env, config):
+        with pytest.raises(ListNotFoundError):
+            current_items("nope", ["1"])

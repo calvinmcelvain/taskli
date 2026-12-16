@@ -13,6 +13,8 @@ from .attributes import Operator
 from .dates import midnight, parse_agenda_window, parse_due_date
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from _typeshed import SupportsRichComparison
 
     from .items import TaskliItem
@@ -23,6 +25,8 @@ __all__ = [
     "Sort",
     "agenda_criteria",
     "agenda_end",
+    "build_filter",
+    "combine_filters",
     "due_to_criteria",
     "planned_criteria",
 ]
@@ -122,6 +126,60 @@ def due_to_criteria(raw: str) -> tuple[Criterion, ...]:
     # parse_due_date midnight-normalizes its result, so this exact-datetime
     # match agrees with _due_render_style's calendar-day comparison.
     return (Criterion("due_date", Operator.EQ, due),)
+
+
+def build_filter(values: Mapping[str, Sequence[str]]) -> Filter:
+    """Build a filter from the raw tokens given per filterable attribute."""
+
+    criteria: list[Criterion] = []
+    any_of: tuple[tuple[Criterion, ...], ...] = ()
+    filterable = registry.filterable()
+    # a Filter has one any_of, so only one attribute can fill it.
+    assert (
+        sum(attr.filter_alternatives for attr in filterable.values()) <= 1
+    ), "only one attribute can set filter_alternatives."
+    for name, attr in filterable.items():
+        tokens = values.get(name, ())
+        if not tokens:
+            continue
+        if attr.filter_alternatives:
+            any_of = tuple(due_to_criteria(token) for token in tokens)
+            continue
+
+        operator = attr.filter_default_operator
+
+        assert operator is not None  # filterable() entries set it.
+
+        # a filter takes one value per attribute, so only the first counts.
+        try:
+            operand = attr.parse(tokens[0]) if attr.parse else tokens[0]
+        except (KeyError, ValueError) as error:
+            raise InvalidModifierValueError(
+                f"invalid value for '{name}': {tokens[0]!r}."
+            ) from error
+        criteria.append(Criterion(name, operator, operand))
+
+    return Filter(tuple(criteria), any_of=any_of)
+
+
+def combine_filters(first: Filter | None, second: Filter | None) -> Filter:
+    """Return a filter that an item has to pass both of."""
+
+    filters = [f for f in (first, second) if f is not None]
+    criteria = tuple(c for f in filters for c in f.criteria)
+    groups: tuple[tuple[Criterion, ...], ...] = ()
+    for f in filters:
+        if not f.any_of:
+            continue
+        # each filter needs one of its groups, so pair every group of one
+        # with every group of the other.
+        groups = (
+            tuple(a + b for a in groups for b in f.any_of)
+            if groups
+            else f.any_of
+        )
+
+    return Filter(criteria, any_of=groups)
 
 
 def agenda_end(window: str) -> date | None:

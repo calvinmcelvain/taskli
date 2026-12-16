@@ -6,9 +6,16 @@ prints.
 
 ## Rules
 
-1. **Layers.** `cli -> commands -> workspace -> storage -> models -> leaves`
+1. **Layers.**
+   `cli -> tui -> commands -> workspace -> storage -> models -> leaves`
    (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports only
-   point down, and leaves import nothing from the package. Inside `cli/` the
+   point down, and leaves import nothing from the package. Inside `tui/` the
+   order is `app`, then `tasks`, `agenda`, and `trash`, then `keys`, then `forms`, then
+   `sidebar`, `task_tree`, and `details`, then `actions`, then `state` and
+   `style`. Its styles live in `tui/_css/app.tcss` and `forms.tcss`, loaded
+   through `CSS_PATH`, with no inline CSS in Python. Only `tui` imports `textual`, and `tui` never imports `cli`,
+   `argparse`, or `argcomplete`, nor `rich` except `style`, since a Textual
+   `Tree` label has to be a rich `Text`. Inside `cli/` the
    order is `app`, then `parser`, then the command files (including `saved_views`), then `modifiers` and
    `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
    then `agenda`, `config`, `details`, `find`, `items`, `messages`, `saved_views`, and `trash`, then
@@ -17,7 +24,7 @@ prints.
    `documents`, `last_view`, and `undo`, then `files`, `lock`, and `view_names`. Inside
    `models/` it is `trash`, then `lists`, then `tree`, then `config`, `query`, and `saved_views`, then
    `registry`, then `items` and `dates`, then `attributes`, `fuzzy`, `ids`, and `undo`.
-   Only `_render` uses `rich`, and it imports only `models` and the leaves from
+   Only `_render` and `tui/style.py` use `rich`, and `_render` imports only `models` and the leaves from
    the rest of the package. Only `cli` uses `argparse` and `argcomplete`,
    only `storage` imports `migrations`, and `models` doesn't import `env`,
    `os`, or `pathlib`. Leaves other than `env` and `clock` are pure.
@@ -26,8 +33,10 @@ prints.
 2. **Fast tab completion.** `cli/` imports `commands`, `_render`, `storage`, the
    pydantic models, and `models`' `registry`, `query`, and `ids` inside
    functions (`TYPE_CHECKING` imports are fine), so completion skips pydantic
-   and rich. Modules inside `_render/` are exempt, since completion never loads
-   them. `registry`, `query`, and `ids` are kept out for speed;
+   and rich. `cli/` imports `tui` (and so Textual) only inside the `--ui`
+   function and inside `parser.saved_view_spec`, which builds the `ViewSpec`,
+   so completion skips it. Modules inside `_render/` are exempt, since
+   completion never loads them. `registry`, `query`, and `ids` are kept out for speed;
    `TestColdImport` only checks pydantic and rich.
 3. **Pure models.** `models/` holds data, validation, and value parsing: no I/O,
    printing, or argparse. `TaskliItem` methods change an item's status and
@@ -52,8 +61,9 @@ prints.
    `build_*` function that returns a rich object and a `render_*` that prints
    it through `console.py`. A `commands/` function returns a `CommandResult` or
    plain data and never prints. `cli` passes it to `render_*` functions and
-   never calls `print`. Another front end draws its own output and shares only
-   the markers and colors in `models/`.
+   never calls `print`. The TUI is the other front end: it draws its own
+   Textual widgets, calls `commands/` for every read and write (no new write
+   paths), and shares only the markers and colors in `models/`.
 6. **Locking and undo.** Every `commands/` function that changes files is
    `@undoable` (from `commands/_run.py`): it takes the storage lock, loads the config, and passes the
    command a `Workspace`, so the config is never older than the lock. It runs

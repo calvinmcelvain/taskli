@@ -60,43 +60,27 @@ def _render_find(args: Namespace, config: "Config") -> None:
     return None
 
 
-def _view_filter(args: Namespace) -> "Filter":
+def view_filter(args: Namespace) -> "Filter":
     from ..models import registry
-    from ..models.query import Criterion, Filter
+    from ..models.query import build_filter
 
-    criteria: list[Criterion] = []
-    any_of: tuple[tuple[Criterion, ...], ...] = ()
-    for name, attr in registry.filterable().items():
+    values: dict[str, list[str]] = {}
+    for name in registry.filterable():
         spec = MODIFIER_FLAGS[name]
         dest = spec.filter_dest
 
         assert dest is not None  # filterable entries set it.
 
         raw = getattr(args, dest)
-        if spec.multi:
-            # each token is one OR-alternative from to_criteria.
-            tokens: list[str] = list(raw)
-            for arg in spec.args:
-                if arg.filter_word and getattr(args, arg.dest):
-                    tokens.append(arg.filter_word)
-            assert spec.to_criteria is not None  # multi sets it.
-            assert not any_of  # one repeatable view filter
-            any_of = tuple(spec.to_criteria(t) for t in tokens)
-            continue
-        if not raw:
-            continue
+        tokens: list[str] = (
+            list(raw) if isinstance(raw, list) else [raw] if raw else []
+        )
+        for arg in spec.args:
+            if spec.multi and arg.filter_word and getattr(args, arg.dest):
+                tokens.append(arg.filter_word)
+        values[name] = tokens
 
-        value = raw[0] if isinstance(raw, list) else raw
-
-        parse = attr.parse
-        operand = parse(value) if parse is not None else value
-        operator = attr.filter_default_operator
-
-        assert operator is not None  # filterable() entries set it.
-
-        criteria.append(Criterion(name, operator, operand))
-
-    return Filter(tuple(criteria), any_of=any_of)
+    return build_filter(values)
 
 
 def _render_view(args: Namespace, config: "Config") -> None:
@@ -105,7 +89,7 @@ def _render_view(args: Namespace, config: "Config") -> None:
     from ._render.lists import render_list_names, render_list_tree
     from ._render.messages import render_hidden, render_message
 
-    item_filter = _view_filter(args)
+    item_filter = view_filter(args)
 
     if not args.list and args.all:
         groups, hidden = all_views(item_filter, args.planned)
