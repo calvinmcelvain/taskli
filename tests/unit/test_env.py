@@ -2,6 +2,7 @@ from pathlib import Path
 
 from taskli.env import (
     NEXT_ID_FILE_NAME,
+    SAVED_VIEWS_FILE_NAME,
     UNDO_DIR_NAME,
     resolve_storage_dir,
     scan_list_names,
@@ -48,6 +49,12 @@ class TestScanListNames:
     def test_excludes_last_view_file(self, tmp_path):
         (tmp_path / "work.json").write_text("{}")
         (tmp_path / ".taskli-last-view.json").write_text("{}")
+
+        assert scan_list_names(tmp_path) == ["work"]
+
+    def test_excludes_saved_views_file(self, tmp_path):
+        (tmp_path / "work.json").write_text("{}")
+        (tmp_path / SAVED_VIEWS_FILE_NAME).write_text("{}")
 
         assert scan_list_names(tmp_path) == ["work"]
 

@@ -6,6 +6,7 @@ from taskli.models.attributes import Priority, Status
 from taskli.storage.config import config_file_path, load_config
 from taskli.storage.ids import load_next_id
 from taskli.storage.lists import load_list
+from taskli.storage.saved_views import saved_views_file_path
 from taskli.storage.trash import load_trash, trash_file_path
 from utils import resource_text
 
@@ -49,6 +50,32 @@ class TestMigrate:
 
         assert result.exit_code == 0
         assert result.messages == ["'config' already current."]
+
+    def test_reports_saved_views_file(self, taskli_env, config):
+        saved_views_file_path(taskli_env).write_text(
+            json.dumps({"version": 1, "views": {"focus": "-p high"}})
+        )
+
+        result = migrate()
+
+        assert result.messages == [
+            "'config' already current.",
+            "'saved views' already current.",
+        ]
+        assert result.warnings == []
+        assert result.exit_code == 0
+
+    def test_reports_unreadable_for_corrupt_saved_views(self, taskli_env):
+        saved_views_file_path(taskli_env).write_text("not valid json")
+
+        result = migrate()
+
+        assert result.messages == []
+        assert result.warnings == ["could not read 'saved views'; skipped."]
+        assert result.exit_code == 1
+        assert saved_views_file_path(taskli_env).read_text() == (
+            "not valid json"
+        )
 
     def test_current_file_leaves_counter_alone(self, taskli_env):
         (taskli_env / "inbox.json").write_text(resource_text("list_v2.json"))

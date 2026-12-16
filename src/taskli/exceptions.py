@@ -14,8 +14,12 @@ __all__ = [
     "InvalidConfigValueError",
     "InvalidModifierValueError",
     "InvalidReparentError",
+    "UnknownViewError",
+    "InvalidViewNameError",
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
+    "CorruptedSavedViewsFileError",
+    "OutdatedSavedViewsFileError",
     "CorruptedTrashFileError",
     "OutdatedTrashFileError",
     "StorageLockedError",
@@ -78,12 +82,28 @@ class InvalidReparentError(TaskliError):
     """Raised when re-nesting an item under itself or its own descendant."""
 
 
+class UnknownViewError(TaskliError):
+    """Raised when a saved view does not exist."""
+
+
+class InvalidViewNameError(TaskliError):
+    """Raised when a saved view's name has characters it can't hold."""
+
+
 class CorruptedConfigFileError(TaskliError):
     """Raised when the config file exists but cannot be parsed."""
 
 
 class OutdatedConfigFileError(TaskliError):
     """Raised when the config file uses an outdated schema version."""
+
+
+class CorruptedSavedViewsFileError(TaskliError):
+    """Raised when the saved views file exists but cannot be parsed."""
+
+
+class OutdatedSavedViewsFileError(TaskliError):
+    """Raised when the saved views file uses an outdated schema version."""
 
 
 class CorruptedTrashFileError(TaskliError):

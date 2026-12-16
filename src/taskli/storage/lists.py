@@ -4,7 +4,7 @@ import os
 from contextlib import suppress
 from pathlib import Path
 
-from ..env import scan_list_names
+from ..env import RESERVED, scan_list_names
 from ..exceptions import (
     InvalidListNameError,
     ListAlreadyExistsError,
@@ -21,9 +21,8 @@ from .ids import list_root_ids, retire_ids
 def list_file_path(storage_dir: Path, name: str) -> Path:
     """Return a list's file path, rejecting invalid or too deep names."""
 
-    _reserved = {".", "..", "con", "prn", "aux", "nul"}
     lowered = name.lower()
-    if lowered in _reserved or "/" in lowered or "\\" in lowered:
+    if lowered in RESERVED.names or "/" in lowered or "\\" in lowered:
         raise InvalidListNameError(f"'{name}' is not a valid list name.")
 
     segments = name.split(".")

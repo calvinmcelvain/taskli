@@ -11,6 +11,7 @@ from .. import migrations
 from ..env import (
     CONFIG_FILE_NAME,
     NEXT_ID_FILE_NAME,
+    SAVED_VIEWS_FILE_NAME,
     TRASH_FILE_NAME,
     UNDO_DIR_NAME,
     scan_list_names,
@@ -23,7 +24,7 @@ from .files import atomic_write
 def read_file_states(
     storage_dir: Path, names: Iterable[str] | None = None
 ) -> dict[str, FileState | None]:
-    """Read the named files, or the config, id counter, trash, and lists.
+    """Read the named files, or the config, counter, saved views, trash, lists.
 
     Returns
     -------
@@ -35,6 +36,7 @@ def read_file_states(
         names = [
             CONFIG_FILE_NAME,
             NEXT_ID_FILE_NAME,
+            SAVED_VIEWS_FILE_NAME,
             TRASH_FILE_NAME,
             *(f"{name}.json" for name in scan_list_names(storage_dir)),
         ]

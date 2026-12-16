@@ -17,6 +17,7 @@ from taskli.commands.lists import (
 )
 from taskli.commands.migrate import migrate
 from taskli.commands.prune import prune
+from taskli.commands.saved_views import drop_view, save_view
 from taskli.commands.status import batch_actions
 from taskli.commands.transfer import copy, move
 from taskli.commands.trash import restore
@@ -54,6 +55,8 @@ class TestUndo:
             lambda config: rename("work", "office"),
             lambda config: delete_confirmed("work"),
             lambda config: set_config("default_sort", "priority"),
+            lambda config: save_view("new", "--agenda"),
+            lambda config: drop_view("old"),
         ],
         ids=[
             "add",
@@ -71,10 +74,13 @@ class TestUndo:
             "rename",
             "delete-confirmed",
             "set-config",
+            "save-view",
+            "drop-view",
         ],
     )
     def test_restores_every_file(self, taskli_env, command):
         set_config("default_list", "work")
+        save_view("old", "-p high")
         config = load_config(taskli_env)
         add("work", ["open", "done", "removed"], {})
         add("work", ["urgent"], {"priority": "high"})

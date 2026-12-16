@@ -18,7 +18,8 @@ wait for 2.0 and are called out in the [changelog](../CHANGELOG.md).
 
 **The on-disk schema.**
 
-- Every list and config file, and the [trash](lists.md#trash) file, carries a
+- Every list and config file, the [saved views](tasks.md#saved-views) file,
+  and the [trash](lists.md#trash) file, carries a
   `version`. Newer taskli versions can upgrade files written by older 1.x
   versions with `tk --migrate`. The [undo](lists.md#undo) files also carry a
   `version`, with only one schema so far; `--migrate` deletes them when it

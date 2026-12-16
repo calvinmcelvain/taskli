@@ -212,9 +212,9 @@ containers = ["taskli.storage"]
 exhaustive = true
 layers = [
     "lists | trash",
-    "config | ids",
+    "config | ids | saved_views",
     "documents | last_view | undo",
-    "files | lock",
+    "files | lock | view_names",
 ]
 
 [[tool.importlinter.contracts]]
@@ -226,7 +226,7 @@ layers = [
     "trash",
     "lists",
     "tree",
-    "config | query",
+    "config | query | saved_views",
     "registry",
     "items | dates",
     "attributes | fuzzy | ids | undo",
@@ -241,7 +241,7 @@ layers = [
     "__main__",
     "app",
     "parser",
-    "config | history_commands | item_commands | list_commands | migrate | view_commands",
+    "config | history_commands | item_commands | list_commands | migrate | saved_views | view_commands",
     "modifiers | output",
     "command | _render",
 ]
@@ -253,7 +253,7 @@ containers = ["taskli.cli._render"]
 exhaustive = true
 layers = [
     "lists",
-    "agenda | config | details | find | items | messages | trash",
+    "agenda | config | details | find | items | messages | saved_views | trash",
     "cells | console",
 ]
 

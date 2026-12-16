@@ -60,7 +60,22 @@ def complete_list_names(
 ) -> list[str]:
     """argcomplete callback: existing list names for the LIST positional."""
 
-    return scan_list_names(resolve_storage_dir())
+    from ..storage.view_names import read_view_names
+
+    storage_dir = resolve_storage_dir()
+    views = [f"@{name}" for name in read_view_names(storage_dir)]
+
+    return [*scan_list_names(storage_dir), *views]
+
+
+def complete_view_names(
+    prefix: str, parsed_args: argparse.Namespace, **kwargs: object
+) -> list[str]:
+    """argcomplete callback: saved view names."""
+
+    from ..storage.view_names import read_view_names
+
+    return read_view_names(resolve_storage_dir())
 
 
 def _due_criteria(token: str) -> "tuple[Criterion, ...]":

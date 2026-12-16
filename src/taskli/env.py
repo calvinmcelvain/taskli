@@ -2,13 +2,28 @@
 
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 CONFIG_FILE_NAME = ".taskli.json"
 LAST_VIEW_FILE_NAME = ".taskli-last-view.json"
 LOCK_FILE_NAME = ".taskli.lock"
 NEXT_ID_FILE_NAME = ".taskli.next-id"
+SAVED_VIEWS_FILE_NAME = ".saved-views.json"
 TRASH_FILE_NAME = ".trash.json"
 UNDO_DIR_NAME = ".undo"
+
+
+class Reserved(NamedTuple):
+    names: frozenset[str]
+    prefixes: tuple[str, ...]
+
+
+# names that can't be a list, and the prefixes a new list name can't start
+# with. `names` is matched without regard to case.
+RESERVED = Reserved(
+    names=frozenset({".", "..", "con", "prn", "aux", "nul"}),
+    prefixes=("@",),
+)
 
 
 def resolve_storage_dir() -> Path:
@@ -39,13 +54,18 @@ def scan_list_names(storage_dir: Path) -> list[str]:
     Returns
     -------
     list[str]
-        Sorted list names, excluding the config, last-view, and trash
-        files.
+        Sorted list names, excluding the config, last-view, saved-views,
+        and trash files.
     """
 
     return sorted(
         p.stem
         for p in storage_dir.glob("*.json")
         if p.name
-        not in (CONFIG_FILE_NAME, LAST_VIEW_FILE_NAME, TRASH_FILE_NAME)
+        not in (
+            CONFIG_FILE_NAME,
+            LAST_VIEW_FILE_NAME,
+            SAVED_VIEWS_FILE_NAME,
+            TRASH_FILE_NAME,
+        )
     )

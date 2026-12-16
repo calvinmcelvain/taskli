@@ -44,6 +44,8 @@ class Command(NamedTuple):
     exclusive: bool = True
     # COLOR: chosen by the --color modifier.
     selected_by: str | None = None
+    # True: the default view, --agenda, and --find, which a saved view holds.
+    saveable: bool = False
 
     def chosen(self, args: Namespace) -> bool:
         dests = [flag.dest for flag in self.flags]
@@ -70,6 +72,11 @@ CONFIG_GROUP = Group(
     "Configuration management",
     "View or edit Taskli configs.",
     "config",
+)
+SAVED_VIEWS_GROUP = Group(
+    "Saved views",
+    "Save, run, remove, or list named view flags.",
+    "saved view",
 )
 
 

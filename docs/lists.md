@@ -26,6 +26,11 @@ tk groceries --new --color teal  # or create one explicitly, with a color
 
 `inbox` (the [`default_list`](config.md)) exists from the first run.
 
+A list name can't start with `@`, because `tk @name` runs a
+[saved view](tasks.md#saved-views). It also can't be `.`, `..`, `con`, `prn`,
+`aux`, or `nul`. Rename an existing `@` list file by hand; until then only its
+item ids reach it.
+
 ## Sublists
 
 Join names with a `.` to nest a list under another:

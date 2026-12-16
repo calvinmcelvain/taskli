@@ -234,6 +234,7 @@ AGENDA = Command(
         ),
     ),
     banner=False,
+    saveable=True,
 )
 
 FIND = Command(
@@ -256,6 +257,7 @@ FIND = Command(
         ),
     ),
     check=_check_find,
+    saveable=True,
 )
 
 # no flags and no selected_by: it is the fallback when nothing else is chosen.
@@ -268,4 +270,5 @@ VIEW = Command(
         {"priority", "tag", "all", "due", "today", "undated", "planned"}
     ),
     check=_check_view,
+    saveable=True,
 )

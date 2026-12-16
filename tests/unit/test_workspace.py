@@ -1,6 +1,12 @@
+import inspect
+
 import pytest
 
-from taskli.exceptions import ListAlreadyExistsError, ListNotFoundError
+from taskli.exceptions import (
+    InvalidListNameError,
+    ListAlreadyExistsError,
+    ListNotFoundError,
+)
 from taskli.models.attributes import Color, Priority
 from taskli.models.lists import TaskliList
 from taskli.storage.config import load_config
@@ -11,6 +17,7 @@ from taskli.storage.lists import (
     load_list,
     save_list,
 )
+from taskli.storage.saved_views import saved_views_file_path
 from taskli.workspace import Workspace
 from utils import add_item, add_subtask, create_list, resource_text
 
@@ -35,6 +42,86 @@ class TestDefaultList:
         ws.config.default_list = "work/inbox"
 
         assert ws.default_list == "work.inbox"
+
+
+class TestCheckListName:
+    def test_is_a_public_instance_method(self):
+        assert callable(Workspace.check_list_name)
+        assert not isinstance(
+            inspect.getattr_static(Workspace, "check_list_name"),
+            staticmethod,
+        )
+
+    def test_accepts_a_normal_name(self, ws):
+        assert ws.check_list_name("work.meetings") is None
+
+    def test_rejects_a_prefixed_name(self, ws):
+        with pytest.raises(
+            InvalidListNameError,
+            match="'@x' is not a valid list name: names can't start with '@'",
+        ):
+            ws.check_list_name("@x")
+
+    @pytest.mark.parametrize("name", ["con", "CON", "Nul", "aux", "prn", ".."])
+    def test_rejects_a_reserved_name(self, ws, name):
+        with pytest.raises(
+            InvalidListNameError, match=f"'{name}' is not a valid list name."
+        ):
+            ws.create(name)
+
+    def test_create_rejects_at_name(self, ws, taskli_env):
+        with pytest.raises(InvalidListNameError, match="can't start with"):
+            ws.create("@x")
+
+        assert not list_exists(taskli_env, "@x")
+
+    def test_load_or_create_rejects_at_name(self, ws, taskli_env):
+        with pytest.raises(InvalidListNameError, match="can't start with"):
+            ws.load_or_create("@x")
+
+        assert not list_exists(taskli_env, "@x")
+
+    def test_rename_rejects_at_name(self, ws, taskli_env):
+        create_list(taskli_env, "work")
+
+        with pytest.raises(InvalidListNameError, match="can't start with"):
+            ws.rename("work", "@x")
+
+        assert list_exists(taskli_env, "work")
+
+    def test_missing_default_list_rejects_at_name(self, ws, taskli_env):
+        ws.config.default_list = "@x"
+
+        with pytest.raises(InvalidListNameError, match="can't start with"):
+            ws.list("@x")
+
+        assert not list_exists(taskli_env, "@x")
+
+    def test_existing_at_list_still_loads(self, ws, taskli_env):
+        create_list(taskli_env, "@x")
+
+        assert ws.list("@x").name == "@x"
+
+
+class TestViews:
+    def test_missing_file_gives_empty_views_and_writes_nothing(
+        self, ws, taskli_env
+    ):
+        assert ws.views.views == {}
+        assert not saved_views_file_path(taskli_env).exists()
+
+    def test_save_views_round_trips(self, ws, taskli_env):
+        ws.views.save("focus", "-p high")
+        ws.save_views()
+
+        reloaded = Workspace(taskli_env, load_config(taskli_env))
+        assert reloaded.views.flags("focus") == "-p high"
+
+    def test_read_only_refuses_save_views(self, taskli_env):
+        ws = Workspace.for_reading(taskli_env)
+
+        with pytest.raises(RuntimeError, match="read-only"):
+            ws.save_views()
 
 
 class TestList:
