@@ -5,9 +5,10 @@ from pathlib import Path
 from ..env import resolve_storage_dir
 from ..exceptions import TaskliError
 from ..storage.config import config_file_path
-from ..storage.documents import CONFIG, LIST, TRASH
+from ..storage.documents import CONFIG, LIST, SAVED_VIEWS, TRASH
 from ..storage.ids import advance_counter, load_next_id
 from ..storage.lists import list_all_lists, list_file_path
+from ..storage.saved_views import saved_views_file_path
 from ..storage.trash import trash_file_path
 from ..storage.undo import clear_undo
 from ._run import locked
@@ -26,6 +27,12 @@ def _migrate_files(storage_dir: Path) -> list[tuple[str, str]]:
     config_path = config_file_path(storage_dir)
     if config_path.exists():
         outcomes.append(("config", CONFIG.migrate(config_path, next_id)))
+
+    views_path = saved_views_file_path(storage_dir)
+    if views_path.exists():
+        outcomes.append(
+            ("saved views", SAVED_VIEWS.migrate(views_path, next_id))
+        )
 
     for name in list_all_lists(storage_dir):
         try:

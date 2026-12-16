@@ -54,19 +54,20 @@ structure. The modules in `src/taskli/`:
 | `cli/_render/console.py` | The two consoles, `print_out`, `print_err` |
 | `cli/_render/cells.py` | Cell helpers and the cross-list table shared by the views |
 | `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
-| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config` (`config` also builds the saved views table) |
+| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config`, `saved_views` |
 | `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `saved_views`, `config`, `migrate` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
 | `commands/_shared.py` | Helpers used by more than one command |
-| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `find`, `details`, `views`, `session` |
+| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `find`, `details`, `views`, `saved_views`, `session` |
 | `storage/config.py` | The config file |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
 | `storage/files.py` | `atomic_write` |
 | `storage/ids.py` | Item ids in use and the saved counter |
 | `storage/last_view.py` | The record of the most recent view |
-| `storage/saved_views.py` | View names read raw from the config file, for tab completion only |
+| `storage/saved_views.py` | The saved views file (`.saved-views.json`) |
+| `storage/view_names.py` | View names read raw from the saved views file, for tab completion only |
 | `storage/lists.py` | The list files: paths, load, save, delete, rename |
 | `storage/lock.py` | `storage_lock` |
 | `storage/trash.py` | The trash file |
@@ -79,12 +80,13 @@ structure. The modules in `src/taskli/`:
 | `models/items.py` | `TaskliItem` and its status and field changes |
 | `models/lists.py` | `TaskliList` and the changes to which items it holds |
 | `models/query.py` | `Filter`, `Criterion`, `Sort` |
+| `models/saved_views.py` | `SavedViews`, the named view flags |
 | `models/registry.py` | `ATTRIBUTES`: how each attribute parses, filters, sorts, renders |
 | `models/trash.py` | `Trash`, `TrashEntry` |
 | `models/tree.py` | Functions on item trees |
 | `models/undo.py` | `UndoEntry` and file snapshot comparison |
 | `clock.py` | The current time |
-| `env.py` | Storage folder path, file names, list-name scan |
+| `env.py` | Storage folder path, file names (including the saved views file), reserved list names, list-name scan |
 | `exceptions.py` | `TaskliError` and its subclasses |
 | `hierarchy.py` | Ancestor and descendant list names |
 | `migrations.py` | Schema versions and the frozen upgrade steps |

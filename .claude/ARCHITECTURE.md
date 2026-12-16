@@ -11,11 +11,11 @@ prints.
    point down, and leaves import nothing from the package. Inside `cli/` the
    order is `app`, then `parser`, then the command files (including `saved_views`), then `modifiers` and
    `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
-   then `agenda`, `config`, `details`, `find`, `items`, `messages`, and `trash`, then
+   then `agenda`, `config`, `details`, `find`, `items`, `messages`, `saved_views`, and `trash`, then
    `cells` and `console`. Inside
-   `storage/` it is `lists` and `trash`, then `config` and `ids`, then
-   `documents`, `last_view`, `saved_views`, and `undo`, then `files` and `lock`. Inside
-   `models/` it is `trash`, then `lists`, then `tree`, then `config` and `query`, then
+   `storage/` it is `lists` and `trash`, then `config`, `ids`, and `saved_views`, then
+   `documents`, `last_view`, and `undo`, then `files`, `lock`, and `view_names`. Inside
+   `models/` it is `trash`, then `lists`, then `tree`, then `config`, `query`, and `saved_views`, then
    `registry`, then `items` and `dates`, then `attributes`, `fuzzy`, `ids`, and `undo`.
    Only `_render` uses `rich`, and it imports only `models` and the leaves from
    the rest of the package. Only `cli` uses `argparse` and `argcomplete`,
@@ -38,9 +38,10 @@ prints.
    doesn't allocate global ids; the `Workspace` passes them in.
 4. **One owner for files.** `storage/` owns the contents of every project file,
    and every write goes through `files.atomic_write`. Only `Document` loads the
-   config, lists, and trash into models, stamps their version, or migrates them;
-   `ids` scans their raw JSON, `saved_views` reads view names from the raw
-   config for tab completion only, and `undo` copies their raw bytes. `env.py` owns
+   config, lists, trash, and saved views into models, stamps their version, or
+   migrates them; `ids` scans their raw JSON, `view_names` reads view names from
+   the raw saved views file for tab completion only, and `undo` copies their raw
+   bytes. `env.py` owns
    the storage folder path and the list-name scan. Two names can reach one
    file, so a command loads lists through its `Workspace`, which returns one
    object per file; it keys them by `list_identity`, never by name. The
@@ -77,7 +78,7 @@ prints.
    `save_trash`, `commands.migrate`, and `apply_undo` write the counter. Subtask
    ids are positions, so within a root, sibling order is id order.
 9. **Explicit migrations.** Loading never upgrades an old file: it raises, and
-   only `tk --migrate` rewrites it. `--migrate` is the one `Command` with
+   only `tk --migrate` rewrites it, the saved views file included. `--migrate` is the one `Command` with
    `loads_config=False`, so nothing loads the config on its way to running.
    Migration steps are frozen: they hard-code old values and don't import from
    `models`. A list step that changes items needs a matching trash step.

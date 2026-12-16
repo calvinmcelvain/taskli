@@ -13,14 +13,17 @@ from .. import migrations
 from ..exceptions import (
     CorruptedConfigFileError,
     CorruptedListFileError,
+    CorruptedSavedViewsFileError,
     CorruptedTrashFileError,
     OutdatedConfigFileError,
     OutdatedListFileError,
+    OutdatedSavedViewsFileError,
     OutdatedTrashFileError,
     TaskliError,
 )
 from ..models.config import Config
 from ..models.lists import TaskliList
+from ..models.saved_views import SavedViews
 from ..models.trash import Trash
 from .files import atomic_write
 
@@ -158,6 +161,14 @@ LIST = Document(
     steps=migrations.LIST_STEPS,
     corrupted_error=CorruptedListFileError,
     outdated_error=OutdatedListFileError,
+)
+SAVED_VIEWS = Document(
+    kind="saved views",
+    model=SavedViews,
+    version=migrations.CURRENT_SAVED_VIEWS_VERSION,
+    steps=migrations.SAVED_VIEWS_STEPS,
+    corrupted_error=CorruptedSavedViewsFileError,
+    outdated_error=OutdatedSavedViewsFileError,
 )
 TRASH = Document(
     kind="trash",

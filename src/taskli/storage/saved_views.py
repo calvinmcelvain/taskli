@@ -1,21 +1,31 @@
-"""The saved view names, read raw so tab completion skips pydantic."""
+"""The saved views file."""
 
-import json
 from pathlib import Path
 
-from ..env import CONFIG_FILE_NAME
+from ..env import SAVED_VIEWS_FILE_NAME
+from ..models.saved_views import SavedViews
+from .documents import SAVED_VIEWS
 
 
-def read_view_names(storage_dir: Path) -> list[str]:
-    """Return the saved view names, or none for an unreadable config."""
+def saved_views_file_path(storage_dir: Path) -> Path:
+    """Return the saved views file's path."""
 
-    try:
-        raw = json.loads((storage_dir / CONFIG_FILE_NAME).read_text())
-    except (OSError, ValueError):
-        return []
+    return storage_dir / SAVED_VIEWS_FILE_NAME
 
-    views = raw.get("views") if isinstance(raw, dict) else None
-    if not isinstance(views, dict):
-        return []
 
-    return sorted(views)
+def load_saved_views(storage_dir: Path) -> SavedViews:
+    """Load the saved views, without creating the file if missing."""
+
+    path = saved_views_file_path(storage_dir)
+    if not path.exists():
+        return SavedViews()
+
+    return SAVED_VIEWS.read(path)
+
+
+def save_saved_views(storage_dir: Path, saved_views: SavedViews) -> None:
+    """Persist the saved views."""
+
+    SAVED_VIEWS.write(saved_views_file_path(storage_dir), saved_views)
+
+    return None

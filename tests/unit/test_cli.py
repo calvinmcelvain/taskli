@@ -19,14 +19,17 @@ from taskli.cli.modifiers import (
     complete_view_names,
 )
 from taskli.cli.parser import COMMANDS, add_modifiers
+from taskli.env import SAVED_VIEWS_FILE_NAME
 from taskli.migrations import CURRENT_CONFIG_VERSION
 from taskli.models import registry
 from taskli.models.attributes import Color, Priority, Status
 from taskli.models.config import Config
+from taskli.models.saved_views import SavedViews
 from taskli.storage.config import config_file_path, load_config, save_config
 from taskli.storage.last_view import save_last_view
 from taskli.storage.lists import list_file_path, load_list, save_list
 from taskli.storage.lock import storage_lock
+from taskli.storage.saved_views import load_saved_views, save_saved_views
 from taskli.storage.trash import load_trash
 from utils import (
     add_item,
@@ -4966,7 +4969,7 @@ class TestSaveView:
 
         captured = capsys.readouterr()
         assert exit_code == 0
-        assert load_config(taskli_env).views == {
+        assert load_saved_views(taskli_env).views == {
             "focus": "work -p high --tag planned"
         }
         assert "saved view 'focus': " in captured.out
@@ -4977,7 +4980,7 @@ class TestSaveView:
         exit_code = main(["-p", "high", "--save-view=focus"])
 
         assert exit_code == 0
-        assert load_config(taskli_env).views == {"focus": "-p high"}
+        assert load_saved_views(taskli_env).views == {"focus": "-p high"}
 
     def test_save_rejects_an_abbreviated_save_flag(self, taskli_env, capsys):
         exit_code = main(["-p", "high", "--save-v", "focus"])
@@ -4985,7 +4988,7 @@ class TestSaveView:
         captured = capsys.readouterr()
         assert exit_code == 2
         assert "spell out '--save-v' as '--save-view'" in captured.err
-        assert load_config(taskli_env).views == {}
+        assert load_saved_views(taskli_env).views == {}
 
     def test_save_rejects_an_abbreviated_view_flag(self, taskli_env, capsys):
         exit_code = main(["--ag", "week", "--save-view", "v"])
@@ -4993,14 +4996,14 @@ class TestSaveView:
         captured = capsys.readouterr()
         assert exit_code == 2
         assert "spell out '--ag' as '--agenda'" in captured.err
-        assert load_config(taskli_env).views == {}
+        assert load_saved_views(taskli_env).views == {}
 
     def test_save_overwrites(self, taskli_env):
         main(["-p", "high", "--save-view", "focus"])
 
         main(["-p", "low", "--save-view", "focus"])
 
-        assert load_config(taskli_env).views == {"focus": "-p low"}
+        assert load_saved_views(taskli_env).views == {"focus": "-p low"}
 
     @pytest.mark.parametrize(
         ("argv", "message"),
@@ -5020,7 +5023,7 @@ class TestSaveView:
         captured = capsys.readouterr()
         assert exit_code == 2
         assert message in captured.err
-        assert load_config(taskli_env).views == {}
+        assert load_saved_views(taskli_env).views == {}
 
     def test_save_rejects_a_modifier_the_view_cannot_take(
         self, taskli_env, capsys
@@ -5037,7 +5040,7 @@ class TestSaveView:
         captured = capsys.readouterr()
         assert exit_code == 1
         assert "'bad name' is not a valid view name." in captured.err
-        assert load_config(taskli_env).views == {}
+        assert load_saved_views(taskli_env).views == {}
 
     def test_undo_removes_a_saved_view(self, taskli_env, capsys):
         main(["-p", "high", "--save-view", "focus"])
@@ -5045,7 +5048,7 @@ class TestSaveView:
         exit_code = main(["--undo"])
 
         assert exit_code == 0
-        assert load_config(taskli_env).views == {}
+        assert load_saved_views(taskli_env).views == {}
 
 
 @pytest.mark.usefixtures("after_change_list")
@@ -5143,9 +5146,9 @@ class TestRunView:
     def test_run_rejects_a_stored_view_naming_another(
         self, taskli_env, capsys
     ):
-        config = load_config(taskli_env)
-        config.views = {"a": "@b", "b": "-p high"}
-        save_config(taskli_env, config)
+        save_saved_views(
+            taskli_env, SavedViews(views={"a": "@b", "b": "-p high"})
+        )
 
         exit_code = main(["@a"])
 
@@ -5276,7 +5279,7 @@ class TestDropView:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert "dropped view 'focus'." in captured.out
-        assert load_config(taskli_env).views == {}
+        assert load_saved_views(taskli_env).views == {}
 
     def test_drop_unknown_view(self, taskli_env, capsys):
         exit_code = main(["--drop-view", "nope"])
@@ -5324,12 +5327,11 @@ class TestViewsList:
         captured = capsys.readouterr()
         assert "focus" not in captured.out
 
-    def test_config_save_view_is_not_a_config_key(self, taskli_env, capsys):
-        exit_code = main(["--config", "save_view"])
+    def test_views_are_saved_apart_from_the_config(self, taskli_env):
+        main(["-p", "high", "--save-view", "focus"])
 
-        captured = capsys.readouterr()
-        assert exit_code == 1
-        assert "'save_view' is not a config key." in captured.err
+        assert (taskli_env / SAVED_VIEWS_FILE_NAME).exists()
+        assert "focus" not in config_file_path(taskli_env).read_text()
 
 
 class TestCompletion:
@@ -5376,7 +5378,7 @@ class TestCompletion:
 
         assert sorted(names) == ["focus", "look"]
 
-    def test_complete_view_names_without_a_config(self, taskli_env):
+    def test_complete_view_names_without_a_views_file(self, taskli_env):
         assert complete_view_names("", argparse.Namespace()) == []
 
     @pytest.mark.parametrize(

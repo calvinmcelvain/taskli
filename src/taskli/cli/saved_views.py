@@ -43,7 +43,7 @@ def strip_save_view(argv: list[str], parser: ArgumentParser) -> str:
 def _run_save_view(
     args: Namespace, config: "Config"
 ) -> "CommandResult | None":
-    from ..commands.config import save_view
+    from ..commands.saved_views import save_view
 
     return save_view(args.save_view, args.view_flags)
 
@@ -51,18 +51,36 @@ def _run_save_view(
 def _run_drop_view(
     args: Namespace, config: "Config"
 ) -> "CommandResult | None":
-    from ..commands.config import drop_view
+    from ..commands.saved_views import drop_view
 
     return drop_view(args.drop_view)
 
 
 def _run_views(args: Namespace, config: "Config") -> "CommandResult | None":
-    from ._render.config import render_views
+    from ..commands.saved_views import list_views
+    from ._render.saved_views import render_views
 
-    render_views(config.views)
+    render_views(list_views())
 
     return None
 
+
+VIEW_FLAGS: tuple[Flag, ...] = (
+    Flag(
+        names=("--view",),
+        dest="view",
+        kwargs={
+            "default": None,
+            "metavar": "NAME",
+            "help": (
+                "Run the saved view NAME, like @NAME. A LIST given here"
+                " replaces the view's; other flags merge with the view's, and"
+                " the command line wins."
+            ),
+        },
+        completer=complete_view_names,
+    ),
+)
 
 SAVE_VIEW = Command(
     name="save-view",

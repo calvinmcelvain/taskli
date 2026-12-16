@@ -18,6 +18,8 @@ __all__ = [
     "InvalidViewNameError",
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
+    "CorruptedSavedViewsFileError",
+    "OutdatedSavedViewsFileError",
     "CorruptedTrashFileError",
     "OutdatedTrashFileError",
     "StorageLockedError",
@@ -94,6 +96,14 @@ class CorruptedConfigFileError(TaskliError):
 
 class OutdatedConfigFileError(TaskliError):
     """Raised when the config file uses an outdated schema version."""
+
+
+class CorruptedSavedViewsFileError(TaskliError):
+    """Raised when the saved views file exists but cannot be parsed."""
+
+
+class OutdatedSavedViewsFileError(TaskliError):
+    """Raised when the saved views file uses an outdated schema version."""
 
 
 class CorruptedTrashFileError(TaskliError):

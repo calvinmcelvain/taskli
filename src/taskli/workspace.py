@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import clock
+from .env import RESERVED
 from .exceptions import (
     AmbiguousItemError,
     InvalidListNameError,
@@ -22,6 +23,7 @@ from .models.config import Config
 from .models.items import TaskliItem
 from .models.lists import TaskliList
 from .models.query import Sort
+from .models.saved_views import SavedViews
 from .models.trash import Trash, TrashEntry
 from .storage.config import load_config, save_config
 from .storage.ids import load_next_id
@@ -35,6 +37,7 @@ from .storage.lists import (
     plan_rename,
     save_list,
 )
+from .storage.saved_views import load_saved_views, save_saved_views
 from .storage.trash import load_trash, save_trash
 
 LoadErrors = list[tuple[str, OSError | TaskliError]]
@@ -68,6 +71,7 @@ class Workspace:
         self._read_only = read_only
         self._loaded: dict[_ListKey, TaskliList] = {}
         self._trash: Trash | None = None
+        self._views: SavedViews | None = None
 
     @classmethod
     def for_reading(cls, storage_dir: Path) -> "Workspace":
@@ -103,7 +107,7 @@ class Workspace:
         elif name == self.default_list:
             # written without the lock: a locked command could create it
             # first, as with `load_list` before.
-            self._check_new_name(name)
+            self.check_list_name(name)
             task_list = TaskliList(name=name)
             save_list(self.storage_dir, task_list)
         else:
@@ -115,14 +119,15 @@ class Workspace:
 
         return task_list
 
-    @staticmethod
-    def _check_new_name(name: str) -> None:
-        """Raise if a new list's name starts with the '@' of a saved view."""
+    def check_list_name(self, name: str) -> None:
+        """Raise if a new list can't have this name."""
 
-        if name.startswith("@"):
-            raise InvalidListNameError(
-                f"'{name}' is not a valid list name: '@' starts a saved view."
-            )
+        for prefix in RESERVED.prefixes:
+            if name.startswith(prefix):
+                raise InvalidListNameError(
+                    f"'{name}' is not a valid list name: names can't start "
+                    f"with '{prefix}'."
+                )
 
         return None
 
@@ -162,7 +167,7 @@ class Workspace:
         if list_exists(self.storage_dir, name):
             return self.list(name)
 
-        self._check_new_name(name)
+        self.check_list_name(name)
         self.ensure_ancestors(name)
         task_list = TaskliList(name=name, color=self._new_color(name, None))
         save_list(self.storage_dir, task_list)
@@ -177,7 +182,7 @@ class Workspace:
         if list_exists(self.storage_dir, name):
             raise ListAlreadyExistsError(f"list '{name}' already exists.")
 
-        self._check_new_name(name)
+        self.check_list_name(name)
         self.ensure_ancestors(name)
         task_list = TaskliList(name=name, color=self._new_color(name, color))
         save_list(self.storage_dir, task_list)
@@ -203,7 +208,7 @@ class Workspace:
 
         self._check_writable()
         # validated first, so a failure leaves nothing behind.
-        self._check_new_name(new_name)
+        self.check_list_name(new_name)
         renames = plan_rename(self.storage_dir, old_name, new_name)
         if not renames:
             return []
@@ -400,6 +405,23 @@ class Workspace:
             self._trash = load_trash(self.storage_dir)
 
         return self._trash
+
+    @property
+    def views(self) -> SavedViews:
+        """The saved views, read from disk the first time they are needed."""
+
+        if self._views is None:
+            self._views = load_saved_views(self.storage_dir)
+
+        return self._views
+
+    def save_views(self) -> None:
+        """Save the saved views."""
+
+        self._check_writable()
+        save_saved_views(self.storage_dir, self.views)
+
+        return None
 
     def send_to_trash(self, entries: _List[TrashEntry]) -> None:
         """Add entries to the trash file, leaving it unread when none given."""

@@ -2,13 +2,12 @@ import pytest
 
 from taskli.cli.parser import build_parser, expand_view
 from taskli.cli.saved_views import strip_save_view
-from taskli.storage.config import load_config, save_config
+from taskli.models.saved_views import SavedViews
+from taskli.storage.saved_views import save_saved_views
 
 
 def store_views(taskli_env, views):
-    config = load_config(taskli_env)
-    config.views = views
-    save_config(taskli_env, config)
+    save_saved_views(taskli_env, SavedViews(views=views))
 
 
 class TestStripSaveView:

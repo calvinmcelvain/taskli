@@ -101,33 +101,6 @@ class TestConfigLifecycle:
         with pytest.raises(OutdatedConfigFileError, match="tk --migrate"):
             load_config(tmp_path)
 
-    def test_load_config_without_views_defaults_empty(self, tmp_path):
-        config_file_path(tmp_path).write_text(
-            json.dumps({"version": CURRENT_CONFIG_VERSION})
-        )
-
-        assert load_config(tmp_path).views == {}
-
-    def test_load_config_round_trips_views(self, tmp_path):
-        config = load_config(tmp_path)
-        config.save_view("focus", "-p high")
-        save_config(tmp_path, config)
-
-        assert load_config(tmp_path).views == {"focus": "-p high"}
-
-    def test_load_config_raises_for_bad_view_name(self, tmp_path):
-        config_file_path(tmp_path).write_text(
-            json.dumps(
-                {
-                    "version": CURRENT_CONFIG_VERSION,
-                    "views": {"bad name": "-p high"},
-                }
-            )
-        )
-
-        with pytest.raises(CorruptedConfigFileError):
-            load_config(tmp_path)
-
     def test_save_config_stamps_current_version(self, tmp_path):
         save_config(tmp_path, Config())
 

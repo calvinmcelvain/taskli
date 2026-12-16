@@ -22,10 +22,9 @@ from .modifiers import (
     MODIFIER_FLAGS,
     SCOPE_FLAGS,
     complete_list_names,
-    complete_view_names,
     join_modifiers,
 )
-from .saved_views import DROP_VIEW, SAVE_VIEW, VIEWS
+from .saved_views import DROP_VIEW, SAVE_VIEW, VIEW_FLAGS, VIEWS
 from .view_commands import AGENDA, FIND, VIEW
 
 # the order is the --help order. COLOR comes after the other list commands
@@ -133,24 +132,14 @@ def build_parser() -> argparse.ArgumentParser:
     saved_views = parser.add_argument_group(
         SAVED_VIEWS_GROUP.title, SAVED_VIEWS_GROUP.description
     )
-    view_action = saved_views.add_argument(
-        "--view",
-        dest="view",
-        default=None,
-        metavar="NAME",
-        help=(
-            "Run the saved view NAME, like @NAME. A LIST given here replaces"
-            " the view's; other flags merge with the view's, and the command"
-            " line wins."
-        ),
-    )
-    view_action.completer = complete_view_names  # type: ignore[attr-defined]
+    for flag in VIEW_FLAGS:
+        _add_flag(saved_views, flag)
     _add_commands(parser, SAVED_VIEWS_GROUP, saved_views)
 
     return parser
 
 
-def view_name(args: argparse.Namespace) -> str:
+def _view_name(args: argparse.Namespace) -> str:
     if args.view:
         return str(args.view)
     if args.list and args.list.startswith("@"):
@@ -162,24 +151,26 @@ def view_name(args: argparse.Namespace) -> str:
 def expand_view(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> argparse.Namespace:
-    name = view_name(args)
+    name = _view_name(args)
     # saving rejects a view in validate, so leave the args as typed.
     if not name or SAVE_VIEW.chosen(args):
         return args
     if args.view and args.list and args.list.startswith("@"):
         parser.error("give one saved view, not --view and @NAME.")
 
-    from ..commands.config import view_flags
+    from ..commands.saved_views import view_flags
 
     stored = parser.parse_args(shlex.split(view_flags(name)))
     join_modifiers(parser, stored)
-    if view_name(stored):
+    if _view_name(stored):
         parser.error(f"saved view '{name}' can't use another view.")
 
     merged = argparse.Namespace(**vars(stored))
     merged.viewed = True
     for dest, value in vars(args).items():
         default = parser.get_default(dest)
+        # no non-list flag defaults to a value a user can type, so only a
+        # store_true flag (--all) can't be turned off over a view.
         # without --view, the list is the @NAME token.
         if dest == "view" or value == default:
             continue

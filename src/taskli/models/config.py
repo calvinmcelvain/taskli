@@ -1,6 +1,5 @@
 """The user settings model."""
 
-import re
 from typing import Literal
 
 from pydantic import (
@@ -16,9 +15,7 @@ from pydantic import (
 from ..exceptions import (
     InvalidConfigValueError,
     InvalidModifierValueError,
-    InvalidViewNameError,
     UnknownConfigKeyError,
-    UnknownViewError,
 )
 from .attributes import Color, Priority, is_clear_token
 from .dates import MAX_AGENDA_DAYS, parse_agenda_window
@@ -54,7 +51,6 @@ class Config(BaseModel):
     default_color: Color | None = Color.WHITE
     agenda_window: str = "week"
     agenda_include_overdue: bool = True
-    views: dict[str, str] = Field(default_factory=dict)
 
     @field_serializer("default_priority")
     def _serialize_priority(self, value: Priority) -> str:
@@ -93,53 +89,11 @@ class Config(BaseModel):
 
         return value
 
-    @field_validator("views")
-    @classmethod
-    def _validate_views(cls, value: dict[str, str]) -> dict[str, str]:
-        for name in value:
-            if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-                raise ValueError(f"'{name}' is not a valid view name.")
-
-        return value
-
-    def setting_keys(self) -> list[str]:
-        """Return the config keys, which leave out the saved views."""
-
-        return [k for k in type(self).model_fields if k != "views"]
-
     def _has_key(self, key: str) -> None:
-        if key in self.setting_keys():
+        if hasattr(self, key):
             return
 
         raise UnknownConfigKeyError(f"'{key}' is not a config key.")
-
-    def save_view(self, name: str, flags: str) -> None:
-        """Save a view's flags under a name, replacing any earlier one."""
-
-        try:
-            self.views = {**self.views, name: flags}
-        except ValidationError as e:
-            raise InvalidViewNameError(
-                f"'{name}' is not a valid view name."
-            ) from e
-
-        return None
-
-    def view_flags(self, name: str) -> str:
-        """Return the flags saved under a view's name."""
-
-        if name not in self.views:
-            raise UnknownViewError(f"no saved view '{name}'.")
-
-        return self.views[name]
-
-    def drop_view(self, name: str) -> None:
-        """Remove a saved view."""
-
-        self.view_flags(name)
-        self.views = {k: v for k, v in self.views.items() if k != name}
-
-        return None
 
     def get_value(self, key: str) -> object:
         """Return the current value of a config key."""

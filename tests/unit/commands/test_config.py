@@ -1,13 +1,5 @@
-import pytest
-
 from taskli.commands.add import add
-from taskli.commands.config import (
-    drop_view,
-    save_view,
-    set_config,
-    view_flags,
-)
-from taskli.exceptions import InvalidViewNameError, UnknownViewError
+from taskli.commands.config import set_config
 from taskli.storage.config import load_config
 from taskli.storage.lists import load_list
 
@@ -34,49 +26,3 @@ class TestSetConfig:
             "high task",
             "low task",
         ]
-
-
-class TestSaveView:
-    def test_persists_view(self, taskli_env, config):
-        result = save_view("focus", "-p high")
-
-        assert result.messages == ["saved view 'focus': -p high"]
-        assert load_config(taskli_env).views == {"focus": "-p high"}
-
-    def test_overwrites_view(self, taskli_env, config):
-        save_view("focus", "-p high")
-
-        save_view("focus", "--agenda")
-
-        assert load_config(taskli_env).views == {"focus": "--agenda"}
-
-    def test_rejects_bad_name(self, taskli_env, config):
-        with pytest.raises(InvalidViewNameError):
-            save_view("bad name", "-p high")
-
-        assert load_config(taskli_env).views == {}
-
-
-class TestDropView:
-    def test_removes_view(self, taskli_env, config):
-        save_view("focus", "-p high")
-
-        result = drop_view("focus")
-
-        assert result.messages == ["dropped view 'focus'."]
-        assert load_config(taskli_env).views == {}
-
-    def test_unknown_view_raises(self, taskli_env, config):
-        with pytest.raises(UnknownViewError, match="no saved view 'nope'."):
-            drop_view("nope")
-
-
-class TestViewFlags:
-    def test_returns_saved_flags(self, taskli_env, config):
-        save_view("focus", "-p high")
-
-        assert view_flags("focus") == "-p high"
-
-    def test_unknown_view_raises(self, taskli_env, config):
-        with pytest.raises(UnknownViewError, match="no saved view 'nope'."):
-            view_flags("nope")

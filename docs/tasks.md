@@ -386,5 +386,6 @@ Limits:
   typed on the command line.
 - A view keeps its list name as typed, so changing
   [`sublist_delimiter`](config.md) can break a view that names a nested list.
-- Views live in the [config file](config.md) but aren't settings:
-  `tk --config` doesn't list them.
+- Views live in `$TASKLI_PATH/.saved-views.json`, not the
+  [config file](config.md), so `tk --config` doesn't list them. The file is
+  created by the first save; without it there are no views.

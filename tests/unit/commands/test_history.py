@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from taskli.commands.add import NewItem, add
-from taskli.commands.config import drop_view, save_view, set_config
+from taskli.commands.config import set_config
 from taskli.commands.edit import edit
 from taskli.commands.history import undo
 from taskli.commands.lists import (
@@ -17,6 +17,7 @@ from taskli.commands.lists import (
 )
 from taskli.commands.migrate import migrate
 from taskli.commands.prune import prune
+from taskli.commands.saved_views import drop_view, save_view
 from taskli.commands.status import batch_actions
 from taskli.commands.transfer import copy, move
 from taskli.commands.trash import restore

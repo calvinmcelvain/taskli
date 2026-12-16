@@ -42,8 +42,9 @@ tk --config default_priority high    # change one
 > With `auto_prune` on, viewing a list with done items changes it, so the view
 > waits its turn if another command is changing your lists.
 
-[Saved views](tasks.md#saved-views) are stored in this file too, but you manage
-them with `--save-view` and `--drop-view`, not `--config`.
+[Saved views](tasks.md#saved-views) aren't settings. They live in
+`$TASKLI_PATH/.saved-views.json`, which you manage with `--save-view` and
+`--drop-view`, not `--config`.
 
 An unknown key or invalid value is an error (exit 1):
 

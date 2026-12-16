@@ -60,7 +60,7 @@ def complete_list_names(
 ) -> list[str]:
     """argcomplete callback: existing list names for the LIST positional."""
 
-    from ..storage.saved_views import read_view_names
+    from ..storage.view_names import read_view_names
 
     storage_dir = resolve_storage_dir()
     views = [f"@{name}" for name in read_view_names(storage_dir)]
@@ -73,7 +73,7 @@ def complete_view_names(
 ) -> list[str]:
     """argcomplete callback: saved view names."""
 
-    from ..storage.saved_views import read_view_names
+    from ..storage.view_names import read_view_names
 
     return read_view_names(resolve_storage_dir())
 
