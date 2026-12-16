@@ -6,12 +6,19 @@ from taskli.commands.status import batch_actions
 from taskli.exceptions import (
     AmbiguousItemError,
     InvalidModifierValueError,
+    InvalidPlacementError,
     ItemNotFoundError,
 )
 from taskli.models.attributes import Priority, Status
 from taskli.storage.config import save_config
 from taskli.storage.lists import load_list
-from utils import copy_file, failing_writes, file_contents, ids_and_texts
+from utils import (
+    copy_file,
+    failing_writes,
+    file_contents,
+    ids_and_texts,
+    item_texts,
+)
 
 
 class TestEdit:
@@ -260,3 +267,99 @@ class TestEdit:
 
         assert [c.summary for c in result.changes] == ["updated #1 a (work)"]
         assert ids_and_texts(taskli_env, "work") == [("1", "a"), ("2", "b")]
+
+
+class TestEditPlacement:
+    def test_before_sibling(self, taskli_env, config, manual):
+        add("work", ["a", "b", "c"], {})
+
+        result = edit("work", ["3"], {}, anchor="1")
+
+        assert [c.summary for c in result.changes] == ["updated #3 c (work)"]
+        assert ids_and_texts(taskli_env, "work") == [
+            ("3", "c"),
+            ("1", "a"),
+            ("2", "b"),
+        ]
+
+    def test_after_sibling(self, taskli_env, config, manual):
+        add("work", ["a", "b", "c"], {})
+
+        edit("work", ["1"], {}, anchor="3", after=True)
+
+        assert item_texts(taskli_env, "work") == ["b", "c", "a"]
+
+    def test_applies_modifiers_too(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        edit("work", ["2"], {"text": "new"}, anchor="1")
+
+        assert item_texts(taskli_env, "work") == ["new", "a"]
+
+    def test_subtasks_are_renumbered(self, taskli_env, config, manual):
+        add("work", ["p"], {})
+        add("work", ["a", "b", "c"], {}, parent_id="1")
+
+        result = edit("work", ["1.3"], {}, anchor="1.1")
+
+        assert [c.summary for c in result.changes] == ["updated #1.1 c (work)"]
+        [parent] = load_list(taskli_env, "work").items
+        assert [(c.id, c.text) for c in parent.children] == [
+            ("1.1", "c"),
+            ("1.2", "a"),
+            ("1.3", "b"),
+        ]
+
+    def test_finds_anchor_across_lists(self, taskli_env, config, manual):
+        add("work", ["a", "b"], {})
+
+        edit(None, ["2"], {}, anchor="1")
+
+        assert item_texts(taskli_env, "work") == ["b", "a"]
+
+    @pytest.mark.parametrize(
+        ("item_id", "anchor"),
+        [("1", "1.1"), ("1.1", "2"), ("1", "1")],
+        ids=["parent-child", "child-root", "itself"],
+    )
+    def test_not_siblings_changes_nothing(
+        self, taskli_env, config, manual, item_id, anchor
+    ):
+        add("work", ["a", "b"], {})
+        add("work", ["child"], {}, parent_id="1")
+        before = file_contents(taskli_env)
+
+        with pytest.raises(InvalidPlacementError):
+            edit("work", [item_id], {"text": "new"}, anchor=anchor)
+
+        assert file_contents(taskli_env) == before
+
+    def test_anchor_in_other_list_changes_nothing(
+        self, taskli_env, config, manual
+    ):
+        add("work", ["a"], {})
+        add("home", ["b"], {})
+        before = file_contents(taskli_env)
+
+        with pytest.raises(InvalidPlacementError, match="same parent"):
+            edit(None, ["1"], {"text": "new"}, anchor="2")
+
+        assert file_contents(taskli_env) == before
+
+    def test_missing_anchor_changes_nothing(self, taskli_env, config, manual):
+        add("work", ["a"], {})
+        before = file_contents(taskli_env)
+
+        with pytest.raises(ItemNotFoundError, match="no item with id 9"):
+            edit("work", ["1"], {"text": "new"}, anchor="9")
+
+        assert file_contents(taskli_env) == before
+
+    def test_needs_manual_sort(self, taskli_env, config):
+        add("work", ["a", "b"], {})
+        before = file_contents(taskli_env)
+
+        with pytest.raises(InvalidPlacementError, match="default_sort manual"):
+            edit("work", ["2"], {}, anchor="1")
+
+        assert file_contents(taskli_env) == before

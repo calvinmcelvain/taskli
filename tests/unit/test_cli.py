@@ -35,6 +35,7 @@ from utils import (
     add_item,
     complete_line,
     create_list,
+    file_contents,
     freeze_today,
     resource_text,
     seed_due_items,
@@ -4897,6 +4898,220 @@ class TestMigrate:
         assert not config_file_path(taskli_env).exists()
 
 
+class TestPlacement:
+    @pytest.fixture
+    def manual_work(self, taskli_env, capsys):
+        main(["--config", "default_sort", "manual"])
+        main(["work", "-a", "a", "-a", "b", "-a", "c"])
+        capsys.readouterr()
+
+        return taskli_env
+
+    def test_add_before_places_at_anchor(self, manual_work, capsys):
+        exit_code = main(["-a", "d", "--before", "2"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["a", "d", "b", "c"]
+
+    def test_add_after_places_at_anchor(self, manual_work, capsys):
+        exit_code = main(["-a", "d", "--after", "1"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["a", "d", "b", "c"]
+
+    def test_add_shared_after_keeps_item_order(self, manual_work, capsys):
+        exit_code = main(["--after", "1", "-a", "x", "-a", "y"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["a", "x", "y", "b", "c"]
+
+    def test_add_binds_anchor_per_item(self, manual_work, capsys):
+        exit_code = main(["work", "-a", "x", "--after", "1", "-a", "y"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["a", "x", "b", "c", "y"]
+
+    def test_add_own_anchor_overrides_shared(self, manual_work, capsys):
+        exit_code = main(
+            ["--before", "2", "-a", "x", "--after", "1", "-a", "y"]
+        )
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["a", "x", "y", "b", "c"]
+
+    def test_add_subtask_anchor_nests_new_item(self, manual_work, capsys):
+        main(["-a", "x", "--under", "1"])
+        main(["-a", "y", "--under", "1"])
+        capsys.readouterr()
+
+        exit_code = main(["-a", "z", "--before", "1.2"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        parent, *_ = load_list(manual_work, "work").items
+        assert [child.text for child in parent.children] == ["x", "z", "y"]
+
+    def test_edit_before_moves_item(self, manual_work, capsys):
+        exit_code = main(["-e", "3", "--before", "1"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["c", "a", "b"]
+
+    def test_edit_after_moves_item(self, manual_work, capsys):
+        exit_code = main(["-e", "1", "--after", "3"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["b", "c", "a"]
+
+    def test_manual_keeps_order_on_later_add(self, manual_work, capsys):
+        main(["-e", "3", "--before", "1"])
+
+        exit_code = main(["work", "-a", "d"])
+
+        capsys.readouterr()
+        assert exit_code == 0
+        items = load_list(manual_work, "work").items
+        assert [item.text for item in items] == ["c", "a", "b", "d"]
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["-a", "x", "--before", "1"],
+            ["-e", "2", "--after", "1"],
+        ],
+        ids=["add", "edit"],
+    )
+    def test_refused_unless_manual(self, taskli_env, capsys, argv):
+        main(["work", "-a", "a", "-a", "b"])
+        capsys.readouterr()
+
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "need default_sort manual" in captured.err
+        assert [i.text for i in load_list(taskli_env, "work").items] == [
+            "a",
+            "b",
+        ]
+
+    @pytest.mark.parametrize(
+        ("argv", "message"),
+        [
+            (
+                ["-a", "x", "--before", "1", "--after", "2"],
+                "--before and --after cannot both be given.",
+            ),
+            (
+                ["-e", "1", "--before", "2", "--after", "3"],
+                "--before and --after cannot both be given.",
+            ),
+            (
+                ["-a", "x", "--before", "1", "--under", "2"],
+                "--under cannot be combined with --before/--after.",
+            ),
+            (
+                ["--under", "2", "-a", "x", "--after", "1"],
+                "--under cannot be combined with --before/--after.",
+            ),
+            (
+                ["--after", "1", "-a", "x", "--under", "2"],
+                "--under cannot be combined with --before/--after.",
+            ),
+            (
+                ["--under", "2", "-a", "x", "--before", "1"],
+                "--under cannot be combined with --before/--after.",
+            ),
+            (
+                ["-e", "1", "--before", "2", "--under", "3"],
+                "--under cannot be combined with --before/--after.",
+            ),
+            (
+                ["-e", "1", "2", "--before", "3"],
+                "--before/--after take a single id.",
+            ),
+            (
+                ["-a", "x", "--before", ""],
+                "ID must be an item id like 142 or 142.1.",
+            ),
+            (
+                ["-a", "x", "--after", "abc"],
+                "ID must be an item id like 142 or 142.1.",
+            ),
+            (
+                ["-e", "1", "--before", ""],
+                "ID must be an item id like 142 or 142.1.",
+            ),
+        ],
+        ids=[
+            "add-both",
+            "edit-both",
+            "add-under-own",
+            "add-under-shared",
+            "add-anchor-shared-under-own",
+            "add-under-shared-anchor-own",
+            "edit-under",
+            "edit-several-ids",
+            "add-empty-id",
+            "add-bad-id",
+            "edit-empty-id",
+        ],
+    )
+    def test_parse_errors(self, taskli_env, capsys, argv, message):
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert message in captured.err
+
+    @pytest.mark.parametrize("flag", ["--before", "--after"])
+    def test_edit_unknown_anchor_changes_nothing(
+        self, manual_work, capsys, flag
+    ):
+        before = file_contents(manual_work)
+
+        exit_code = main(["-e", "1", flag, "99", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "no item with id 99" in captured.err
+        assert file_contents(manual_work) == before
+
+    @pytest.mark.parametrize(
+        "argv",
+        [["--before", "1"], ["--after", "1"], ["-d", "1", "--before", "2"]],
+        ids=["before", "after", "status"],
+    )
+    def test_rejected_outside_add_and_edit(self, taskli_env, capsys, argv):
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "is not valid with" in captured.err
+
+    @pytest.mark.parametrize("flag", ["--before", "--after"])
+    def test_saved_view_rejects_flag(self, taskli_env, capsys, flag):
+        exit_code = main([flag, "1", "--save-view", "v"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "is not valid with" in captured.err
+
+
 class TestModifierRegistryParity:
     def test_flags_are_registry_attributes(self):
         assert set(MODIFIER_FLAGS) <= set(registry.ATTRIBUTES)
@@ -4924,8 +5139,8 @@ class TestModifierRegistryParity:
         (today_arg,) = (arg for arg in spec.args if arg.dest == "today")
         assert today_arg.filter_word == "today"
 
-    def test_hand_wired_dests_are_all_and_under(self):
-        # parser.validate guards every MODIFIER_FLAGS dest plus these two
+    def test_hand_wired_dests_are_the_scope_flags(self):
+        # parser.validate guards every MODIFIER_FLAGS dest plus these
         # hand-wired scope flags; any other dest would escape the guard.
         parser = argparse.ArgumentParser()
         add_modifiers(parser)
@@ -4935,7 +5150,7 @@ class TestModifierRegistryParity:
 
         dests = set(vars(parser.parse_args([])))
 
-        assert dests - flagged == {"all", "under"}
+        assert dests - flagged == {"all", "under", "before", "after"}
 
 
 class TestCommands:

@@ -80,6 +80,20 @@ class TestConfig:
 
         assert config.default_sort == "priority"
 
+    def test_set_value_sort_by_manual(self):
+        config = Config()
+
+        config.set_value("default_sort", "manual")
+
+        assert config.default_sort == "manual"
+
+    def test_manual_sort_survives_a_round_trip(self):
+        config = Config(default_sort="manual")
+
+        loaded = Config.model_validate_json(config.model_dump_json())
+
+        assert loaded.default_sort == "manual"
+
     def test_set_value_rejects_bad_sort_by(self):
         config = Config()
 

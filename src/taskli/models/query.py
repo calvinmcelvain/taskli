@@ -86,9 +86,11 @@ class Sort:
         return sort_key(item)
 
     @classmethod
-    def from_default_sort(cls, value: str) -> Sort:
-        """Build a ``Sort`` in its default direction from a config value."""
+    def from_default_sort(cls, value: str) -> Sort | None:
+        """Build a ``Sort`` in its default direction, None for manual."""
 
+        if value == registry.MANUAL_SORT:
+            return None
         attr = registry.sortable().get(value)
         if attr is None:
             raise InvalidConfigValueError(

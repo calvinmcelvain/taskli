@@ -5,6 +5,7 @@ import pytest
 from taskli.exceptions import (
     AmbiguousItemError,
     InvalidModifierValueError,
+    InvalidPlacementError,
     InvalidReparentError,
     ItemNotFoundError,
 )
@@ -382,6 +383,19 @@ class TestTaskliList:
 
         assert [item.text for item in todo_list.items] == ["high", "low"]
         assert [item.id for item in todo_list.items] == ["2", "1"]
+
+    def test_resort_none_keeps_order_and_reindexes_subtasks(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "low", priority=Priority.LOW)
+        add_item(todo_list, "high", priority=Priority.HIGH)
+        first = add_subtask(todo_list, "2", "a")
+        second = add_subtask(todo_list, "2", "b")
+        todo_list.get_item("2").children.reverse()
+
+        todo_list.resort(None)
+
+        assert [item.text for item in todo_list.items] == ["low", "high"]
+        assert (second.id, first.id) == ("2.1", "2.2")
 
     def test_view_only_excluded_from_dump(self):
         todo_list = TaskliList(name="work", view_only=True)
@@ -1265,3 +1279,181 @@ class TestReparentItem:
         todo_list.reparent_item(mover, todo_list.get_item("1"))
 
         assert todo_list.get_item("1.1") is mover
+
+
+def texts(items):
+    return [item.text for item in items]
+
+
+class TestPlaceItem:
+    def test_before_moves_item_ahead_of_anchor(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "a")
+        add_item(todo_list, "b")
+        c = add_item(todo_list, "c")
+
+        todo_list.place_item(c, todo_list.get_item("1"), after=False)
+
+        assert texts(todo_list.items) == ["c", "a", "b"]
+        assert [item.id for item in todo_list.items] == ["3", "1", "2"]
+
+    def test_after_moves_item_behind_anchor(self):
+        todo_list = TaskliList(name="work")
+        a = add_item(todo_list, "a")
+        add_item(todo_list, "b")
+        add_item(todo_list, "c")
+
+        todo_list.place_item(a, todo_list.get_item("2"), after=True)
+
+        assert texts(todo_list.items) == ["b", "a", "c"]
+
+    def test_after_last_sibling_goes_to_end(self):
+        todo_list = TaskliList(name="work")
+        a = add_item(todo_list, "a")
+        add_item(todo_list, "b")
+        add_item(todo_list, "c")
+
+        todo_list.place_item(a, todo_list.get_item("3"), after=True)
+
+        assert texts(todo_list.items) == ["b", "c", "a"]
+
+    def test_subtasks_renumber(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "parent")
+        first = add_subtask(todo_list, "1", "first")
+        second = add_subtask(todo_list, "1", "second")
+        third = add_subtask(todo_list, "1", "third")
+
+        todo_list.place_item(third, first, after=False)
+
+        assert (third.id, first.id, second.id) == ("1.1", "1.2", "1.3")
+
+    def test_moves_subtree_with_item(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "a")
+        mover = add_item(todo_list, "b")
+        child = add_subtask(todo_list, "2", "child")
+
+        todo_list.place_item(mover, todo_list.get_item("1"), after=False)
+
+        assert child.id == "2.1"
+        assert mover.children == [child]
+
+    def test_bumps_modified_at(self, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 10))
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "a")
+        item = add_item(todo_list, "b")
+        item.modified_at = datetime(2020, 1, 1)
+
+        todo_list.place_item(item, todo_list.get_item("1"), after=False)
+
+        assert item.modified_at == datetime(2026, 3, 10)
+
+    def test_itself_raises(self):
+        todo_list = TaskliList(name="work")
+        item = add_item(todo_list, "a")
+
+        with pytest.raises(InvalidPlacementError, match="next to itself"):
+            todo_list.place_item(item, item, after=True)
+
+    def test_other_parent_raises_and_changes_nothing(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "a")
+        add_item(todo_list, "b")
+        child = add_subtask(todo_list, "2", "child")
+
+        with pytest.raises(InvalidPlacementError, match="same parent"):
+            todo_list.place_item(child, todo_list.get_item("1"), after=True)
+
+        assert texts(todo_list.items) == ["a", "b"]
+        assert child.id == "2.1"
+
+    def test_anchor_in_another_list_raises(self):
+        todo_list = TaskliList(name="work")
+        other = TaskliList(name="home")
+        item = add_item(todo_list, "a")
+        anchor = add_item(other, "b")
+
+        with pytest.raises(InvalidPlacementError, match="same parent"):
+            todo_list.place_item(item, anchor, after=False)
+
+
+class TestAddBeside:
+    @pytest.mark.parametrize(
+        ("anchor_id", "after", "expected"),
+        [
+            ("2", False, ["a", "new", "b"]),
+            ("1", True, ["a", "new", "b"]),
+            ("1", False, ["new", "a", "b"]),
+            ("2", True, ["a", "b", "new"]),
+        ],
+        ids=["before-last", "after-first", "before-first", "after-last"],
+    )
+    def test_top_level_position(self, anchor_id, after, expected):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "a")
+        add_item(todo_list, "b")
+
+        item = todo_list.add_beside(
+            "new",
+            None,
+            todo_list.get_item(anchor_id),
+            after=after,
+            item_id="3",
+        )
+
+        assert texts(todo_list.items) == expected
+        assert item.id == "3"
+
+    def test_subtask_anchor_renumbers_siblings_on_reindex(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "parent")
+        first = add_subtask(todo_list, "1", "first")
+        second = add_subtask(todo_list, "1", "second")
+
+        item = todo_list.add_beside(
+            "new", None, first, after=True, item_id="9"
+        )
+        todo_list.reindex()
+
+        assert (first.id, item.id, second.id) == ("1.1", "1.2", "1.3")
+
+    def test_nested_subtask_anchor(self):
+        todo_list = TaskliList(name="work")
+        add_item(todo_list, "parent")
+        add_subtask(todo_list, "1", "child")
+        grandchild = add_subtask(todo_list, "1.1", "grandchild")
+
+        item = todo_list.add_beside("new", None, grandchild, after=False)
+        todo_list.reindex()
+
+        assert item.id == "1.1.1"
+        assert grandchild.id == "1.1.2"
+
+    def test_applies_attrs(self):
+        todo_list = TaskliList(name="work")
+        anchor = add_item(todo_list, "a")
+
+        item = todo_list.add_beside(
+            "new", {"priority": Priority.HIGH}, anchor, after=True, item_id="2"
+        )
+
+        assert item.priority == Priority.HIGH
+        assert item.modified_at == item.created_at
+
+    def test_top_level_without_id_raises(self):
+        todo_list = TaskliList(name="work")
+        anchor = add_item(todo_list, "a")
+
+        with pytest.raises(ValueError, match="needs an item_id"):
+            todo_list.add_beside("new", None, anchor, after=True)
+
+    def test_anchor_not_in_list_raises(self):
+        todo_list = TaskliList(name="work")
+        stranger = add_item(TaskliList(name="home"), "a")
+
+        with pytest.raises(ValueError, match="not in the list"):
+            todo_list.add_beside(
+                "new", None, stranger, after=True, item_id="2"
+            )

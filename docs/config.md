@@ -14,7 +14,7 @@ tk --config default_priority high    # change one
 | `default_list` | any name | `inbox` | List used when `LIST` is omitted and there is no item id to find the list by. |
 | `default_priority` | `low` `medium` `high` | `medium` | Priority for new items when `-p` is omitted. |
 | `default_color` | a [color](lists.md#colors) | `white` | Color for lists created without `--color`. |
-| `default_sort` | `created_at` `priority` `tags` `due_date` | `created_at` | Sort key for items. Changing it re-sorts every list. `due_date` puts undated items last. |
+| `default_sort` | `created_at` `priority` `tags` `due_date` `manual` | `created_at` | Sort key for items. Changing it re-sorts every list. `due_date` puts undated items last. `manual` keeps the order you set with `--before`/`--after`, and switching to another key re-sorts and overwrites it. See [manual order](tasks.md#manual-order). |
 | `auto_prune` | `true` `false` | `false` | Remove done items whenever a list is viewed. |
 | `silent_prune` | `true` `false` | `false` | With `--prune` and `after_change list`, print only the line for each pruned item and skip re-rendering the lists. Doesn't affect `auto_prune`. |
 | `prune_to_trash` | `true` `false` | `false` | Send pruned items to the [trash](lists.md#trash) instead of deleting them. Covers `--prune` and `auto_prune`. |

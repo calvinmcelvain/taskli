@@ -122,7 +122,10 @@ def sort(name: SortBy) -> Sort:
         The sort ``Sort.from_default_sort`` produces for ``name``.
     """
 
-    return Sort.from_default_sort(name)
+    result = Sort.from_default_sort(name)
+    assert result is not None
+
+    return result
 
 
 def add_item(
@@ -251,6 +254,10 @@ def block_reads(monkeypatch, file_name):
 
 def ids_and_texts(storage_dir, name):
     return [(i.id, i.text) for i in load_list(storage_dir, name).items]
+
+
+def item_texts(storage_dir, name):
+    return [i.text for i in load_list(storage_dir, name).items]
 
 
 @contextmanager

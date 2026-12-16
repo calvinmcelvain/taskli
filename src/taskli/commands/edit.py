@@ -2,9 +2,16 @@
 
 from typing import cast
 
+from ..models.items import TaskliItem
 from ..workspace import Found, Workspace
 from ._run import undoable
-from ._shared import per_item, resolve_modifiers, set_view, touched_lists
+from ._shared import (
+    per_item,
+    require_manual,
+    resolve_modifiers,
+    set_view,
+    touched_lists,
+)
 from .result import Change, CommandResult
 
 
@@ -15,9 +22,13 @@ def edit(
     item_ids: list[str],
     modifiers: dict[str, object],
     parent_id: str | None = None,
+    anchor: str | None = None,
+    after: bool = False,
 ) -> CommandResult:
     """Apply the same modifiers to one or more items."""
 
+    if anchor is not None:
+        require_manual(ws)
     lists, load_errors = ws.search(list_name)
 
     mods = dict(modifiers)
@@ -29,6 +40,13 @@ def edit(
     resolved, failures = ws.find(lists, item_ids, list_name)
     warnings = ws.settle(failures, load_errors, required=len(item_ids) == 1)
 
+    # placed before any edit, so a bad anchor leaves every item untouched.
+    anchor_item: TaskliItem | None = None
+    if anchor is not None:
+        anchor_item, _ = ws.find_one(lists, load_errors, anchor, list_name)
+        [(_, placed, source)] = resolved
+        source.place_item(placed, anchor_item, after=after)
+
     for _, item, _ in resolved:
         item.edit(per_item(typed))
         if add_tag:
@@ -36,7 +54,7 @@ def edit(
 
     touched = touched_lists(resolved)
     notes: tuple[str, ...] = ()
-    if parent_id is not None:
+    if parent_id is not None and anchor_item is None:
         # the cli only allows --under with a single id.
         [(given_id, item, source)] = resolved
         target = source

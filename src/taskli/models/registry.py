@@ -19,8 +19,11 @@ if TYPE_CHECKING:
 
 _Justify = Literal["default", "left", "center", "right", "full"]
 
+MANUAL_SORT = "manual"
+
 __all__ = [
     "ATTRIBUTES",
+    "MANUAL_SORT",
     "Attribute",
     "RenderColumn",
     "filterable",

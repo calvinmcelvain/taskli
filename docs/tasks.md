@@ -350,6 +350,26 @@ re-sorts every list. Editing an item does not re-sort until the next add.
 Sorting moves top-level items without changing their ids, so the ids in a list
 aren't always in order.
 
+### Manual order
+
+`tk --config default_sort manual` keeps items in the order they are stored,
+and new items go at the bottom. Place items yourself with `--before` and
+`--after`:
+
+```bash
+tk -e 151 --before 142        # move item 151 above item 142
+tk -a "x" --after 142.1       # add x right below subtask 142.1
+```
+
+- `--before` and `--after` are an error (exit 1) under any other
+  `default_sort`.
+- With `-a`, the anchor decides where the item goes: its list and its parent.
+  `LIST` can be left out, and `--under` can't be combined with them.
+- With `-e`, give one id. The anchor must be its sibling (same list, same
+  parent), and `--under` can't be combined with them.
+- Moving a subtask renumbers its siblings.
+- Switching to another sort re-sorts every list and overwrites the order.
+
 ## Saved views
 
 A saved view stores the flags of a default view, `--agenda`, or `--find` under

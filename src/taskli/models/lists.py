@@ -11,6 +11,7 @@ from .. import clock
 from ..exceptions import (
     AmbiguousItemError,
     InvalidModifierValueError,
+    InvalidPlacementError,
     InvalidReparentError,
     ItemNotFoundError,
 )
@@ -48,6 +49,32 @@ def _resolve_root_id(item: TaskliItem, root_id: str | None) -> str:
         raise ValueError(f"'{new_id}' is not a top-level item id.")
 
     return new_id
+
+
+def _index_of(siblings: list[TaskliItem], target: TaskliItem) -> int:
+    """Return the position of ``target`` in ``siblings`` by identity."""
+
+    return next(i for i, item in enumerate(siblings) if item is target)
+
+
+def _build_item(
+    item_id: str,
+    text: str,
+    attrs: dict[str, Any] | None,
+    created_at: datetime | None,
+    modified_at: datetime | None,
+) -> TaskliItem:
+    """Build a new item, stamping the times that aren't given."""
+
+    resolved_created_at = created_at or clock.now()
+
+    return TaskliItem(
+        id=item_id,
+        text=text,
+        created_at=resolved_created_at,
+        modified_at=modified_at or resolved_created_at,
+        **(attrs or {}),
+    )
 
 
 class TaskliList(BaseModel):
@@ -93,10 +120,11 @@ class TaskliList(BaseModel):
 
         return None
 
-    def resort(self, sort: Sort) -> None:
-        """Sort ``items`` by ``sort``, then reindex to match the new order."""
+    def resort(self, sort: Sort | None) -> None:
+        """Sort by ``sort`` (None keeps the order), then reindex."""
 
-        self.sort_by(sort)
+        if sort is not None:
+            self.sort_by(sort)
         self.reindex()
 
         return None
@@ -114,7 +142,6 @@ class TaskliList(BaseModel):
         """Append a new item under ``parent`` or at the top level."""
 
         # the caller must ensure item_id is unused; a parent ignores it.
-        resolved_created_at = created_at or clock.now()
         if parent is not None:
             # a later resort or reindex finalises this provisional id.
             new_id = f"{parent.id}.{len(parent.children) + 1}"
@@ -124,16 +151,64 @@ class TaskliList(BaseModel):
             container = self.items
         else:
             raise ValueError("a top-level item needs an item_id.")
-        item = TaskliItem(
-            id=new_id,
-            text=text,
-            created_at=resolved_created_at,
-            modified_at=modified_at or resolved_created_at,
-            **(attrs or {}),
-        )
+        item = _build_item(new_id, text, attrs, created_at, modified_at)
         container.append(item)
 
         return item
+
+    def add_beside(
+        self,
+        text: str,
+        attrs: dict[str, Any] | None,
+        anchor: TaskliItem,
+        *,
+        after: bool,
+        item_id: str | None = None,
+    ) -> TaskliItem:
+        """Insert a new item next to ``anchor`` in its sibling group."""
+
+        # the caller must ensure item_id is unused; a subtask ignores it.
+        # a later resort or reindex finalises the ids, as with add_item.
+        siblings = find_siblings(self.items, anchor)
+        if siblings is None:
+            raise ValueError("anchor is not in the list.")
+        if siblings is self.items:
+            if item_id is None:
+                raise ValueError("a top-level item needs an item_id.")
+            new_id = item_id
+        else:
+            parent_id = anchor.id.rpartition(".")[0]
+            new_id = f"{parent_id}.{len(siblings) + 1}"
+        item = _build_item(new_id, text, attrs, None, None)
+        position = _index_of(siblings, anchor) + (1 if after else 0)
+        siblings.insert(position, item)
+
+        return item
+
+    def place_item(
+        self, item: TaskliItem, anchor: TaskliItem, *, after: bool
+    ) -> None:
+        """Move ``item`` next to its sibling ``anchor``, then reindex."""
+
+        siblings = find_siblings(self.items, item)
+        if siblings is None:
+            raise ValueError("item is not in the list.")
+        if anchor is item:
+            raise InvalidPlacementError(
+                f"cannot place #{item.id} next to itself."
+            )
+        if find_siblings(self.items, anchor) is not siblings:
+            raise InvalidPlacementError(
+                f"#{item.id} and #{anchor.id} are not under the same "
+                "parent; an item can only be placed among its siblings."
+            )
+        self._detach(item)
+        position = _index_of(siblings, anchor) + (1 if after else 0)
+        siblings.insert(position, item)
+        item.modified_at = clock.now()
+        self.reindex()
+
+        return None
 
     def get_item(self, item_id: str) -> TaskliItem:
         """Return the item anywhere in the tree with the given id."""
