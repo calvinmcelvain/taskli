@@ -1,6 +1,10 @@
 import pytest
 
-from taskli.exceptions import ListAlreadyExistsError, ListNotFoundError
+from taskli.exceptions import (
+    InvalidListNameError,
+    ListAlreadyExistsError,
+    ListNotFoundError,
+)
 from taskli.models.attributes import Color, Priority
 from taskli.models.lists import TaskliList
 from taskli.storage.config import load_config
@@ -35,6 +39,41 @@ class TestDefaultList:
         ws.config.default_list = "work/inbox"
 
         assert ws.default_list == "work.inbox"
+
+
+class TestReservedAt:
+    def test_create_rejects_at_name(self, ws, taskli_env):
+        with pytest.raises(InvalidListNameError, match="starts a saved view"):
+            ws.create("@x")
+
+        assert not list_exists(taskli_env, "@x")
+
+    def test_load_or_create_rejects_at_name(self, ws, taskli_env):
+        with pytest.raises(InvalidListNameError, match="starts a saved view"):
+            ws.load_or_create("@x")
+
+        assert not list_exists(taskli_env, "@x")
+
+    def test_rename_rejects_at_name(self, ws, taskli_env):
+        create_list(taskli_env, "work")
+
+        with pytest.raises(InvalidListNameError, match="starts a saved view"):
+            ws.rename("work", "@x")
+
+        assert list_exists(taskli_env, "work")
+
+    def test_missing_default_list_rejects_at_name(self, ws, taskli_env):
+        ws.config.default_list = "@x"
+
+        with pytest.raises(InvalidListNameError, match="starts a saved view"):
+            ws.list("@x")
+
+        assert not list_exists(taskli_env, "@x")
+
+    def test_existing_at_list_still_loads(self, ws, taskli_env):
+        create_list(taskli_env, "@x")
+
+        assert ws.list("@x").name == "@x"
 
 
 class TestList:

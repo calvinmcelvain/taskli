@@ -267,6 +267,22 @@ def failing_writes(monkeypatch, file_name):
         yield
 
 
+def seed_priority_lists() -> None:
+    from taskli.cli import main
+
+    main(["work", "-a", "alpha", "-p", "high", "--tag", "planned"])
+    main(["work", "-a", "beta", "-p", "low"])
+    main(["home", "-a", "gamma", "-p", "high"])
+
+
+def seed_due_items() -> None:
+    from taskli.cli import main
+
+    main(["-a", "t1", "--due", "today"])
+    main(["-a", "t2", "--due", "tomorrow"])
+    main(["-a", "t3"])
+
+
 def complete_line(line: str, tmp_path: Path) -> list[str]:
     """Return what tab completion offers at the end of a command line."""
 

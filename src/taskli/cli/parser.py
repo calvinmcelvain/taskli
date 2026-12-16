@@ -1,12 +1,14 @@
 """The command table, the argparse parser, and command validation."""
 
 import argparse
+import shlex
 
 from ..__version__ import __version__
 from .command import (
     CONFIG_GROUP,
     ITEM_GROUP,
     LIST_GROUP,
+    SAVED_VIEWS_GROUP,
     Command,
     Flag,
     Group,
@@ -16,7 +18,14 @@ from .history_commands import RESTORE, TRASH, UNDO
 from .item_commands import ITEM_COMMANDS
 from .list_commands import COLOR, DELETE, LISTS, NEW, PRUNE, RENAME
 from .migrate import MIGRATE
-from .modifiers import MODIFIER_FLAGS, SCOPE_FLAGS, complete_list_names
+from .modifiers import (
+    MODIFIER_FLAGS,
+    SCOPE_FLAGS,
+    complete_list_names,
+    complete_view_names,
+    join_modifiers,
+)
+from .saved_views import DROP_VIEW, SAVE_VIEW, VIEWS
 from .view_commands import AGENDA, FIND, VIEW
 
 # the order is the --help order. COLOR comes after the other list commands
@@ -36,6 +45,9 @@ COMMANDS: tuple[Command, ...] = (
     COLOR,
     *ITEM_COMMANDS,
     CONFIG,
+    SAVE_VIEW,
+    DROP_VIEW,
+    VIEWS,
     VIEW,
 )
 
@@ -48,8 +60,14 @@ def _add_flag(container: argparse._ActionsContainer, flag: Flag) -> None:
     return None
 
 
-def _add_commands(parser: argparse.ArgumentParser, group: Group) -> None:
-    section = parser.add_argument_group(group.title, group.description)
+def _add_commands(
+    parser: argparse.ArgumentParser,
+    group: Group,
+    section: argparse._ArgumentGroup | None = None,
+) -> None:
+    section = section or parser.add_argument_group(
+        group.title, group.description
+    )
     exclusive = section.add_mutually_exclusive_group()
 
     for command in COMMANDS:
@@ -112,15 +130,79 @@ def build_parser() -> argparse.ArgumentParser:
     add_modifiers(parser)
     _add_commands(parser, CONFIG_GROUP)
 
+    saved_views = parser.add_argument_group(
+        SAVED_VIEWS_GROUP.title, SAVED_VIEWS_GROUP.description
+    )
+    view_action = saved_views.add_argument(
+        "--view",
+        dest="view",
+        default=None,
+        metavar="NAME",
+        help=(
+            "Run the saved view NAME, like @NAME. A LIST given here replaces"
+            " the view's; other flags merge with the view's, and the command"
+            " line wins."
+        ),
+    )
+    view_action.completer = complete_view_names  # type: ignore[attr-defined]
+    _add_commands(parser, SAVED_VIEWS_GROUP, saved_views)
+
     return parser
 
 
+def view_name(args: argparse.Namespace) -> str:
+    if args.view:
+        return str(args.view)
+    if args.list and args.list.startswith("@"):
+        return str(args.list[1:])
+
+    return ""
+
+
+def expand_view(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> argparse.Namespace:
+    name = view_name(args)
+    # saving rejects a view in validate, so leave the args as typed.
+    if not name or SAVE_VIEW.chosen(args):
+        return args
+    if args.view and args.list and args.list.startswith("@"):
+        parser.error("give one saved view, not --view and @NAME.")
+
+    from ..commands.config import view_flags
+
+    stored = parser.parse_args(shlex.split(view_flags(name)))
+    join_modifiers(parser, stored)
+    if view_name(stored):
+        parser.error(f"saved view '{name}' can't use another view.")
+
+    merged = argparse.Namespace(**vars(stored))
+    merged.viewed = True
+    for dest, value in vars(args).items():
+        default = parser.get_default(dest)
+        # without --view, the list is the @NAME token.
+        if dest == "view" or value == default:
+            continue
+        if dest == "list" and not args.view:
+            continue
+
+        if isinstance(default, list):
+            setattr(merged, dest, [*getattr(stored, dest, []), *value])
+        else:
+            setattr(merged, dest, value)
+
+    return merged
+
+
 def resolve_command(args: argparse.Namespace) -> Command:
+    if SAVE_VIEW.chosen(args):
+        return SAVE_VIEW
+
     # non-exclusive first: -a x -d 1 must reach STATUS, whose check rejects
     # the pair.
     candidates = sorted(COMMANDS, key=lambda c: c.exclusive)
     chosen: list[Command] = []
-    for group in (LIST_GROUP, ITEM_GROUP, CONFIG_GROUP):
+    for group in (LIST_GROUP, ITEM_GROUP, CONFIG_GROUP, SAVED_VIEWS_GROUP):
         matches = (c for c in candidates if c.group == group)
         chosen.extend([c for c in matches if c.chosen(args)][:1])
 
@@ -193,6 +275,25 @@ def validate(
     args: argparse.Namespace,
     parser: argparse.ArgumentParser,
 ) -> None:
+    if command is SAVE_VIEW:
+        # the saved flags must be valid for the view they name.
+        if args.view or (args.list and args.list.startswith("@")):
+            parser.error("a view can't use another view.")
+
+        inner_args = argparse.Namespace(**{**vars(args), "save_view": None})
+        inner = resolve_command(inner_args)
+        if not inner.saveable:
+            parser.error(
+                "only the default view, --agenda, and --find can be saved."
+            )
+
+        validate(inner, inner_args, parser)
+
+        return None
+
+    if getattr(args, "viewed", False) and not command.saveable:
+        parser.error("a saved view runs only with view flags.")
+
     if command.check:
         command.check(args, parser)
     _reject_modifiers(command, args, parser)

@@ -48,14 +48,14 @@ structure. The modules in `src/taskli/`:
 |---|---|
 | `cli/app.py` | `main`, error handling, and dispatch |
 | `cli/parser.py` | `COMMANDS`, the parser, choosing and validating a command |
-| `cli/command.py` | `Command`, `Flag`, `Group` |
+| `cli/command.py` | `Command`, `Flag`, `Group`; `Command.saveable` marks the commands a saved view may hold |
 | `cli/modifiers.py` | `MODIFIER_FLAGS`, completers, and binding modifiers to an `-a` |
 | `cli/output.py` | Passing results to `_render` |
 | `cli/_render/console.py` | The two consoles, `print_out`, `print_err` |
 | `cli/_render/cells.py` | Cell helpers and the cross-list table shared by the views |
 | `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
-| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config` |
-| `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `config`, `migrate` |
+| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config` (`config` also builds the saved views table) |
+| `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `saved_views`, `config`, `migrate` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
@@ -66,6 +66,7 @@ structure. The modules in `src/taskli/`:
 | `storage/files.py` | `atomic_write` |
 | `storage/ids.py` | Item ids in use and the saved counter |
 | `storage/last_view.py` | The record of the most recent view |
+| `storage/saved_views.py` | View names read raw from the config file, for tab completion only |
 | `storage/lists.py` | The list files: paths, load, save, delete, rename |
 | `storage/lock.py` | `storage_lock` |
 | `storage/trash.py` | The trash file |

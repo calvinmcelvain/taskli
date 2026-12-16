@@ -213,7 +213,7 @@ exhaustive = true
 layers = [
     "lists | trash",
     "config | ids",
-    "documents | last_view | undo",
+    "documents | last_view | saved_views | undo",
     "files | lock",
 ]
 
@@ -241,7 +241,7 @@ layers = [
     "__main__",
     "app",
     "parser",
-    "config | history_commands | item_commands | list_commands | migrate | view_commands",
+    "config | history_commands | item_commands | list_commands | migrate | saved_views | view_commands",
     "modifiers | output",
     "command | _render",
 ]

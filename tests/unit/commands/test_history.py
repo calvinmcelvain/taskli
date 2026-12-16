@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from taskli.commands.add import NewItem, add
-from taskli.commands.config import set_config
+from taskli.commands.config import drop_view, save_view, set_config
 from taskli.commands.edit import edit
 from taskli.commands.history import undo
 from taskli.commands.lists import (
@@ -54,6 +54,8 @@ class TestUndo:
             lambda config: rename("work", "office"),
             lambda config: delete_confirmed("work"),
             lambda config: set_config("default_sort", "priority"),
+            lambda config: save_view("new", "--agenda"),
+            lambda config: drop_view("old"),
         ],
         ids=[
             "add",
@@ -71,10 +73,13 @@ class TestUndo:
             "rename",
             "delete-confirmed",
             "set-config",
+            "save-view",
+            "drop-view",
         ],
     )
     def test_restores_every_file(self, taskli_env, command):
         set_config("default_list", "work")
+        save_view("old", "-p high")
         config = load_config(taskli_env)
         add("work", ["open", "done", "removed"], {})
         add("work", ["urgent"], {"priority": "high"})

@@ -9,6 +9,7 @@ from typing import NamedTuple
 from . import clock
 from .exceptions import (
     AmbiguousItemError,
+    InvalidListNameError,
     ItemNotFoundError,
     ListAlreadyExistsError,
     ListNotFoundError,
@@ -102,6 +103,7 @@ class Workspace:
         elif name == self.default_list:
             # written without the lock: a locked command could create it
             # first, as with `load_list` before.
+            self._check_new_name(name)
             task_list = TaskliList(name=name)
             save_list(self.storage_dir, task_list)
         else:
@@ -112,6 +114,17 @@ class Workspace:
         self._remember(task_list)
 
         return task_list
+
+    @staticmethod
+    def _check_new_name(name: str) -> None:
+        """Raise if a new list's name starts with the '@' of a saved view."""
+
+        if name.startswith("@"):
+            raise InvalidListNameError(
+                f"'{name}' is not a valid list name: '@' starts a saved view."
+            )
+
+        return None
 
     def _remember(self, task_list: TaskliList) -> None:
         """Cache a list under its file's identity as it is now on disk."""
@@ -149,6 +162,7 @@ class Workspace:
         if list_exists(self.storage_dir, name):
             return self.list(name)
 
+        self._check_new_name(name)
         self.ensure_ancestors(name)
         task_list = TaskliList(name=name, color=self._new_color(name, None))
         save_list(self.storage_dir, task_list)
@@ -163,6 +177,7 @@ class Workspace:
         if list_exists(self.storage_dir, name):
             raise ListAlreadyExistsError(f"list '{name}' already exists.")
 
+        self._check_new_name(name)
         self.ensure_ancestors(name)
         task_list = TaskliList(name=name, color=self._new_color(name, color))
         save_list(self.storage_dir, task_list)
@@ -188,6 +203,7 @@ class Workspace:
 
         self._check_writable()
         # validated first, so a failure leaves nothing behind.
+        self._check_new_name(new_name)
         renames = plan_rename(self.storage_dir, old_name, new_name)
         if not renames:
             return []

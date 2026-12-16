@@ -9,12 +9,12 @@ prints.
 1. **Layers.** `cli -> commands -> workspace -> storage -> models -> leaves`
    (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports only
    point down, and leaves import nothing from the package. Inside `cli/` the
-   order is `app`, then `parser`, then the command files, then `modifiers` and
+   order is `app`, then `parser`, then the command files (including `saved_views`), then `modifiers` and
    `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
    then `agenda`, `config`, `details`, `find`, `items`, `messages`, and `trash`, then
    `cells` and `console`. Inside
    `storage/` it is `lists` and `trash`, then `config` and `ids`, then
-   `documents`, `last_view`, and `undo`, then `files` and `lock`. Inside
+   `documents`, `last_view`, `saved_views`, and `undo`, then `files` and `lock`. Inside
    `models/` it is `trash`, then `lists`, then `tree`, then `config` and `query`, then
    `registry`, then `items` and `dates`, then `attributes`, `fuzzy`, `ids`, and `undo`.
    Only `_render` uses `rich`, and it imports only `models` and the leaves from
@@ -39,7 +39,8 @@ prints.
 4. **One owner for files.** `storage/` owns the contents of every project file,
    and every write goes through `files.atomic_write`. Only `Document` loads the
    config, lists, and trash into models, stamps their version, or migrates them;
-   `ids` scans their raw JSON, and `undo` copies their raw bytes. `env.py` owns
+   `ids` scans their raw JSON, `saved_views` reads view names from the raw
+   config for tab completion only, and `undo` copies their raw bytes. `env.py` owns
    the storage folder path and the list-name scan. Two names can reach one
    file, so a command loads lists through its `Workspace`, which returns one
    object per file; it keys them by `list_identity`, never by name. The

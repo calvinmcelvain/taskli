@@ -4,7 +4,9 @@ import pytest
 
 from taskli.exceptions import (
     InvalidConfigValueError,
+    InvalidViewNameError,
     UnknownConfigKeyError,
+    UnknownViewError,
 )
 from taskli.models.attributes import Color, Priority
 from taskli.models.config import AfterChange, Config, Delimters
@@ -253,3 +255,91 @@ class TestConfig:
 
         with pytest.raises(InvalidConfigValueError):
             config.set_value("undo_depth", raw)
+
+
+class TestViews:
+    def test_defaults_empty(self):
+        assert Config().views == {}
+
+    def test_save_view(self):
+        config = Config()
+
+        config.save_view("focus", "-p high")
+
+        assert config.views == {"focus": "-p high"}
+
+    def test_save_view_overwrites(self):
+        config = Config()
+        config.save_view("focus", "-p high")
+
+        config.save_view("focus", "--agenda")
+
+        assert config.views == {"focus": "--agenda"}
+
+    @pytest.mark.parametrize(
+        "name",
+        ["bad name", "", "@focus", "a.b"],
+        ids=["space", "empty", "at", "dot"],
+    )
+    def test_save_view_rejects_bad_name(self, name):
+        config = Config()
+
+        with pytest.raises(
+            InvalidViewNameError,
+            match=f"'{name}' is not a valid view name.",
+        ):
+            config.save_view(name, "-p high")
+
+        assert config.views == {}
+
+    def test_drop_view(self):
+        config = Config()
+        config.save_view("focus", "-p high")
+        config.save_view("other", "--agenda")
+
+        config.drop_view("focus")
+
+        assert config.views == {"other": "--agenda"}
+
+    def test_drop_view_unknown_raises(self):
+        config = Config()
+
+        with pytest.raises(UnknownViewError, match="no saved view 'x'."):
+            config.drop_view("x")
+
+    def test_view_flags_returns_the_saved_flags(self):
+        config = Config()
+        config.save_view("focus", "-p high")
+
+        assert config.view_flags("focus") == "-p high"
+
+    def test_view_flags_unknown_raises(self):
+        config = Config()
+
+        with pytest.raises(UnknownViewError, match="no saved view 'x'."):
+            config.view_flags("x")
+
+    def test_setting_keys_omit_views_and_methods(self):
+        keys = Config().setting_keys()
+
+        assert "default_list" in keys
+        assert "views" not in keys
+        assert "save_view" not in keys
+
+    def test_save_view_is_not_a_config_key(self):
+        config = Config()
+
+        with pytest.raises(
+            UnknownConfigKeyError, match="'save_view' is not a config key."
+        ):
+            config.get_value("save_view")
+
+    @pytest.mark.parametrize("method", ["get_value", "set_value"])
+    def test_views_is_not_a_config_key(self, method):
+        config = Config()
+        args = ("views",) if method == "get_value" else ("views", "x")
+
+        with pytest.raises(
+            UnknownConfigKeyError, match="'views' is not a config key."
+        ):
+            getattr(config, method)(*args)

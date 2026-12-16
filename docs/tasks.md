@@ -349,3 +349,42 @@ changes that to `priority`, `tags`, or `due_date` (undated last) and
 re-sorts every list. Editing an item does not re-sort until the next add.
 Sorting moves top-level items without changing their ids, so the ids in a list
 aren't always in order.
+
+## Saved views
+
+A saved view stores the flags of a default view, `--agenda`, or `--find` under
+a name, so you can run it again with one word. Names use letters, digits, `_`,
+and `-`.
+
+```bash
+tk work -p high --tag planned --save-view focus
+# saved view 'focus': work -p high --tag planned
+tk @focus                  # same as tk --view focus
+```
+
+- `--save-view NAME` goes on the command to save, and stores its flags as
+  typed, `LIST` included. Saving over an existing name replaces it. A view
+  saved without a `LIST` uses the [`default_list`](config.md). Spell flags
+  out when saving (`--agenda`, not `--ag`), or the save is an error.
+- `tk @NAME` and `tk --view NAME` print what the stored flags print, and record
+  the last view the same way.
+- Flags you type with a view are merged in and win. Repeatable flags (`--tag`,
+  `--due`, `-t`) add to the view's; a single value replaces the view's. A
+  `LIST` can only follow `--view`: `tk --view focus home` swaps the list, while
+  `tk @focus home` is an argument error.
+- `tk --views` lists the saved views, `tk --drop-view NAME` removes one, and
+  [`tk --undo`](lists.md#undo) reverts a save or a drop. An unknown name is an
+  error (exit 1).
+
+Limits:
+
+- Only the default view, `--agenda`, and `--find` can be saved. A view can't
+  hold an item action, and can't use another view.
+- A typed value equal to a flag's default can't override the view's, so there
+  is no way to turn off a view's `--all` from the command line.
+- A view that holds `--agenda` or `--find` doesn't combine with the other one
+  typed on the command line.
+- A view keeps its list name as typed, so changing
+  [`sublist_delimiter`](config.md) can break a view that names a nested list.
+- Views live in the [config file](config.md) but aren't settings:
+  `tk --config` doesn't list them.

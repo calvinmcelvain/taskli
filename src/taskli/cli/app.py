@@ -14,24 +14,29 @@ from ..exceptions import TaskliError
 from .command import Command
 from .modifiers import BindingAppend, join_modifiers
 from .output import emit
-from .parser import build_parser, resolve_command, validate
+from .parser import build_parser, expand_view, resolve_command, validate
+from .saved_views import SAVE_VIEW, strip_save_view
 from .view_commands import replay_last_view
 
 if TYPE_CHECKING:
     from ..models.config import AfterChange, Config
 
 
+def _report(error: TaskliError) -> int:
+    from ._render.messages import render_error
+
+    render_error(str(error))
+
+    return 1
+
+
 def _handle_errors(func: Callable[..., int]) -> Callable[..., int]:
     @functools.wraps(func)
     def wrapper(*args: object, **kwargs: object) -> int:
-        from ._render.messages import render_error
-
         try:
             return func(*args, **kwargs)
         except TaskliError as e:
-            render_error(str(e))
-
-            return 1
+            return _report(e)
 
     return wrapper
 
@@ -104,12 +109,18 @@ def main(argv: list[str] | None = None) -> int:
 
             return 0
 
+        args = expand_view(parser, args)
         command = resolve_command(args)
         validate(command, args, parser)
+
+        if command is SAVE_VIEW:
+            args.view_flags = strip_save_view(raw_argv, parser)
 
     # argparse calls sys.exit for --help and its own parse errors; convert
     # that into a return code instead of letting it propagate.
     except SystemExit as e:
         return e.code if isinstance(e.code, int) else 1
+    except TaskliError as e:
+        return _report(e)
 
     return _dispatch(command, args, parser)

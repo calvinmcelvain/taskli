@@ -113,6 +113,7 @@ class TestLocking:
             "list_view",
             "storage_path",
             "trash_entries",
+            "view_flags",
         }
 
         assert {

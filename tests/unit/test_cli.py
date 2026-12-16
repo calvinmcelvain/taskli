@@ -16,6 +16,7 @@ from taskli.cli.modifiers import (
     complete_every_keywords,
     complete_list_names,
     complete_start_keywords,
+    complete_view_names,
 )
 from taskli.cli.parser import COMMANDS, add_modifiers
 from taskli.migrations import CURRENT_CONFIG_VERSION
@@ -33,6 +34,8 @@ from utils import (
     create_list,
     freeze_today,
     resource_text,
+    seed_due_items,
+    seed_priority_lists,
 )
 
 
@@ -4951,6 +4954,384 @@ class TestCommands:
             assert command.modifiers <= dests, command.name
 
 
+@pytest.mark.usefixtures("after_change_list")
+class TestSaveView:
+    def test_save_stores_flags_as_typed(self, taskli_env, capsys):
+        seed_priority_lists()
+        capsys.readouterr()
+
+        exit_code = main(
+            ["work", "-p", "high", "--tag", "planned", "--save-view", "focus"]
+        )
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert load_config(taskli_env).views == {
+            "focus": "work -p high --tag planned"
+        }
+        assert "saved view 'focus': " in captured.out
+        assert "work -p high --tag planned" in captured.out
+        assert "alpha" not in captured.out
+
+    def test_save_strips_the_equals_spelling(self, taskli_env):
+        exit_code = main(["-p", "high", "--save-view=focus"])
+
+        assert exit_code == 0
+        assert load_config(taskli_env).views == {"focus": "-p high"}
+
+    def test_save_rejects_an_abbreviated_save_flag(self, taskli_env, capsys):
+        exit_code = main(["-p", "high", "--save-v", "focus"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "spell out '--save-v' as '--save-view'" in captured.err
+        assert load_config(taskli_env).views == {}
+
+    def test_save_rejects_an_abbreviated_view_flag(self, taskli_env, capsys):
+        exit_code = main(["--ag", "week", "--save-view", "v"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "spell out '--ag' as '--agenda'" in captured.err
+        assert load_config(taskli_env).views == {}
+
+    def test_save_overwrites(self, taskli_env):
+        main(["-p", "high", "--save-view", "focus"])
+
+        main(["-p", "low", "--save-view", "focus"])
+
+        assert load_config(taskli_env).views == {"focus": "-p low"}
+
+    @pytest.mark.parametrize(
+        ("argv", "message"),
+        [
+            (["-a", "x", "--save-view", "v"], "only the default view"),
+            (["-d", "1", "--save-view", "v"], "only the default view"),
+            (["@a", "--save-view", "b"], "can't use another view"),
+            (["--view", "a", "--save-view", "b"], "can't use another view"),
+        ],
+        ids=["add", "done", "at-view", "view-flag"],
+    )
+    def test_save_rejects_other_commands(
+        self, taskli_env, capsys, argv, message
+    ):
+        exit_code = main(argv)
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert message in captured.err
+        assert load_config(taskli_env).views == {}
+
+    def test_save_rejects_a_modifier_the_view_cannot_take(
+        self, taskli_env, capsys
+    ):
+        exit_code = main(["--find", "x", "-p", "high", "--save-view", "v"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "--priority is not valid with --find." in captured.err
+
+    def test_save_rejects_a_bad_name(self, taskli_env, capsys):
+        exit_code = main(["--save-view", "bad name"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "'bad name' is not a valid view name." in captured.err
+        assert load_config(taskli_env).views == {}
+
+    def test_undo_removes_a_saved_view(self, taskli_env, capsys):
+        main(["-p", "high", "--save-view", "focus"])
+
+        exit_code = main(["--undo"])
+
+        assert exit_code == 0
+        assert load_config(taskli_env).views == {}
+
+
+@pytest.mark.usefixtures("after_change_list")
+class TestRunView:
+    @pytest.mark.parametrize(
+        "run",
+        [["@focus"], ["--view", "focus"]],
+        ids=["at", "view-flag"],
+    )
+    def test_run_matches_typed_flags(self, taskli_env, capsys, run):
+        seed_priority_lists()
+        capsys.readouterr()
+        main(["work", "-p", "high"])
+        typed = capsys.readouterr().out
+        main(["work", "-p", "high", "--save-view", "focus"])
+        capsys.readouterr()
+
+        exit_code = main(run)
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == typed
+        assert "alpha" in captured.out
+        assert "beta" not in captured.out
+
+    def test_agenda_view(self, taskli_env, capsys):
+        seed_due_items()
+        capsys.readouterr()
+        main(["--agenda", "week"])
+        typed = capsys.readouterr().out
+        main(["--agenda", "week", "--save-view", "ag"])
+        capsys.readouterr()
+
+        exit_code = main(["@ag"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == typed
+        assert "t1" in captured.out
+
+    def test_find_view(self, taskli_env, capsys):
+        seed_priority_lists()
+        capsys.readouterr()
+        main(["--find", "alpha"])
+        typed = capsys.readouterr().out
+        main(["--find", "alpha", "--save-view", "f"])
+        capsys.readouterr()
+
+        exit_code = main(["--view", "f"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == typed
+        assert "alpha" in captured.out
+
+    def test_single_flag_view(self, taskli_env, capsys):
+        seed_due_items()
+        capsys.readouterr()
+        main(["--today"])
+        typed = capsys.readouterr().out
+        main(["--today", "--save-view", "t"])
+        capsys.readouterr()
+
+        exit_code = main(["@t"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == typed
+        assert "t1" in captured.out
+        assert "t2" not in captured.out
+
+    @pytest.mark.parametrize(
+        "run", [["@nope"], ["--view", "nope"]], ids=["at", "view-flag"]
+    )
+    def test_unknown_view(self, taskli_env, capsys, run):
+        exit_code = main(run)
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "no saved view 'nope'." in captured.err
+
+    @pytest.mark.parametrize("extra", [["-a", "x"], ["-d", "1"], ["--views"]])
+    def test_run_rejects_a_command_that_is_not_a_view(
+        self, taskli_env, capsys, extra
+    ):
+        main(["-p", "high", "--save-view", "focus"])
+        capsys.readouterr()
+
+        exit_code = main(["@focus", *extra])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "a saved view runs only with view flags." in captured.err
+
+    def test_run_rejects_a_stored_view_naming_another(
+        self, taskli_env, capsys
+    ):
+        config = load_config(taskli_env)
+        config.views = {"a": "@b", "b": "-p high"}
+        save_config(taskli_env, config)
+
+        exit_code = main(["@a"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "can't use another view" in captured.err
+
+
+@pytest.mark.usefixtures("after_change_list")
+class TestViewMerge:
+    def test_command_line_value_wins(self, taskli_env, capsys):
+        seed_priority_lists()
+        main(["work", "-p", "high", "--save-view", "focus"])
+        capsys.readouterr()
+
+        exit_code = main(["@focus", "-p", "low"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "beta" in captured.out
+        assert "alpha" not in captured.out
+
+    def test_typed_agenda_replaces_the_stored_one(self, taskli_env, capsys):
+        seed_due_items()
+        main(["--agenda", "week", "--save-view", "ag"])
+        capsys.readouterr()
+        main(["--agenda", "3"])
+        typed = capsys.readouterr().out
+
+        exit_code = main(["@ag", "--agenda", "3"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out == typed
+
+    def test_repeatable_flag_adds(self, taskli_env, capsys):
+        seed_due_items()
+        main(["--due", "today", "--save-view", "soon"])
+        capsys.readouterr()
+
+        exit_code = main(["@soon", "--due", "tomorrow"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "t1" in captured.out
+        assert "t2" in captured.out
+        assert "t3" not in captured.out
+
+    def test_extra_scope_flag_merges(self, taskli_env, capsys):
+        seed_priority_lists()
+        main(["-p", "high", "--save-view", "focus"])
+        capsys.readouterr()
+
+        exit_code = main(["@focus", "--all"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "gamma" in captured.out
+        assert "beta" not in captured.out
+
+    def test_view_list_runs_when_none_typed(self, taskli_env, capsys):
+        seed_priority_lists()
+        main(["work", "-p", "high", "--save-view", "w"])
+        capsys.readouterr()
+
+        main(["@w"])
+
+        captured = capsys.readouterr()
+        assert "alpha" in captured.out
+        assert "gamma" not in captured.out
+
+    def test_typed_list_replaces_the_view_list(self, taskli_env, capsys):
+        seed_priority_lists()
+        main(["work", "-p", "high", "--save-view", "w"])
+        capsys.readouterr()
+
+        exit_code = main(["--view", "w", "home"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "gamma" in captured.out
+        assert "alpha" not in captured.out
+
+    def test_view_without_list_takes_a_typed_list(self, taskli_env, capsys):
+        seed_priority_lists()
+        main(["-p", "high", "--save-view", "f"])
+        capsys.readouterr()
+
+        exit_code = main(["--view", "f", "work"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "gamma" not in captured.out
+
+    def test_at_name_with_a_list_is_an_argparse_error(
+        self, taskli_env, capsys
+    ):
+        main(["-p", "high", "--save-view", "f"])
+        capsys.readouterr()
+
+        exit_code = main(["@f", "home"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "unrecognized arguments: home" in captured.err
+
+    def test_view_and_at_name_together_error(self, taskli_env, capsys):
+        main(["-p", "high", "--save-view", "f"])
+        capsys.readouterr()
+
+        exit_code = main(["--view", "f", "@f"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "give one saved view" in captured.err
+
+
+@pytest.mark.usefixtures("after_change_list")
+class TestDropView:
+    def test_drop_removes_the_view(self, taskli_env, capsys):
+        main(["-p", "high", "--save-view", "focus"])
+        capsys.readouterr()
+
+        exit_code = main(["--drop-view", "focus"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "dropped view 'focus'." in captured.out
+        assert load_config(taskli_env).views == {}
+
+    def test_drop_unknown_view(self, taskli_env, capsys):
+        exit_code = main(["--drop-view", "nope"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "no saved view 'nope'." in captured.err
+
+
+@pytest.mark.usefixtures("after_change_list")
+class TestViewsList:
+    def test_views_lists_sorted(self, taskli_env, capsys):
+        main(["-p", "low", "--save-view", "zed"])
+        main(["--find", "x", "--save-view", "abe"])
+        capsys.readouterr()
+
+        exit_code = main(["--views"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert captured.out.index("abe") < captured.out.index("zed")
+        assert "--find x" in captured.out
+        assert "-p low" in captured.out
+
+    def test_views_with_none_saved(self, taskli_env, capsys):
+        exit_code = main(["--views"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "no saved views." in captured.out
+
+    def test_views_rejects_modifiers(self, taskli_env, capsys):
+        exit_code = main(["--views", "-p", "high"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 2
+        assert "--priority is not valid with --views." in captured.err
+
+    def test_config_table_hides_views(self, taskli_env, capsys):
+        main(["-p", "high", "--save-view", "focus"])
+        capsys.readouterr()
+
+        main(["--config"])
+
+        captured = capsys.readouterr()
+        assert "focus" not in captured.out
+
+    def test_config_save_view_is_not_a_config_key(self, taskli_env, capsys):
+        exit_code = main(["--config", "save_view"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 1
+        assert "'save_view' is not a config key." in captured.err
+
+
 class TestCompletion:
     def test_autocomplete_invoked(self, taskli_env, monkeypatch, capsys):
         calls = []
@@ -4978,6 +5359,25 @@ class TestCompletion:
         names = complete_list_names("", argparse.Namespace())
 
         assert names == ["alpha", "beta"]
+
+    def test_complete_list_names_includes_views(self, taskli_env):
+        main(["alpha", "-a", "first"])
+        main(["-p", "high", "--save-view", "focus"])
+
+        names = complete_list_names("", argparse.Namespace())
+
+        assert names == ["alpha", "@focus"]
+
+    def test_complete_view_names(self, taskli_env):
+        main(["-p", "high", "--save-view", "focus"])
+        main(["--find", "x", "--save-view", "look"])
+
+        names = complete_view_names("", argparse.Namespace())
+
+        assert sorted(names) == ["focus", "look"]
+
+    def test_complete_view_names_without_a_config(self, taskli_env):
+        assert complete_view_names("", argparse.Namespace()) == []
 
     @pytest.mark.parametrize(
         ("namespace", "expects_overdue"),

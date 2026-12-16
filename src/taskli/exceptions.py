@@ -14,6 +14,8 @@ __all__ = [
     "InvalidConfigValueError",
     "InvalidModifierValueError",
     "InvalidReparentError",
+    "UnknownViewError",
+    "InvalidViewNameError",
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
     "CorruptedTrashFileError",
@@ -76,6 +78,14 @@ class InvalidModifierValueError(TaskliError):
 
 class InvalidReparentError(TaskliError):
     """Raised when re-nesting an item under itself or its own descendant."""
+
+
+class UnknownViewError(TaskliError):
+    """Raised when a saved view does not exist."""
+
+
+class InvalidViewNameError(TaskliError):
+    """Raised when a saved view's name has characters it can't hold."""
 
 
 class CorruptedConfigFileError(TaskliError):
