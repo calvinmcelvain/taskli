@@ -17,9 +17,16 @@ from ..exceptions import StaleItemError, TaskliError
 from ..models import registry
 from ..models.attributes import Color, Priority
 from ..models.fuzzy import fuzzy_score
+from ..models.items import TaskliItem
 from ..models.query import Filter, build_filter
 from .actions import Host
-from .suggest import DATE_SUGGESTIONS, REPEAT_SUGGESTIONS, SuggestInput
+from .fields import LineInput, LineTextArea
+from .suggest import (
+    DATE_SUGGESTIONS,
+    REPEAT_SUGGESTIONS,
+    SuggestInput,
+    UnderInput,
+)
 
 _DATE_PLACEHOLDER = "MM-DD or MM-DD-YYYY"
 _ITEM_INPUTS = ("text", "due", "start", "tag", "every", "under")
@@ -218,11 +225,18 @@ class ItemForm(_SubmitForm):
         title: str,
         submit: Callable[[dict[str, str]], CommandResult],
         initial: dict[str, str] | None = None,
+        *,
+        parents: Sequence[tuple[str, TaskliItem]] = (),
+        list_name: str = "",
+        own_id: str = "",
     ) -> None:
         super().__init__()
         self._title = title
         self._submit = submit
         self._initial = initial or {}
+        self._candidates = parents
+        self._list_name = list_name
+        self._own_id = own_id
 
     def compose(self) -> ComposeResult:
         initial = self._initial
@@ -245,7 +259,7 @@ class ItemForm(_SubmitForm):
                 with VerticalScroll(id="fields", can_focus=False):
                     yield _field(
                         "Text",
-                        Input(
+                        LineInput(
                             initial.get("text", ""), id="text", compact=True
                         ),
                     )
@@ -262,7 +276,7 @@ class ItemForm(_SubmitForm):
                         )
                     yield _field(
                         "Tags",
-                        Input(
+                        LineInput(
                             initial.get("tag", ""),
                             id="tag",
                             placeholder="comma separated",
@@ -279,7 +293,7 @@ class ItemForm(_SubmitForm):
                     )
                     yield _field(
                         "Description",
-                        TextArea(
+                        LineTextArea(
                             initial.get("description", ""),
                             id="description",
                             compact=True,
@@ -287,11 +301,13 @@ class ItemForm(_SubmitForm):
                     )
                     yield _field(
                         "Under",
-                        Input(
+                        UnderInput(
+                            self._candidates,
+                            self._list_name,
                             initial.get("under", ""),
-                            id="under",
+                            own_id=self._own_id,
+                            input_id="under",
                             placeholder="parent id, empty for top level",
-                            compact=True,
                         ),
                     )
                 yield Static("", id="error")
@@ -344,7 +360,8 @@ class NameForm(_SubmitForm):
             yield Label(self._title, id="title")
             with Vertical(id="body"):
                 yield _field(
-                    "Name", Input(self._initial, id="name", compact=True)
+                    "Name",
+                    LineInput(self._initial, id="name", compact=True),
                 )
                 yield Static("", id="error")
                 yield Label("enter save · esc cancel", id="hint")
@@ -404,7 +421,7 @@ class FilterForm(ModalScreen[Filter | None]):
                 compact=True,
             )
         else:
-            widget = Input(
+            widget = LineInput(
                 id=f"filter-{name}",
                 placeholder="tag" if name == "tags" else "",
                 compact=True,
@@ -477,7 +494,7 @@ class ListPicker(ModalScreen[str | None]):
             with Vertical(id="body"):
                 yield _field(
                     "List",
-                    Input(
+                    LineInput(
                         id="query",
                         placeholder="type to filter",
                         compact=True,

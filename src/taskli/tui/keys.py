@@ -7,7 +7,9 @@ from typing import ClassVar, cast
 from textual.binding import Binding, BindingType
 from textual.widget import Widget
 
+from ..commands.find import open_items
 from ..commands.result import CommandResult
+from ..exceptions import TaskliError
 from ..models.dates import format_date
 from ..models.items import TaskliItem
 from . import actions
@@ -154,8 +156,21 @@ class TaskKeys(PaneKeys):
                 any_list=moved,
             )
 
+        try:
+            parents = open_items()
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+
+            return
         self.app.push_screen(
-            ItemForm("Edit task", submit, initial),
+            ItemForm(
+                "Edit task",
+                submit,
+                initial,
+                parents=parents,
+                list_name=list_name,
+                own_id=item.id,
+            ),
             self._after_form(list_name),
         )
 

@@ -56,6 +56,8 @@ ConfirmDialog, HelpScreen {
     background: $primary;
     color: $text;
 }
+/* a long title is cut, not wrapped. */
+.card UnderInput OptionList { text-wrap: nowrap; text-overflow: ellipsis; }
 
 /* Card sizes */
 ItemForm .card { width: 72; }

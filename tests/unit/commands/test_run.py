@@ -113,6 +113,7 @@ class TestLocking:
             "last_view",
             "list_entries",
             "list_view",
+            "open_items",
             "list_views",
             "storage_path",
             "storage_signature",

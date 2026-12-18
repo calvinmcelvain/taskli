@@ -8,13 +8,15 @@ from textual.message import Message
 from textual.widgets import Static
 
 from ..models.items import TaskliItem
+from .resize import HeightDrag
 from .state import Shown
 from .style import attribute_text, item_label, marker
 
 _LABEL_WIDTH = 10
 
 
-class Details(VerticalScroll, can_focus=True):
+# VerticalScroll first, since a widget takes its CSS from its first base only.
+class Details(VerticalScroll, HeightDrag, can_focus=True):
     """Read-only fields, then subtasks that the cursor can move through."""
 
     # scroll containers refuse zoom unless told otherwise.
