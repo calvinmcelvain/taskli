@@ -2,7 +2,7 @@
 
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.message import Message
 from textual.widgets import Static
@@ -17,6 +17,9 @@ _LABEL_WIDTH = 10
 class Details(VerticalScroll, can_focus=True):
     """Read-only fields, then subtasks that the cursor can move through."""
 
+    # scroll containers refuse zoom unless told otherwise.
+    ALLOW_MAXIMIZE = True
+
     BINDINGS = [
         Binding("up,k", "cursor_up", "Up", show=False),
         Binding("down,j", "cursor_down", "Down", show=False),
@@ -28,6 +31,9 @@ class Details(VerticalScroll, can_focus=True):
             super().__init__()
             self.list_name = list_name
             self.item_id = item_id
+
+    class BackRequested(Message):
+        pass
 
     class AddSubtask(Message):
         def __init__(
@@ -43,14 +49,18 @@ class Details(VerticalScroll, can_focus=True):
         self.border_title = "Details"
         self._fields = Static("", markup=False)
         self._subtasks = Static("", markup=False)
+        self._description = Static("", markup=False)
         self._list_name = ""
         self._delimiter = "."
         self._item: TaskliItem | None = None
         self._index = 0
 
     def compose(self) -> ComposeResult:
-        yield self._fields
-        yield self._subtasks
+        with Horizontal(classes="columns"):
+            yield self._fields
+            with Vertical():
+                yield self._subtasks
+                yield self._description
 
     def on_mount(self) -> None:
         self._refresh_body()
@@ -76,6 +86,7 @@ class Details(VerticalScroll, can_focus=True):
         self._item = item
         if not same:
             self._index = 0
+            self.scroll_home(animate=False, immediate=True)
         self._index = min(self._index, self._last_index())
         self._refresh_body()
 
@@ -98,12 +109,31 @@ class Details(VerticalScroll, can_focus=True):
         return (self._list_name, child.id, child.text)
 
     def action_cursor_up(self) -> None:
-        self._index = max(self._index - 1, 0)
-        self._refresh_body()
+        if self._index > 0:
+            self._index -= 1
+            self._refresh_body()
+            self._show_cursor_row()
+        elif self.scroll_y > 0:
+            self.scroll_up(animate=False, immediate=True)
+        else:
+            self.post_message(self.BackRequested())
 
     def action_cursor_down(self) -> None:
-        self._index = min(self._index + 1, self._last_index())
+        if self._item is None:
+            return
+        top, height = self._cursor_span(self._item)
+        below = (
+            top + height
+            > self.scroll_y + self.scrollable_content_region.height
+        )
+        # read down to the cursor's row first, and on past the last one.
+        if below or self._index >= self._last_index():
+            self.scroll_down(animate=False, immediate=True)
+
+            return
+        self._index += 1
         self._refresh_body()
+        self._show_cursor_row()
 
     def action_select(self) -> None:
         if self._item is None:
@@ -129,12 +159,12 @@ class Details(VerticalScroll, can_focus=True):
         if item is None:
             self._fields.update(Content.styled("no task selected", "dim"))
             self._subtasks.update(Content(""))
+            self._description.update(Content(""))
 
             return
         self._fields.update(self._field_lines(item))
-        self._subtasks.update(self._subtask_lines(item))
-        if self.has_focus:
-            self._subtasks.scroll_visible(animate=False)
+        self._subtasks.update(Content("\n").join(self._subtask_rows(item)))
+        self._description.update(self._description_lines(item))
 
     def _field_lines(self, item: TaskliItem) -> Content:
         def field(name: str, value: Content | str) -> Content:
@@ -172,17 +202,44 @@ class Details(VerticalScroll, can_focus=True):
             field("modified", modified),
             field("completed", completed),
         ]
-        if item.description:
-            lines.extend(
-                [
-                    Content.styled("── description ──", "dim"),
-                    Content(item.description),
-                ]
-            )
 
         return Content("\n").join(lines)
 
-    def _subtask_lines(self, item: TaskliItem) -> Content:
+    def _description_lines(self, item: TaskliItem) -> Content:
+        if not item.description:
+            return Content("")
+
+        return Content("\n").join(
+            [
+                Content.styled("── description ──", "dim"),
+                Content(item.description),
+            ]
+        )
+
+    def _cursor_span(self, item: TaskliItem) -> tuple[int, int]:
+        """Return the cursor row's first line in the pane, and its height."""
+
+        width = max(self._subtasks.content_region.width, 1)
+        heights = [len(row.wrap(width)) for row in self._subtask_rows(item)]
+        # the heading is the first row.
+        row = self._index + 1
+
+        # the subtasks are at the top of their column, so they start at 0.
+        return sum(heights[:row]), heights[row]
+
+    def _show_cursor_row(self) -> None:
+        if self._item is None:
+            return
+        top, height = self._cursor_span(self._item)
+        view = self.scrollable_content_region.height
+        if top < self.scroll_y:
+            self.scroll_to(y=top, animate=False, immediate=True)
+        elif top + height > self.scroll_y + view:
+            self.scroll_to(
+                y=top + height - view, animate=False, immediate=True
+            )
+
+    def _subtask_rows(self, item: TaskliItem) -> list[Content]:
         lines = [Content.styled("── subtasks ──", "dim")]
         for index, child in enumerate(item.children):
             lines.append(self._row(index, item_label(child, detail=False)))
@@ -192,7 +249,7 @@ class Details(VerticalScroll, can_focus=True):
             )
         )
 
-        return Content("\n").join(lines)
+        return lines
 
     def _row(self, index: int, label: Content) -> Content:
         current = index == self._index

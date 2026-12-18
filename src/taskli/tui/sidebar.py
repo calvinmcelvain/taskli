@@ -11,6 +11,7 @@ from textual.widgets.tree import TreeNode
 
 from ..hierarchy import ancestor_chain
 from ..models.attributes import Color
+from .outline import TopReached
 from .style import list_label, rich_text
 
 
@@ -25,8 +26,8 @@ class Sidebar(Tree[Target]):
     BINDINGS = [
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
-        Binding("h,left", "collapse", "Collapse", show=False),
-        Binding("l,right", "expand", "Expand", show=False),
+        Binding("h", "collapse", "Collapse", show=False),
+        Binding("l", "expand", "Expand", show=False),
     ]
 
     class ListSelected(Message):
@@ -146,6 +147,14 @@ class Sidebar(Tree[Target]):
             self.post_message(self.ListSelected(target.name, activate=True))
         else:
             self.post_message(self.ViewSelected(target.name))
+
+    def action_cursor_up(self) -> None:
+        """Move up a row, or say the top was reached."""
+
+        if self.cursor_line == 0 or self.last_line < 0:
+            self.post_message(TopReached())
+        else:
+            super().action_cursor_up()
 
     def action_collapse(self) -> None:
         node = self._cursor()

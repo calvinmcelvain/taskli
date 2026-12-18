@@ -1,7 +1,11 @@
 """Textual content for the markers and colors that ``models`` defines."""
 
+from rich.segment import Segment
+from rich.style import Style as RichStyle
+from rich.table import Table
 from rich.text import Text
 from textual.content import Content
+from textual.strip import Strip
 from textual.style import Style
 
 from .. import clock
@@ -16,7 +20,7 @@ _MAX_TAGS_WIDTH = 24
 
 
 def rich_text(content: Content) -> Text:
-    """Convert content to the rich ``Text`` a ``Tree`` label needs."""
+    """Convert content to rich ``Text``, for tree labels and outline rows."""
 
     text = Text(content.plain)
     for start, end, style in content.spans:
@@ -24,6 +28,46 @@ def rich_text(content: Content) -> Text:
         text.stylize(parsed.rich_style, start, end)
 
     return text
+
+
+def outline_row(
+    guides: str, arrow: str, label: Content, *, hang: int, toggle: bool
+) -> Table:
+    """Return an outline row whose wrapped lines hang under the label.
+
+    Parameters
+    ----------
+    hang : int
+        How many characters of the label stay left of the wrapped lines.
+    toggle : bool
+        Whether a click on the arrow opens or closes the row.
+
+    Returns
+    -------
+    Table
+        A two-column grid: the lead-in, then the text that wraps.
+    """
+
+    text = rich_text(label)
+    lead = Text.assemble(
+        (guides, "dim"),
+        (arrow, RichStyle(meta={"toggle": True}) if toggle else ""),
+        text[:hang],
+    )
+    row = Table.grid()
+    row.add_column(width=lead.cell_len, no_wrap=True)
+    row.add_column(overflow="fold")
+    row.add_row(lead, text[hang:])
+
+    return row
+
+
+def overlay(strip: Strip, style: RichStyle) -> Strip:
+    """Return a strip with a style applied over its own colors."""
+
+    return Strip(
+        Segment.apply_style(strip, post_style=style), strip.cell_length
+    )
 
 
 def list_label(
@@ -59,6 +103,17 @@ def attribute_text(name: str, item: TaskliItem) -> Content:
     return Content.styled(attribute.render_format(item), style or "")
 
 
+def item_lead(item: TaskliItem, *, gutter: str = "") -> Content:
+    """Return what comes before a task's text: gutter, marker, and id."""
+
+    return Content.assemble(
+        gutter,
+        marker(item.status),
+        " ",
+        (f"{item.id}. ", "dim" if item.done else ""),
+    )
+
+
 def item_label(
     item: TaskliItem, *, gutter: str = "", detail: bool = True
 ) -> Content:
@@ -66,10 +121,7 @@ def item_label(
 
     dim = "dim strike" if item.done else ""
     parts: list[str | Content | tuple[str, str]] = [
-        gutter,
-        marker(item.status),
-        " ",
-        (f"{item.id}. ", "dim" if item.done else ""),
+        item_lead(item, gutter=gutter),
         (item.text, dim),
     ]
     if not detail:

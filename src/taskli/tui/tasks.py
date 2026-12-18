@@ -9,6 +9,7 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.message import Message
 from textual.timer import Timer
+from textual.widget import Widget
 from textual.widgets import Static
 
 from ..commands import lists, saved_views, views
@@ -48,7 +49,6 @@ class TasksTab(Horizontal, TaskKeys):
         Binding("a", "add_task", "Add"),
         Binding("A,+", "add_subtask", "Subtask"),
         Binding("f", "filter_tasks", "Filter"),
-        Binding("escape", "clear_filter", "Clear filter"),
         Binding(">", "indent_task", "Indent", show=False),
         Binding("<", "outdent_task", "Outdent", show=False),
         Binding(
@@ -103,12 +103,31 @@ class TasksTab(Horizontal, TaskKeys):
     def _task_tree(self) -> TaskTree:
         return self.task_tree
 
+    @property
+    def panes(self) -> list[Widget]:
+        """The sidebar, the task tree, and the details."""
+
+        return [self.sidebar, self.task_tree, self.details]
+
+    @property
+    def clearable(self) -> bool:
+        """Whether a filter is on or a task is marked."""
+
+        return self.user_filter is not None or super().clearable
+
+    def clear_view(self) -> None:
+        """Clear the marks and the filter."""
+
+        super().clear_view()
+        if self.user_filter is not None:
+            self._apply_filter(Filter())
+
     def compose(self) -> ComposeResult:
         yield Sidebar(id="sidebar")
         with Vertical(id="task-pane"):
             yield TaskTree(id="task-tree")
             yield Static("", id="task-footer", markup=False)
-        yield Details(id="details")
+            yield Details(id="details")
 
     def on_mount(self) -> None:
         try:
@@ -231,19 +250,17 @@ class TasksTab(Horizontal, TaskKeys):
     ) -> bool | None:
         focused = self.app.focused
         if isinstance(focused, Sidebar):
-            return action in _LIST_ACTIONS
-        if action in _LIST_ACTIONS:
-            return False
-        if isinstance(focused, Details):
-            return action == "add_subtask" or (
+            allowed = action in _LIST_ACTIONS
+        elif action in _LIST_ACTIONS:
+            allowed = False
+        elif isinstance(focused, Details):
+            allowed = action == "add_subtask" or (
                 action == "mark_status" and parameters != ("remove",)
             )
-        if not isinstance(focused, TaskTree):
-            return False
-        if action == "clear_filter":
-            return self.user_filter is not None
+        else:
+            allowed = isinstance(focused, TaskTree)
 
-        return True
+        return allowed or super().check_action(action, parameters)
 
     def action_add_task(self) -> None:
         row = self.task_tree.cursor_row()
@@ -276,9 +293,6 @@ class TasksTab(Horizontal, TaskKeys):
 
     def action_filter_tasks(self) -> None:
         self.app.push_screen(FilterForm(), self._apply_filter)
-
-    def action_clear_filter(self) -> None:
-        self._apply_filter(Filter())
 
     def action_indent_task(self) -> None:
         target = self._cursor_item()

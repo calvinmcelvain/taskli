@@ -77,6 +77,12 @@ class TestRenderChange:
         out = recording_console.export_text(styles=True)
         assert "\x1b[36m#142\x1b[0m" in out
 
+    def test_long_title_cut(self, capsys):
+        render_change("done", "16", "a" * 46, "work")
+
+        out = capsys.readouterr().out
+        assert out == f"✓ done #16 {'a' * 45}... (work)\n"
+
     def test_bracket_text_printed_verbatim(self, capsys):
         render_change("added", "1", "fix [bug]", "work")
 

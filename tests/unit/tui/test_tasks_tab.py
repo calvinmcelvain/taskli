@@ -83,9 +83,58 @@ class TestLayout:
             tab = app.tasks_tab
 
             assert tab.sidebar.region.width == 24
-            assert tab.details.region.width == 44
+            assert tab.task_tree.region.x >= tab.sidebar.region.right
             assert tab.task_tree.region.width > 24
             assert tab.task_tree.has_focus
+
+        run_pilot(app, scenario)
+
+    @pytest.mark.parametrize("tab_id", ["tasks", "agenda", "trash"])
+    def test_details_sit_below_the_tree(self, taskli_env, tab_id):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            app.action_show_tab(tab_id)
+            await settle(pilot)
+            tab = {
+                "tasks": app.tasks_tab,
+                "agenda": app.agenda_tab,
+                "trash": app.trash_tab,
+            }[tab_id]
+            tree, details = tab.main_pane.region, tab.details.region
+
+            assert details.y >= tree.bottom
+            assert details.x == tree.x
+            assert details.width == tree.width
+
+        run_pilot(app, scenario)
+
+    def test_both_panes_have_room_in_a_small_terminal(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            tab = app.tasks_tab
+
+            assert tab.task_tree.content_region.height >= 9
+            assert tab.details.content_region.height >= 5
+
+        run_pilot(app, scenario, size=(80, 24))
+
+    def test_zoomed_details_fill_the_screen(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+
+            await pilot.press("right", "z")
+            await settle(pilot)
+
+            assert app.tasks_tab.details.region.height > 30
 
         run_pilot(app, scenario)
 
@@ -214,7 +263,7 @@ class TestListSelection:
         async def scenario(pilot):
             await pilot.pause()
             app.tasks_tab.sidebar.focus()
-            await pilot.press("k", "k")
+            await pilot.press("k")
             await wait_for(
                 pilot,
                 lambda: app.tasks_tab.task_tree.border_title == "home",
@@ -750,7 +799,7 @@ class TestSubtasks:
             await pilot.press("j")
             assert details.highlighted_subtask() is None
 
-            await pilot.press("k", "up", "up")
+            await pilot.press("k", "up")
             assert details.highlighted_subtask() == "1.1"
 
         run_pilot(app, scenario)

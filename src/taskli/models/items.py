@@ -8,7 +8,18 @@ from .. import clock
 from .attributes import Priority, Status
 from .ids import id_key
 
-__all__ = ["TaskliItem"]
+__all__ = ["TaskliItem", "short_title"]
+
+_TITLE_LIMIT = 45
+
+
+def short_title(text: str) -> str:
+    """Cut a title to the length a one-line message quotes."""
+
+    if len(text) <= _TITLE_LIMIT:
+        return text
+
+    return f"{text[:_TITLE_LIMIT].rstrip()}..."
 
 
 class TaskliItem(BaseModel):

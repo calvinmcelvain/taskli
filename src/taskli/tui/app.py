@@ -12,9 +12,16 @@ from ..commands.session import storage_signature
 from ..exceptions import StaleItemError, TaskliError
 from . import actions
 from .agenda import AgendaTab
+from .outline import TopReached
 from .state import ViewSpec
 from .tasks import TasksTab
 from .trash import TrashTab
+
+_TOAST_TITLES: dict[SeverityLevel, str] = {
+    "information": "✓ Done",
+    "warning": "! Warning",
+    "error": "✗ Error",
+}
 
 
 class TaskliApp(App[int]):
@@ -31,9 +38,17 @@ class TaskliApp(App[int]):
     trash_tab: TrashTab
 
     BINDINGS = [
-        Binding("1", "show_tab('tasks')", "Tasks"),
-        Binding("2", "show_tab('agenda')", "Agenda"),
-        Binding("3", "show_tab('trash')", "Trash"),
+        # priority, to win over the screen's focus keys and the tab bar's
+        # hidden arrows; `check_action` turns them off elsewhere.
+        Binding("tab", "next_pane", "Next pane", show=False, priority=True),
+        Binding("shift+tab", "cycle_tab", "Next tab", priority=True),
+        Binding("left", "switch_tab(-1)", "Previous tab", priority=True),
+        Binding("right", "switch_tab(1)", "Next tab", priority=True),
+        Binding("enter", "enter_tab", "Open"),
+        Binding("down,space", "enter_tab", "Open", show=False),
+        # the first one that is allowed runs.
+        Binding("escape", "clear_view", "Clear"),
+        Binding("escape", "quit", "Quit", show=False),
         Binding("ctrl+z", "undo", "Undo"),
         Binding("z", "toggle_zoom", "Zoom"),
         Binding("b", "toggle_sidebar", "Sidebar"),
@@ -69,12 +84,9 @@ class TaskliApp(App[int]):
                 yield self.agenda_tab
             with TabPane("Trash", id="trash"):
                 yield self.trash_tab
-        yield Footer()
+        yield Footer(compact=True)
 
     def on_mount(self) -> None:
-        # the tab bar stays out of the pane focus order.
-        for tabs in self.query(Tabs):
-            tabs.can_focus = False
         self.call_after_refresh(self._accept_first_read)
         self.set_interval(self.POLL_SECONDS, self.poll)
 
@@ -118,6 +130,25 @@ class TaskliApp(App[int]):
             return
         self._failed_at = None
         self._snapshot = before
+
+    def notify(
+        self,
+        message: str,
+        *,
+        title: str = "",
+        severity: SeverityLevel = "information",
+        timeout: float | None = None,
+        markup: bool = True,
+    ) -> None:
+        """Show a toast, titled by its severity unless a title is given."""
+
+        super().notify(
+            message,
+            title=title or _TOAST_TITLES[severity],
+            severity=severity,
+            timeout=timeout,
+            markup=markup,
+        )
 
     def show_result(self, result: CommandResult) -> None:
         """Show a command's changes, warnings, and messages as toasts."""
@@ -218,6 +249,8 @@ class TaskliApp(App[int]):
         event.stop()
         pane_id = event.pane.id or ""
         tab = self._tabs().get(pane_id)
+        # switching from the tab bar moves no focus, which the footer needs.
+        self.refresh_bindings()
         if tab is None:
             return
         if not isinstance(tab, TasksTab) or pane_id in self._stale:
@@ -236,22 +269,73 @@ class TaskliApp(App[int]):
         }
 
     def _focus_tab(self, tab: TasksTab | AgendaTab | TrashTab) -> None:
-        """Focus a tab's main pane, unless focus is already inside it."""
+        """Focus a tab's main pane, unless focus is in it or on the bar."""
 
         focused = self.focused
+        if isinstance(focused, Tabs):
+            return
         if focused is not None and tab in focused.ancestors_with_self:
             return
-        if isinstance(tab, TasksTab):
-            tab.task_tree.focus()
-        elif isinstance(tab, AgendaTab):
-            tab.agenda_tree.focus()
+        tab.main_pane.focus()
+
+    def _active_tab(self) -> TasksTab | AgendaTab | TrashTab | None:
+        tabbed = self.screen_stack[0].query(TabbedContent)
+
+        return self._tabs().get(tabbed.first().active) if tabbed else None
+
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        """Turn off the keys that don't apply to what has focus."""
+
+        if action in ("next_pane", "cycle_tab"):
+            # in a popup, tab and shift+tab move between its fields.
+            return len(self.screen_stack) == 1
+        if action in ("switch_tab", "enter_tab"):
+            return isinstance(self.focused, Tabs)
+        if action == "toggle_zoom":
+            return not isinstance(self.focused, Tabs)
+        if action == "clear_view":
+            tab = self._active_tab()
+            return tab is not None and tab.clearable
+
+        return True
+
+    def on_top_reached(self, event: TopReached) -> None:
+        event.stop()
+        # a zoomed pane hides the tab bar.
+        if self.screen.maximized is None:
+            self.screen.query_one(Tabs).focus()
+
+    def action_next_pane(self) -> None:
+        self.screen.focus_next("TabPane *")
+
+    def action_cycle_tab(self) -> None:
+        ids = list(self._tabs())
+        active = self.screen.query_one(TabbedContent).active
+        self.action_show_tab(ids[(ids.index(active) + 1) % len(ids)])
+
+    def action_switch_tab(self, step: int) -> None:
+        tabs = self.screen.query_one(Tabs)
+        if step > 0:
+            tabs.action_next_tab()
         else:
-            tab.trash_tree.focus()
+            tabs.action_previous_tab()
+
+    def action_enter_tab(self) -> None:
+        tab = self._active_tab()
+        if tab is not None:
+            tab.main_pane.focus()
+
+    def action_clear_view(self) -> None:
+        tab = self._active_tab()
+        if tab is not None:
+            tab.clear_view()
 
     def action_show_tab(self, tab_id: str) -> None:
         screen = self.screen_stack[0]
         tabbed = screen.query_one(TabbedContent)
-        if tabbed.active != tab_id:
+        if tabbed.active != tab_id and not isinstance(screen.focused, Tabs):
             # a focused widget in the pane being hidden would make the
             # tabs switch straight back to it.
             screen.set_focus(None)

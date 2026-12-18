@@ -1,77 +1,71 @@
-/* Item form */
-ItemForm { align: center middle; }
-ItemForm #dialog {
-    width: 72;
-    height: auto;
-    max-height: 95%;
-    border: thick $accent;
-    background: $surface;
-    padding: 0 1;
+/* Every popup is a flat card over a dimmed screen. */
+ItemForm, NameForm, FilterForm, ListPicker, ColorPicker, ConfirmDialog {
+    align: center middle;
+    background: $background 60%;
 }
-ItemForm #title { text-style: bold; }
-ItemForm #fields { height: auto; }
-ItemForm TextArea { height: 5; }
-ItemForm #error { color: $error; height: auto; }
-ItemForm #hint { color: $text-muted; }
+.card {
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    background: $surface;
+}
+.card #title {
+    width: 100%;
+    padding: 0 2;
+    background: $primary;
+    color: $text;
+    text-style: bold;
+}
+.card.-warning #title { background: $warning; }
+.card #body { height: auto; padding: 1 2; }
+.card #error { height: auto; color: $error; }
+.card #hint { width: 100%; color: $text-muted; }
 
-/* Name form */
-NameForm { align: center middle; }
-NameForm #dialog {
-    width: 60;
+/* Labeled fields */
+.card #fields {
     height: auto;
-    border: thick $accent;
-    background: $surface;
-    padding: 0 1;
+    max-height: 75vh;
+    scrollbar-size-vertical: 1;
 }
-NameForm #title { text-style: bold; }
-NameForm #error { color: $error; height: auto; }
+.card .field { height: auto; margin-bottom: 1; }
+.card .label { width: 13; color: $text-muted; }
+.card .field:focus-within .label { color: $text; text-style: bold; }
 
-/* Filter form */
-FilterForm { align: center middle; }
-FilterForm #dialog {
-    width: 64;
-    height: auto;
-    border: thick $accent;
-    background: $surface;
-    padding: 0 1;
-}
-FilterForm #title { text-style: bold; }
-FilterForm #error { color: $error; height: auto; }
-FilterForm #hint { color: $text-muted; }
+.card Input { width: 1fr; padding: 0 1; background: $panel; }
+.card Input:focus { background: $primary 40%; background-tint: transparent; }
 
-/* List picker */
-ListPicker { align: center middle; }
-ListPicker #dialog {
-    width: 60;
-    height: auto;
-    max-height: 80%;
-    border: thick $accent;
-    background: $surface;
-    padding: 0 1;
+.card Select { width: 1fr; }
+.card SelectCurrent { padding: 0 1; background: $panel; }
+.card Select:focus > SelectCurrent {
+    background: $primary 40%;
+    background-tint: transparent;
 }
-ListPicker #title { text-style: bold; }
-ListPicker OptionList { height: auto; max-height: 15; }
+.card SelectOverlay { border: none; background: $panel; }
+
+.card TextArea { width: 1fr; height: 3; background: $panel; }
+.card TextArea:focus { background: $primary 40%; }
+.card TextArea .text-area--cursor-line { background: transparent; }
+
+.card OptionList { height: auto; background: $panel; }
+.card OptionList > .option-list--option { padding: 0 1; }
+
+.card SuggestInput { width: 1fr; height: auto; }
+.card SuggestInput OptionList { max-height: 5; }
+.card SuggestInput OptionList > .option-list--option-highlighted {
+    background: $primary;
+    color: $text;
+}
+
+/* Card sizes */
+ItemForm .card { width: 72; }
+FilterForm .card { width: 64; }
+NameForm .card, ListPicker .card, ConfirmDialog .card { width: 60; }
+ColorPicker .card { width: 30; }
+
+ListPicker #matches { max-height: 12; margin-bottom: 1; }
+ColorPicker #colors { max-height: 70vh; margin-bottom: 1; }
 
 /* Confirm dialog */
-ConfirmDialog { align: center middle; }
-ConfirmDialog #dialog {
-    width: 60;
-    height: auto;
-    border: thick $warning;
-    background: $surface;
-    padding: 0 1;
-}
-ConfirmDialog #hint { color: $text-muted; }
-
-/* Color picker */
-ColorPicker { align: center middle; }
-ColorPicker #dialog {
-    width: 30;
-    height: auto;
-    max-height: 95%;
-    border: thick $accent;
-    background: $surface;
-    padding: 0 1;
-}
-ColorPicker #title { text-style: bold; }
-ColorPicker OptionList { height: auto; }
+ConfirmDialog #warning { height: auto; margin-bottom: 1; }
+ConfirmDialog #icon { width: 3; color: $warning; text-style: bold; }
+ConfirmDialog #message { width: 1fr; }

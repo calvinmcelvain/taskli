@@ -2,7 +2,7 @@
 
 from .. import clock
 from ..exceptions import InvalidModifierValueError, TaskliError
-from ..models.items import TaskliItem
+from ..models.items import TaskliItem, short_title
 from ..models.lists import TaskliList
 from ..models.trash import TrashEntry
 from ..models.tree import walk_items
@@ -47,8 +47,9 @@ def _repeat_done(
                 item, next(new_ids) if is_root else None
             )
         except InvalidModifierValueError as error:
+            title = short_title(item.text)
             result.warnings.append(
-                f"could not repeat #{given_id} {item.text}: {error}"
+                f"could not repeat #{given_id} {title}: {error}"
             )
             continue
         fresh.append((item, copy))

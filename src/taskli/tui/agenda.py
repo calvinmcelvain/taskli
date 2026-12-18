@@ -1,9 +1,9 @@
 """The Agenda tab: tasks due or starting soon, across every list."""
 
 from textual.app import ComposeResult
-from textual.containers import Horizontal
+from textual.binding import Binding
+from textual.containers import Vertical
 from textual.message import Message
-from textual.widgets import Tree
 
 from .. import clock
 from ..commands import agenda as agenda_commands
@@ -11,7 +11,7 @@ from ..commands.session import display_settings
 from ..models.items import TaskliItem
 from .details import Details
 from .keys import TaskKeys
-from .task_tree import AgendaTree, Row, Section, TaskTree
+from .task_tree import AgendaTree, Section, TaskTree
 
 _SECTIONS = ("Overdue", "Today", "Upcoming", "Starting")
 
@@ -27,8 +27,11 @@ def _section_of(item: TaskliItem) -> str:
     return "Today" if due.date() == today else "Upcoming"
 
 
-class AgendaTab(Horizontal, TaskKeys):
+# Vertical first, since a widget takes its CSS from its first base only.
+class AgendaTab(Vertical, TaskKeys):
     """The agenda rows, grouped by when they are due or start."""
+
+    BINDINGS = [Binding("g", "go_to_task", "Go to task")]
 
     class ItemRequested(Message):
         def __init__(self, list_name: str, item_id: str) -> None:
@@ -85,11 +88,11 @@ class AgendaTab(Horizontal, TaskKeys):
         else:
             self.details.show(row.list_name, row.item, self._delimiter)
 
-    def on_tree_node_selected(self, event: Tree.NodeSelected[Row]) -> None:
-        event.stop()
-        row = event.node.data
-        if row is not None and row.item is not None:
-            self.post_message(self.ItemRequested(row.list_name, row.item.id))
+    def action_go_to_task(self) -> None:
+        target = self._cursor_item()
+        if target is not None:
+            list_name, item = target
+            self.post_message(self.ItemRequested(list_name, item.id))
 
     def on_details_subtask_jump(self, event: Details.SubtaskJump) -> None:
         event.stop()
@@ -101,4 +104,6 @@ class AgendaTab(Horizontal, TaskKeys):
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        return isinstance(self.app.focused, AgendaTree)
+        in_tree = isinstance(self.app.focused, AgendaTree)
+
+        return in_tree or super().check_action(action, parameters)

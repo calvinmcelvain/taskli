@@ -45,7 +45,7 @@ def current_number(app: TaskliApp) -> int:
 
 async def open_trash(app: TaskliApp, pilot) -> None:
     await settle(pilot)
-    await pilot.press("3")
+    app.action_show_tab("trash")
     await settle(pilot)
     app.trash_tab.trash_tree.focus()
     await settle(pilot)
@@ -336,7 +336,7 @@ class TestReload:
 
             assert row_texts(app) == []
 
-            await pilot.press("3")
+            await pilot.press("shift+tab", "shift+tab")
             await settle(pilot)
 
             assert app.query_one(TabbedContent).active == "trash"
@@ -350,7 +350,7 @@ class TestReload:
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("3")
+            await pilot.press("shift+tab", "shift+tab")
             await settle(pilot)
 
             assert app.trash_tab.trash_tree.has_focus

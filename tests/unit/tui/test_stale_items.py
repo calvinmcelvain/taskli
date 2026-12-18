@@ -181,7 +181,7 @@ class TestAgendaStatusKeys:
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await settle(pilot)
             app.agenda_tab.agenda_tree.focus()
             await settle(pilot)
@@ -466,7 +466,7 @@ class TestAddKeys:
 
 async def open_trash(app: TaskliApp, pilot) -> None:
     await settle(pilot)
-    await pilot.press("3")
+    app.action_show_tab("trash")
     await settle(pilot)
     app.trash_tab.trash_tree.focus()
     await settle(pilot)

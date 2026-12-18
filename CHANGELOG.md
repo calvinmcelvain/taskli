@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now prints just those lines.
 - `-mv` and `--copy` in `list` mode and in `undid:` lines show the item's new
   id and target list, not the source list and the old id.
+- One-line messages cut a task title over 45 characters and end it with
+  `...`. List and detail views still show the full title.
 
 ### Added
 
