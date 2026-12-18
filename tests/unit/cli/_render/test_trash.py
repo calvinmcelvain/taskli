@@ -24,12 +24,6 @@ class TestBuildTrash:
 
 
 class TestRenderTrash:
-    def test_empty_prints_dim_message(self, recording_console):
-        render_trash([])
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[2mthe trash is empty.\x1b[0m" in out
-
     def test_rows_numbered_in_given_order(self, capsys):
         work = TaskliList(name="work")
         ship = add_item(work, "ship")

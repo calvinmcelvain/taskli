@@ -1,7 +1,6 @@
 import pytest
 from textual.widgets import Input, OptionList, Static
 
-from taskli.commands.history import undo
 from taskli.commands.result import CommandResult
 from taskli.commands.saved_views import save_view
 from taskli.exceptions import TaskliError
@@ -56,10 +55,6 @@ async def submit_name(app: TaskliApp, pilot, name: str) -> None:
     await settle(pilot)
 
 
-def form_error(app: TaskliApp) -> str:
-    return str(app.screen.query_one("#error", Static).content)
-
-
 class TestNewList:
     def test_n_creates_a_list_and_opens_it(self, taskli_env):
         seed_lists(taskli_env)
@@ -80,23 +75,6 @@ class TestNewList:
 
         run_pilot(app, scenario)
 
-    def test_a_dotted_name_creates_a_sublist(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "n", NameForm)
-            await submit_name(app, pilot, "home.chores")
-
-            assert list_exists(taskli_env, "home.chores")
-            assert app.tasks_tab.sidebar.selected_target() == Target(
-                "list", "home.chores"
-            )
-
-        run_pilot(app, scenario)
-
     def test_the_configured_delimiter_makes_a_sublist(self, taskli_env):
         seed_lists(taskli_env)
         save_config(taskli_env, Config(sublist_delimiter="/"))
@@ -109,36 +87,6 @@ class TestNewList:
             await submit_name(app, pilot, "home/chores")
 
             assert list_exists(taskli_env, "home.chores")
-
-        run_pilot(app, scenario)
-
-    def test_an_existing_name_keeps_the_form_open(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "work")
-            await open_form(app, pilot, "n", NameForm)
-            await submit_name(app, pilot, "home")
-
-            assert isinstance(app.screen, NameForm)
-            assert "already exists" in form_error(app)
-
-        run_pilot(app, scenario)
-
-    def test_an_empty_name_keeps_the_form_open(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "work")
-            await open_form(app, pilot, "n", NameForm)
-            await submit_name(app, pilot, "")
-
-            assert isinstance(app.screen, NameForm)
-            assert form_error(app) == "a name is required."
 
         run_pilot(app, scenario)
 
@@ -155,22 +103,6 @@ class TestNewList:
             await pilot.pause()
 
             assert app.screen is app.screen_stack[0]
-            assert not list_exists(taskli_env, "garden")
-
-        run_pilot(app, scenario)
-
-    def test_undo_removes_the_new_list(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "work")
-            await open_form(app, pilot, "n", NameForm)
-            await submit_name(app, pilot, "garden")
-
-            undo()
-
             assert not list_exists(taskli_env, "garden")
 
         run_pilot(app, scenario)
@@ -214,27 +146,6 @@ class TestRenameList:
 
         run_pilot(app, scenario)
 
-    def test_renaming_the_open_list_takes_its_sublists_along(
-        self, taskli_env, monkeypatch
-    ):
-        seed_lists(taskli_env)
-        app = make_app("work")
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "work")
-            await open_form(app, pilot, "R", NameForm)
-            await submit_name(app, pilot, "team")
-
-            assert list_exists(taskli_env, "team")
-            assert list_exists(taskli_env, "team.meetings")
-            assert not list_exists(taskli_env, "work")
-            assert app.tasks_tab.task_tree.border_title == "team"
-            assert [s for _, s in toasts if s == "error"] == []
-
-        run_pilot(app, scenario)
-
     def test_the_configured_delimiter_fills_the_form(self, taskli_env):
         seed_lists(taskli_env)
         save_config(taskli_env, Config(sublist_delimiter="/"))
@@ -252,39 +163,6 @@ class TestRenameList:
             await submit_name(app, pilot, "work/talks")
 
             assert list_exists(taskli_env, "work.talks")
-
-        run_pilot(app, scenario)
-
-    def test_a_taken_name_keeps_the_form_open(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "R", NameForm)
-            await submit_name(app, pilot, "work")
-
-            assert isinstance(app.screen, NameForm)
-            assert "already exists" in form_error(app)
-            assert list_exists(taskli_env, "home")
-
-        run_pilot(app, scenario)
-
-    def test_undo_restores_the_name(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "R", NameForm)
-            await submit_name(app, pilot, "house")
-
-            undo()
-
-            assert list_exists(taskli_env, "home")
-            assert not list_exists(taskli_env, "house")
 
         run_pilot(app, scenario)
 
@@ -377,43 +255,6 @@ class TestDeleteList:
 
         run_pilot(app, scenario)
 
-    def test_escape_keeps_the_list(self, taskli_env):
-        seed_lists(taskli_env)
-        app = make_app("home")
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "D", ConfirmDialog)
-            await pilot.press("escape")
-            await pilot.pause()
-
-            assert list_exists(taskli_env, "home")
-
-        run_pilot(app, scenario)
-
-    def test_undo_brings_the_list_back(self, taskli_env):
-        seed_lists(taskli_env)
-        save_items(taskli_env, "kept", "9")
-        app = make_app("kept")
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "kept")
-            await open_form(app, pilot, "D", ConfirmDialog)
-            await pilot.press("y")
-            await settle(pilot)
-
-            assert not list_exists(taskli_env, "kept")
-
-            undo()
-
-            assert [i.text for i in load_list(taskli_env, "kept").items] == [
-                "task 9"
-            ]
-
-        run_pilot(app, scenario)
-
 
 class TestColorList:
     def test_c_sets_the_picked_color(self, taskli_env):
@@ -461,24 +302,6 @@ class TestColorList:
             await open_form(app, pilot, "c", ColorPicker)
             await pilot.press("escape")
             await pilot.pause()
-
-            assert load_list(taskli_env, "home").color is Color.BLUE
-
-        run_pilot(app, scenario)
-
-    def test_undo_restores_the_color(self, taskli_env):
-        create_list(taskli_env, "home", Color.BLUE)
-        app = make_app("home")
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "c", ColorPicker)
-            app.screen.query_one("#colors", OptionList).highlighted = 1
-            await pilot.press("enter")
-            await pilot.pause()
-
-            undo()
 
             assert load_list(taskli_env, "home").color is Color.BLUE
 

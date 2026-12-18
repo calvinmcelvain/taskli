@@ -84,15 +84,13 @@ class TestRenderItemDetails:
 
         assert "subtasks" not in recording_console.export_text()
 
-    def test_priority_value_carries_color_span(self, recording_console):
+    def test_panel_shows_the_priority_value(self, recording_console):
         work = TaskliList(name="work")
         add_item(work, "ship", priority=Priority.HIGH)
 
         render_item_details(work, work.items[0])
 
-        lines = recording_console.export_text(styles=True).splitlines()
-        row = next(line for line in lines if "high" in line)
-        assert "\x1b[31mhigh\x1b[0m" in row
+        assert "high" in recording_console.export_text()
 
     @pytest.mark.parametrize(
         ("offset", "hint"),
@@ -176,14 +174,3 @@ class TestRenderItemDetails:
         render_item_details(work, work.items[0])
 
         assert "repeats" not in recording_console.export_text()
-
-    def test_done_item_header_struck(self, recording_console):
-        work = TaskliList(name="work")
-        add_item(work, "done deal")
-        work.get_item("1").mark_done()
-
-        render_item_details(work, work.items[0])
-
-        lines = recording_console.export_text(styles=True).splitlines()
-        header_line = next(line for line in lines if "done deal" in line)
-        assert "\x1b[1;9m" in header_line

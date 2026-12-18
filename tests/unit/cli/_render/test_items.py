@@ -63,53 +63,14 @@ class TestRenderItems:
         assert "1.1.1" in grandchild_line
         assert grandchild_line.index("gamma") > child_line.index("beta")
 
-    def test_done_item_text_dim_and_strike(self, recording_console):
-        todo = TaskliList(name="chores")
-        add_item(todo, "wash up")
-        todo.get_item("1").mark_done()
-
-        render_items("chores", todo.items)
-
-        lines = recording_console.export_text(styles=True).splitlines()
-        text_line = next(line for line in lines if "wash up" in line)
-        assert "\x1b[2;9mwash up" in text_line
-
-    def test_marker_colored_by_status(self, recording_console):
-        todo = TaskliList(name="chores")
-        add_item(todo, "aa")
-        add_item(todo, "bb")
-        todo.get_item("2").mark_in_progress()
-
-        render_items("chores", todo.items)
-
-        text = recording_console.export_text(styles=True)
-        assert "☐" in text
-        in_progress_line = next(
-            line for line in text.splitlines() if "bb" in line
-        )
-        assert "\x1b[38;2;0;217;255m■" in in_progress_line
-
-    def test_child_branch_glyphs(self, recording_console):
-        todo = TaskliList(name="chores")
-        add_item(todo, "root")
-        add_subtask(todo, "1", "first")
-        add_subtask(todo, "1", "last")
-
-        render_items("chores", todo.items)
-
-        lines = recording_console.export_text(styles=True).splitlines()
-        assert "├──" in next(line for line in lines if "first" in line)
-        assert "└──" in next(line for line in lines if "last" in line)
-
-    def test_styled_cell_padding_not_colored(self, recording_console):
+    def test_row_shows_the_priority_value(self, capsys):
         todo = TaskliList(name="chores")
         add_item(todo, "wash up", priority=Priority.HIGH)
 
         render_items("chores", todo.items)
 
-        lines = recording_console.export_text(styles=True).splitlines()
-        row = next(line for line in lines if "high" in line)
-        assert "\x1b[31mhigh\x1b[0m" in row
+        lines = capsys.readouterr().out.splitlines()
+        assert "high" in next(line for line in lines if "wash up" in line)
 
     def test_description_shows_pilcrow(self, capsys):
         todo = TaskliList(name="chores")
@@ -169,15 +130,6 @@ class TestRenderItems:
         out = capsys.readouterr().out
         assert "wash up ¶ ↻ (starts 2026-12-20)" in out
 
-    def test_repeat_marker_dim(self, recording_console):
-        todo = TaskliList(name="chores")
-        add_item(todo, "wash up", recurrence="week")
-
-        render_items("chores", todo.items)
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[2m ↻" in out
-
     def test_planned_item_shows_start_after_pilcrow(self, capsys, monkeypatch):
         freeze_today(monkeypatch, date(2026, 12, 13))
         todo = TaskliList(name="chores")
@@ -191,16 +143,6 @@ class TestRenderItems:
         render_items("chores", todo.items)
 
         assert "wash up ¶ (starts 2026-12-20)" in capsys.readouterr().out
-
-    def test_start_suffix_dim(self, recording_console, monkeypatch):
-        freeze_today(monkeypatch, date(2026, 12, 13))
-        todo = TaskliList(name="chores")
-        add_item(todo, "wash up", start_date=datetime(2026, 12, 20))
-
-        render_items("chores", todo.items)
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[2m (starts 2026-12-20)" in out
 
     def test_started_item_omits_start(self, capsys, monkeypatch):
         freeze_today(monkeypatch, date(2026, 12, 13))

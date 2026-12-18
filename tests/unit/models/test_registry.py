@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import datetime
 
 import pytest
 
@@ -12,7 +12,7 @@ from taskli.models.registry import (
     renderable,
     sortable,
 )
-from utils import add_item, freeze_today
+from utils import add_item
 
 
 class TestAttributes:
@@ -133,23 +133,6 @@ class TestRenderFacets:
     def test_render_format_absent_for_nonrendered(self, name):
         assert ATTRIBUTES[name].render_format is None
 
-    @pytest.mark.parametrize(
-        ("priority", "color"),
-        [
-            (Priority.LOW, "green"),
-            (Priority.MEDIUM, "yellow"),
-            (Priority.HIGH, "red"),
-        ],
-        ids=["low", "medium", "high"],
-    )
-    def test_priority_render_style(self, priority, color):
-        todo = TaskliList(name="t")
-        item = add_item(todo, "x", priority=priority)
-        style = ATTRIBUTES["priority"].render_style
-        assert style
-
-        assert style(item) == color
-
     def test_due_date_render_format(self):
         todo = TaskliList(name="t")
         dated = add_item(todo, "x", due_date=datetime(2020, 2, 1, 13, 30))
@@ -159,34 +142,6 @@ class TestRenderFacets:
 
         assert fmt(dated) == "2020-02-01"
         assert fmt(undated) == ""
-
-    @pytest.mark.parametrize(
-        ("due_date", "expected"),
-        [
-            (datetime(2020, 6, 14), "red"),
-            (datetime(2020, 6, 15), "yellow"),
-            (datetime(2020, 6, 16), None),
-            (None, None),
-        ],
-        ids=["overdue", "due-today", "future", "no-due-date"],
-    )
-    def test_due_date_render_style(self, monkeypatch, due_date, expected):
-        freeze_today(monkeypatch, date(2020, 6, 15))
-        todo = TaskliList(name="t")
-        item = add_item(todo, "x", due_date=due_date)
-        style = ATTRIBUTES["due_date"].render_style
-        assert style
-
-        assert style(item) == expected
-
-    def test_due_date_render_style_none_when_done(self):
-        todo = TaskliList(name="t")
-        item = add_item(todo, "x", due_date=datetime(2000, 1, 1))
-        item.mark_done()
-        style = ATTRIBUTES["due_date"].render_style
-        assert style
-
-        assert style(item) is None
 
     def test_start_date_render_format(self):
         todo = TaskliList(name="t")
@@ -209,23 +164,6 @@ class TestRenderFacets:
         assert fmt(weekly) == "every week"
         assert fmt(spaced) == "every 3 days"
         assert fmt(plain) == ""
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "id",
-            "status",
-            "text",
-            "description",
-            "tags",
-            "start_date",
-            "recurrence",
-            "created_at",
-            "color",
-        ],
-    )
-    def test_render_style_absent(self, name):
-        assert ATTRIBUTES[name].render_style is None
 
 
 class TestAccessors:

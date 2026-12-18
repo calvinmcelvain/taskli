@@ -29,12 +29,6 @@ class TestRenderReminder:
         assert captured.out == ""
         assert "1 overdue" in captured.err
 
-    def test_bold_yellow_prefix(self, recording_err_console):
-        render_reminder(1, 0)
-
-        out = recording_err_console.export_text(styles=True)
-        assert "\x1b[1;33m" in out
-
 
 class TestRenderHidden:
     def test_singular(self, capsys):
@@ -49,20 +43,13 @@ class TestRenderHidden:
         out = capsys.readouterr().out
         assert out == "2 planned tasks hidden (--planned shows them).\n"
 
-    def test_dim(self, recording_console):
-        render_hidden(1)
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[2m1 planned task hidden" in out
-
 
 class TestRenderError:
-    def test_bold_red_prefix(self, recording_err_console):
+    def test_prefix(self, recording_err_console):
         render_error("boom")
 
         out = recording_err_console.export_text(styles=True)
         assert "error:" in out
-        assert "\x1b[1;31m" in out
 
 
 class TestRenderChange:
@@ -70,12 +57,6 @@ class TestRenderChange:
         render_change("done", "2.1", "Write report", "work")
 
         assert capsys.readouterr().out == "✓ done #2.1 Write report (work)\n"
-
-    def test_hash_styled_with_id(self, recording_console):
-        render_change("done", "142", "Write report", "work")
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[36m#142\x1b[0m" in out
 
     def test_long_title_cut(self, capsys):
         render_change("done", "16", "a" * 46, "work")
@@ -90,16 +71,6 @@ class TestRenderChange:
 
 
 class TestRenderChangeNotes:
-    def test_one_note_is_last_branch(self, capsys):
-        render_change(
-            "done", "1", "water", "home", ("next due 2026-12-21 as #2",)
-        )
-
-        assert capsys.readouterr().out.splitlines() == [
-            "✓ done #1 water (home)",
-            "└── next due 2026-12-21 as #2",
-        ]
-
     def test_several_notes_end_with_last_branch(self, capsys):
         render_change("done", "1", "water", "home", ("a", "b", "c"))
 
@@ -108,12 +79,6 @@ class TestRenderChangeNotes:
             "├── b",
             "└── c",
         ]
-
-    def test_connector_is_dim(self, recording_console):
-        render_change("done", "1", "water", "home", ("a",))
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[2m└── \x1b[0m" in out
 
     def test_bracket_note_printed_verbatim(self, capsys):
         render_change("updated", "1", "x", "work[1]", ("from '[bold]a'",))

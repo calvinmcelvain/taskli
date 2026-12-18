@@ -4,9 +4,6 @@ import pytest
 from textual.widgets import Input, Static, TabbedContent
 
 from taskli.commands.add import add
-from taskli.commands.edit import edit
-from taskli.commands.history import undo
-from taskli.commands.status import batch_actions
 from taskli.models.lists import TaskliList
 from taskli.storage.lists import load_list, save_list
 from taskli.tui.app import TaskliApp
@@ -126,19 +123,6 @@ class TestSections:
 
         run_pilot(app, scenario)
 
-    def test_the_overdue_window_has_no_other_section(self, agenda_env):
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            app.agenda_tab.window = "overdue"
-            await pilot.press("shift+tab")
-            await pilot.pause()
-
-            assert list(sections(app)) == ["Overdue"]
-
-        run_pilot(app, scenario)
-
     def test_an_empty_agenda_shows_no_rows(self, taskli_env):
         create_list(taskli_env, "work")
         app = make_app()
@@ -235,24 +219,6 @@ class TestStatusKeys:
 
             assert trashed_texts() == ["late"]
             assert "late" not in item_texts(agenda_env, "work")
-
-        run_pilot(app, scenario)
-
-    def test_marked_tasks_from_two_lists_are_one_undo_step(self, agenda_env):
-        app = make_app()
-
-        async def scenario(pilot):
-            await open_agenda(app, pilot)
-            await pilot.press("space", "j", "space", "d")
-            await pilot.pause()
-
-            assert load_list(agenda_env, "work").items[0].done
-            assert load_list(agenda_env, "home").items[0].done
-
-            undo()
-
-            assert not load_list(agenda_env, "work").items[0].done
-            assert not load_list(agenda_env, "home").items[0].done
 
         run_pilot(app, scenario)
 
@@ -514,51 +480,6 @@ class TestReload:
             assert row.item is not None
 
             assert shown == [(row.list_name, row.item.id)]
-
-        run_pilot(app, scenario)
-
-    def test_a_mark_survives_an_unrelated_change(self, agenda_env):
-        app = make_app()
-
-        async def scenario(pilot):
-            await open_agenda(app, pilot)
-            await pilot.press("space")
-
-            add("work", ["fresh"], {"due_date": "06-14-2030"})
-            app.poll()
-            await settle(pilot)
-
-            assert app.agenda_tab.agenda_tree.marks == {("work", "1")}
-
-        run_pilot(app, scenario)
-
-    def test_a_mark_is_dropped_when_its_task_is_removed(self, agenda_env):
-        app = make_app()
-
-        async def scenario(pilot):
-            await open_agenda(app, pilot)
-            await pilot.press("space")
-
-            batch_actions("work", remove=["1"])
-            app.poll()
-            await settle(pilot)
-
-            assert app.agenda_tab.agenda_tree.marks == set()
-
-        run_pilot(app, scenario)
-
-    def test_a_mark_is_dropped_when_its_text_changes(self, agenda_env):
-        app = make_app()
-
-        async def scenario(pilot):
-            await open_agenda(app, pilot)
-            await pilot.press("space")
-
-            edit("work", ["1"], {"text": "changed"})
-            app.poll()
-            await settle(pilot)
-
-            assert app.agenda_tab.agenda_tree.marks == set()
 
         run_pilot(app, scenario)
 

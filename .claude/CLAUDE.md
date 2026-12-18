@@ -136,6 +136,10 @@ Tests:
 - A subfolder of `tests/unit/` needs an `__init__.py`, because file names repeat
   across folders (`storage/test_trash.py` and `models/test_trash.py`).
 - Use the `taskli_env` fixture for anything that touches storage.
+- Test each rule once, at the lowest level that has it. CLI and Pilot tests
+  cover wiring, exit codes, and output, not the rule again.
+- Don't assert on box borders, tree connectors, colors, styles, or pane sizes.
+- pytest runs in parallel (`-n=auto`); pass `-n0` to debug one test.
 - CLI tests call `taskli.cli.main(argv)` and assert on the return code and
   `capsys`. The `after_change_list` fixture gives the list-style output.
 - `tests/unit/tui/` is split by behavior (tabs, keys, forms, stale items), not

@@ -25,12 +25,11 @@ class TestBuildViews:
         names = [cell.plain for cell in result.columns[0].cells]
         assert names == ["abe", "zed"]
 
-    def test_empty_is_a_dim_text(self):
+    def test_empty_is_a_text(self):
         result = build_views({})
 
         assert isinstance(result, Text)
         assert result.plain == "no saved views."
-        assert result.style == "dim"
 
 
 class TestRenderViews:
@@ -40,9 +39,3 @@ class TestRenderViews:
         out = capsys.readouterr().out
         assert "focus" in out
         assert "work -p high" in out
-
-    def test_empty_message_is_dim(self, recording_console):
-        render_views({})
-
-        out = recording_console.export_text(styles=True)
-        assert "\x1b[2mno saved views." in out

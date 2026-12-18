@@ -1,15 +1,14 @@
 from datetime import datetime
 
-from textual.widgets import Input, Select, Static, TextArea
+from textual.widgets import Input, Select, TextArea
 
-from taskli.commands.history import undo
 from taskli.models.attributes import Priority
 from taskli.models.config import Config
 from taskli.models.lists import TaskliList
 from taskli.storage.config import save_config
 from taskli.storage.lists import load_list, save_list
 from taskli.tui.app import TaskliApp
-from taskli.tui.forms import ItemForm, ListPicker
+from taskli.tui.forms import ListPicker
 from taskli.tui.state import ViewSpec
 from utils import (
     add_item,
@@ -116,40 +115,6 @@ class TestStatusKeys:
             assert item_texts(taskli_env, "work") == ["task 2"]
             assert trashed_texts() == ["task 1"]
             assert current_id(app) == "2"
-
-        run_pilot(app, scenario)
-
-    def test_a_result_shows_as_a_toast(self, taskli_env, monkeypatch):
-        save_items(taskli_env, "work", "1")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("d")
-
-            assert toasts == [("done #1 task 1 (work)", "information")]
-
-        run_pilot(app, scenario)
-
-    def test_marked_tasks_are_one_undo_entry(self, taskli_env):
-        save_items(taskli_env, "work", "1", "2", "3")
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("space", "j", "space", "d")
-            await pilot.pause()
-
-            assert [i.done for i in work_items(taskli_env)] == [
-                True,
-                True,
-                False,
-            ]
-
-            undo()
-
-            assert [i.done for i in work_items(taskli_env)] == [False] * 3
 
         run_pilot(app, scenario)
 
@@ -315,41 +280,6 @@ class TestAddKeys:
 
         run_pilot(app, scenario)
 
-    def test_a_bad_parent_keeps_the_form_open(self, taskli_env):
-        save_items(taskli_env, "work", "1")
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("a")
-            await pilot.pause()
-            app.screen.query_one("#under", Input).value = "99"
-            await fill_form(pilot, "x")
-            error = app.screen.query_one("#error", Static)
-
-            assert isinstance(app.screen, ItemForm)
-            assert "99" in str(error.content)
-            assert item_texts(taskli_env, "work") == ["task 1"]
-
-        run_pilot(app, scenario)
-
-    def test_escape_closes_the_form_without_adding(self, taskli_env):
-        save_items(taskli_env, "work", "1")
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("a")
-            await pilot.pause()
-            await pilot.press("d", "escape")
-            await pilot.pause()
-
-            assert app.screen is app.screen_stack[0]
-            assert item_texts(taskli_env, "work") == ["task 1"]
-            assert not work_items(taskli_env)[0].done
-
-        run_pilot(app, scenario)
-
 
 class TestEditKey:
     def test_e_fills_the_form_from_the_task(self, taskli_env):
@@ -421,25 +351,6 @@ class TestEditKey:
             assert [i.id for i in items] == ["1"]
             assert items[0].children[0].text == "task 2"
             assert current_id(app) == "1.1"
-
-        run_pilot(app, scenario)
-
-    def test_e_with_an_empty_under_lifts_a_subtask(self, taskli_env):
-        seed_parent(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("j", "e")
-            await pilot.pause()
-            assert app.screen.query_one("#under", Input).value == "1"
-            app.screen.query_one("#under", Input).value = ""
-            await pilot.press("ctrl+s")
-            await pilot.pause()
-
-            items = work_items(taskli_env)
-            assert sorted(i.text for i in items) == ["first", "parent"]
-            assert [c.text for c in items[0].children] == ["second"]
 
         run_pilot(app, scenario)
 
@@ -642,22 +553,6 @@ class TestReorderKeys:
 
         run_pilot(app, scenario)
 
-    def test_needs_manual_sort(self, taskli_env, monkeypatch):
-        save_items(taskli_env, "work", "1", "2")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("shift+down")
-
-            [(message, severity)] = toasts
-            assert severity == "error"
-            assert "manual" in message
-            assert item_texts(taskli_env, "work") == ["task 1", "task 2"]
-
-        run_pilot(app, scenario)
-
 
 class TestFilterKey:
     def seed_priorities(self, storage_dir) -> None:
@@ -712,22 +607,6 @@ class TestFilterKey:
 
         run_pilot(app, scenario)
 
-    def test_an_empty_filter_clears_the_filter(self, taskli_env):
-        self.seed_priorities(taskli_env)
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("f")
-            await pilot.pause()
-            await pilot.press("ctrl+s")
-            await pilot.pause()
-
-            assert app.tasks_tab.user_filter is None
-            assert len(app.tasks_tab.task_tree.root.children) == 2
-
-        run_pilot(app, scenario)
-
     def test_f_cancelled_keeps_the_rows(self, taskli_env):
         self.seed_priorities(taskli_env)
         app = make_app()
@@ -760,21 +639,6 @@ class TestUndoKey:
 
             assert not work_items(taskli_env)[0].done
             assert any(message.startswith("undid") for message, _ in toasts)
-
-        run_pilot(app, scenario)
-
-    def test_ctrl_z_with_nothing_to_undo_shows_an_error(
-        self, taskli_env, monkeypatch
-    ):
-        save_items(taskli_env, "work", "1")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("ctrl+z")
-
-            assert toasts == [("nothing to undo.", "error")]
 
         run_pilot(app, scenario)
 

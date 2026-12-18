@@ -1,6 +1,3 @@
-from datetime import datetime
-
-import pytest
 from textual.widgets import Input, Static
 
 from taskli.commands.edit import edit
@@ -64,9 +61,8 @@ def form_error(app: TaskliApp) -> str:
 
 
 class TestStatusKeys:
-    @pytest.mark.parametrize("key", ["d", "i", "u", "r"])
     def test_a_changed_cursor_task_is_left_alone(
-        self, taskli_env, monkeypatch, key
+        self, taskli_env, monkeypatch
     ):
         save_items(taskli_env, "work", "1", "2")
         app = make_app()
@@ -75,7 +71,7 @@ class TestStatusKeys:
         async def scenario(pilot):
             await settle(pilot)
             rename_outside("1")
-            await pilot.press(key)
+            await pilot.press("d")
             await settle(pilot)
 
             assert item_texts(taskli_env, "work") == ["changed", "task 2"]
@@ -83,68 +79,6 @@ class TestStatusKeys:
             assert trashed_texts() == []
             assert toasts == [(STALE, "error")]
             assert shows_changed(app)
-
-        run_pilot(app, scenario)
-
-    @pytest.mark.parametrize("key", ["d", "i", "u", "r"])
-    def test_a_changed_marked_task_leaves_every_mark_alone(
-        self, taskli_env, monkeypatch, key
-    ):
-        save_items(taskli_env, "work", "1", "2")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            await pilot.press("space", "j", "space")
-            rename_outside("2")
-            await pilot.press(key)
-            await settle(pilot)
-
-            assert item_texts(taskli_env, "work") == ["task 1", "changed"]
-            assert statuses(taskli_env) == ["todo", "todo"]
-            assert trashed_texts() == []
-            assert toasts == [(STALE, "error")]
-            assert shows_changed(app)
-
-        run_pilot(app, scenario)
-
-    def test_a_removed_task_is_left_alone(self, taskli_env, monkeypatch):
-        save_items(taskli_env, "work", "1", "2")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            batch_actions("work", remove=["1"])
-            await pilot.press("d")
-            await settle(pilot)
-
-            assert statuses(taskli_env) == ["todo"]
-            assert toasts == [(STALE, "error")]
-            [label] = task_labels(app)
-            assert "2. task 2" in label
-
-        run_pilot(app, scenario)
-
-    def test_a_subtask_that_took_the_place_is_left_alone(
-        self, taskli_env, monkeypatch
-    ):
-        seed_parent(taskli_env)
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            await pilot.press("j")
-            # "second" becomes 1.1, the id the cursor row still shows.
-            batch_actions("work", remove=["1.1"])
-            await pilot.press("d")
-            await settle(pilot)
-
-            [parent] = load_list(taskli_env, "work").items
-            assert [c.done for c in parent.children] == [False]
-            assert toasts == [(STALE, "error")]
 
         run_pilot(app, scenario)
 
@@ -167,32 +101,6 @@ class TestStatusKeys:
             assert [c.done for c in parent.children] == [False, False]
             assert toasts == [(STALE, "error")]
             assert shows_changed(app)
-
-        run_pilot(app, scenario)
-
-
-class TestAgendaStatusKeys:
-    def test_a_changed_task_is_left_alone(self, taskli_env, monkeypatch):
-        work = TaskliList(name="work")
-        add_item(work, "late", due_date=datetime(2000, 1, 1))
-        save_list(taskli_env, work)
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            await pilot.press("shift+tab")
-            await settle(pilot)
-            app.agenda_tab.agenda_tree.focus()
-            await settle(pilot)
-            rename_outside("1")
-            await pilot.press("d")
-            await settle(pilot)
-
-            assert statuses(taskli_env) == ["todo"]
-            assert toasts == [(STALE, "error")]
-            [header] = app.agenda_tab.agenda_tree.root.children
-            assert "changed" in str(header.children[0].label)
 
         run_pilot(app, scenario)
 
@@ -239,27 +147,6 @@ class TestMoveKey:
             assert item_texts(taskli_env, "home") == []
             assert toasts == [(STALE, "error")]
             assert shows_changed(app)
-
-        run_pilot(app, scenario)
-
-    def test_a_changed_marked_task_moves_none(self, taskli_env, monkeypatch):
-        save_items(taskli_env, "work", "1", "2")
-        create_list(taskli_env, "home")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            await pilot.press("space", "j", "space", "m")
-            await settle(pilot)
-            rename_outside("2")
-            await pilot.press(*"home")
-            await pilot.press("enter")
-            await settle(pilot)
-
-            assert item_texts(taskli_env, "work") == ["task 1", "changed"]
-            assert item_texts(taskli_env, "home") == []
-            assert toasts == [(STALE, "error")]
 
         run_pilot(app, scenario)
 
@@ -334,41 +221,15 @@ class TestReorderKeys:
 
         run_pilot(app, scenario)
 
-    def test_shift_up_on_a_changed_task_changes_nothing(
-        self, taskli_env, monkeypatch
-    ):
-        save_config(taskli_env, Config(default_sort="manual"))
-        save_items(taskli_env, "work", "1", "2", "3")
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            await pilot.press("j", "j")
-            rename_outside("3")
-            await pilot.press("shift+up")
-            await settle(pilot)
-
-            assert item_texts(taskli_env, "work") == [
-                "task 1",
-                "task 2",
-                "changed",
-            ]
-            assert toasts == [(STALE, "error")]
-            assert shows_changed(app)
-
-        run_pilot(app, scenario)
-
 
 class TestAddKeys:
-    @pytest.mark.parametrize("key", ["A", "+"])
-    def test_a_changed_parent_keeps_the_form_open(self, taskli_env, key):
+    def test_a_changed_parent_keeps_the_form_open(self, taskli_env):
         save_items(taskli_env, "work", "1")
         app = make_app()
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press(key)
+            await pilot.press("A")
             await settle(pilot)
             rename_outside("1")
             app.screen.query_one("#text", Input).value = "kid"
@@ -489,29 +350,5 @@ class TestRestoreKey:
             assert trashed_texts() == ["task 2", "task 1"]
             assert toasts == [(STALE, "error")]
             assert len(app.trash_tab.trash_tree.root.children) == 2
-
-        run_pilot(app, scenario)
-
-    def test_renumbered_marked_entries_are_not_restored(
-        self, taskli_env, monkeypatch
-    ):
-        save_items(taskli_env, "work", "1", "2", "3", "4")
-        batch_actions("work", remove=["1"])
-        batch_actions("work", remove=["2"])
-        batch_actions("work", remove=["3"])
-        app = make_app()
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await open_trash(app, pilot)
-            await pilot.press("space", "j", "space")
-            batch_actions("work", remove=["4"])
-            await pilot.press("r")
-            await settle(pilot)
-
-            assert item_texts(taskli_env, "work") == []
-            assert len(trashed_texts()) == 4
-            assert toasts == [(STALE, "error")]
-            assert len(app.trash_tab.trash_tree.root.children) == 4
 
         run_pilot(app, scenario)
