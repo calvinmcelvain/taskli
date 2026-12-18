@@ -105,10 +105,25 @@ class TestKeys:
             await pilot.pause()
 
             await pilot.press("z")
-            assert app.screen.maximized is app.tasks_tab.task_tree
+            assert app.screen.maximized is app.tasks_tab.tree_pane
+            assert app.tasks_tab.task_tree.has_focus
 
             await pilot.press("z")
             assert app.screen.maximized is None
+
+        run_pilot(app, scenario)
+
+    def test_z_zooms_a_pane_without_a_header_as_itself(self, taskli_env):
+        seed_work(taskli_env)
+        app = TaskliApp("work", resolve)
+
+        async def scenario(pilot):
+            await pilot.pause()
+            app.tasks_tab.details.focus()
+            await settle(pilot)
+
+            await pilot.press("z")
+            assert app.screen.maximized is app.tasks_tab.details
 
         run_pilot(app, scenario)
 
@@ -237,14 +252,14 @@ class TestPoll:
             await settle(pilot)
             tree = app.tasks_tab.task_tree
 
-            assert len(tree.root.children) == 2
+            assert len(tree.root.children) == 3
 
             app.pop_screen()
             await settle(pilot)
             app.poll()
             await settle(pilot)
 
-            assert len(tree.root.children) == 3
+            assert len(tree.root.children) == 4
 
         run_pilot(app, scenario)
 
@@ -391,12 +406,12 @@ class TestReloadVisible:
             app.poll()
             await settle(pilot)
 
-            assert len(tree.root.children) == 2
+            assert len(tree.root.children) == 3
 
             app.action_show_tab("tasks")
             await settle(pilot)
 
-            assert len(tree.root.children) == 3
+            assert len(tree.root.children) == 4
 
         run_pilot(app, scenario)
 
@@ -492,7 +507,7 @@ class TestRunCommand:
             assert toasts == [
                 ("that item changed; the view was reloaded", "error")
             ]
-            assert len(app.tasks_tab.task_tree.root.children) == 3
+            assert len(app.tasks_tab.task_tree.root.children) == 4
 
         run_pilot(app, scenario)
 
@@ -514,7 +529,7 @@ class TestRunCommand:
             await pilot.pause()
 
             assert toasts == [("gone", "error")]
-            assert len(app.tasks_tab.task_tree.root.children) == 2
+            assert len(app.tasks_tab.task_tree.root.children) == 3
 
         run_pilot(app, scenario)
 

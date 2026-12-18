@@ -59,8 +59,8 @@ class Details(VerticalScroll, can_focus=True):
         with Horizontal(classes="columns"):
             yield self._fields
             with Vertical():
-                yield self._subtasks
                 yield self._description
+                yield self._subtasks
 
     def on_mount(self) -> None:
         self._refresh_body()
@@ -155,6 +155,8 @@ class Details(VerticalScroll, can_focus=True):
         if not self.is_mounted:
             return
         item = self._item
+        # an empty Static still takes a line, so hide it instead.
+        self._description.display = bool(item and item.description)
         if item is None:
             self._fields.update(Content.styled("no task selected", "dim"))
             self._subtasks.update(Content(""))
@@ -223,8 +225,12 @@ class Details(VerticalScroll, can_focus=True):
         # the heading is the first row.
         row = self._index + 1
 
-        # the subtasks are at the top of their column, so they start at 0.
-        return sum(heights[:row]), heights[row]
+        # the description sits above the subtasks and wraps to the same width.
+        above = 0
+        if item.description:
+            above = len(self._description_lines(item).wrap(width))
+
+        return above + sum(heights[:row]), heights[row]
 
     def _show_cursor_row(self) -> None:
         if self._item is None:

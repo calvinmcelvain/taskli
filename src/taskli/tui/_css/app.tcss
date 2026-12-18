@@ -76,8 +76,7 @@ TrashTab {
 }
 
 /* Panes */
-Sidebar, TaskTree, TrashTree, Details {
-    padding: 0 1;
+Sidebar, TreePane, Details {
     border: none;
     border-top: panel $title-bar;
     border-bottom: blank $foreground 60%;
@@ -86,10 +85,13 @@ Sidebar, TaskTree, TrashTree, Details {
     border-subtitle-color: $foreground 60%;
     background-tint: transparent;
 }
-Sidebar:focus, TaskTree:focus, TrashTree:focus, Details:focus {
+Sidebar:focus, TreePane:focus-within, Details:focus {
     border-top: panel $accent;
     border-title-color: $background;
     background-tint: transparent;
+}
+Sidebar, Details {
+    padding: 0 1;
 }
 
 /* Sidebar */
@@ -109,12 +111,31 @@ Sidebar:focus > .tree--cursor {
     text-style: bold;
 }
 
-/* Task tree */
-TaskTree, TrashTree {
+/* Task tree: its pane holds the border, over a fixed header row */
+TreePane {
     width: 1fr;
     height: 1fr;
     background: $pane-tree;
+}
+/* right padding also covers the tree's scrollbar column */
+TreePane > .tree-header {
+    height: 1;
+    padding: 0 2 0 1;
+    color: $foreground 60%;
+    text-style: bold;
+}
+TaskTree, TrashTree {
+    width: 1fr;
+    height: 1fr;
+    padding: 0 1;
+    border: none;
+    background: $pane-tree;
+    background-tint: transparent;
     scrollbar-size-vertical: 1;
+    scrollbar-gutter: stable;
+}
+TaskTree:focus, TrashTree:focus {
+    background-tint: transparent;
 }
 TaskTree > .option-list--option-highlighted,
 TrashTree > .option-list--option-highlighted {
@@ -152,13 +173,14 @@ Details .columns > Vertical {
 }
 
 /* each tab's panes light up in the tab's own color */
-TasksTab Sidebar:focus, TasksTab TaskTree:focus, TasksTab Details:focus {
+TasksTab Sidebar:focus, TasksTab TreePane:focus-within,
+TasksTab Details:focus {
     border-top: panel $tab-tasks;
 }
-AgendaTab TaskTree:focus, AgendaTab Details:focus {
+AgendaTab TreePane:focus-within, AgendaTab Details:focus {
     border-top: panel $tab-agenda;
 }
-TrashTab TrashTree:focus, TrashTab Details:focus {
+TrashTab TreePane:focus-within, TrashTab Details:focus {
     border-top: panel $tab-trash;
 }
 

@@ -1,5 +1,6 @@
 from datetime import datetime
 
+import pytest
 from textual.widgets import Input, Select, TextArea
 
 from taskli.models.attributes import Priority
@@ -8,7 +9,7 @@ from taskli.models.lists import TaskliList
 from taskli.storage.config import save_config
 from taskli.storage.lists import load_list, save_list
 from taskli.tui.app import TaskliApp
-from taskli.tui.forms import ListPicker
+from taskli.tui.forms import ItemForm, ListPicker
 from taskli.tui.state import ViewSpec
 from utils import (
     add_item,
@@ -42,6 +43,10 @@ def use_manual_sort(storage_dir) -> None:
 
 def work_items(storage_dir):
     return load_list(storage_dir, "work").items
+
+
+def statuses(storage_dir) -> list[str]:
+    return [item.status.label for item in work_items(storage_dir)]
 
 
 def current_id(app: TaskliApp) -> str:
@@ -115,6 +120,37 @@ class TestStatusKeys:
             assert item_texts(taskli_env, "work") == ["task 2"]
             assert trashed_texts() == ["task 1"]
             assert current_id(app) == "2"
+
+        run_pilot(app, scenario)
+
+    def test_r_on_the_last_task_moves_up_past_the_add_row(self, taskli_env):
+        save_items(taskli_env, "work", "1", "2")
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("j", "r")
+            await settle(pilot)
+
+            assert item_texts(taskli_env, "work") == ["task 1"]
+            assert current_id(app) == "1"
+
+        run_pilot(app, scenario)
+
+    def test_r_on_the_only_task_leaves_the_cursor_on_the_add_row(
+        self, taskli_env
+    ):
+        save_items(taskli_env, "work", "1")
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("r")
+            await settle(pilot)
+
+            row = app.tasks_tab.task_tree.cursor_row()
+            assert row is not None
+            assert row.add_under == ""
 
         run_pilot(app, scenario)
 
@@ -223,7 +259,7 @@ class TestAddKeys:
 
         async def scenario(pilot):
             await pilot.pause()
-            await pilot.press("j", "a")
+            await pilot.press("j", "j", "a")
             await fill_form(pilot, "agenda")
 
             assert item_texts(taskli_env, "work.meetings") == [
@@ -246,37 +282,78 @@ class TestAddKeys:
 
         run_pilot(app, scenario)
 
-    def test_capital_a_adds_a_subtask_under_the_cursor(self, taskli_env):
+    @pytest.mark.parametrize("key", ["enter", "a"])
+    def test_the_add_subtask_row_adds_under_its_task(self, taskli_env, key):
+        seed_parent(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("j", "j", "j", key)
+            await settle(pilot)
+
+            assert app.screen.query_one("#under", Input).value == "1"
+
+            await fill_form(pilot, "third")
+
+            children = work_items(taskli_env)[0].children
+            assert [c.text for c in children] == ["first", "second", "third"]
+            assert current_id(app) == "1.3"
+
+        run_pilot(app, scenario)
+
+    def test_the_add_task_row_ignores_the_cursor_position(self, taskli_env):
+        use_manual_sort(taskli_env)
         save_items(taskli_env, "work", "1", "2")
         app = make_app()
 
         async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("A")
-            await pilot.pause()
+            await settle(pilot)
+            await pilot.press("j", "j", "enter")
+            await settle(pilot)
 
-            assert app.screen.query_one("#under", Input).value == "1"
+            assert app.screen.query_one("#under", Input).value == ""
 
-            await fill_form(pilot, "kid")
+            await fill_form(pilot, "last")
 
-            parent = work_items(taskli_env)[0]
-            assert [c.text for c in parent.children] == ["kid"]
-            assert current_id(app) == "1.1"
+            assert item_texts(taskli_env, "work") == [
+                "task 1",
+                "task 2",
+                "last",
+            ]
 
         run_pilot(app, scenario)
 
-    def test_capital_a_without_a_task_shows_a_warning(
-        self, taskli_env, monkeypatch
-    ):
-        create_list(taskli_env, "work")
+    def test_a_click_on_an_add_row_opens_the_form(self, taskli_env):
+        save_items(taskli_env, "work", "1")
         app = make_app()
-        toasts = record_toasts(monkeypatch, app)
 
         async def scenario(pilot):
-            await pilot.pause()
-            await pilot.press("A")
+            await settle(pilot)
 
-            assert toasts == [("no task selected", "warning")]
+            # the second row.
+            await pilot.click("#task-tree", offset=(8, 1))
+            await settle(pilot)
+
+            assert isinstance(app.screen, ItemForm)
+            assert app.screen.query_one("#under", Input).value == ""
+
+        run_pilot(app, scenario)
+
+    def test_the_task_keys_do_nothing_on_an_add_row(self, taskli_env):
+        save_items(taskli_env, "work", "1")
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("j", "space", "d", "r", "e", "m", ">", "<")
+            await pilot.press("shift+up")
+            await settle(pilot)
+
+            assert app.screen is app.screen_stack[0]
+            assert app.tasks_tab.task_tree.marks == set()
+            assert statuses(taskli_env) == ["todo"]
+            assert trashed_texts() == []
 
         run_pilot(app, scenario)
 
@@ -415,7 +492,7 @@ class TestMoveKey:
             await pilot.pause()
             app.tasks_tab.show(ViewSpec("all"))
             await settle(pilot)
-            await pilot.press("j", "space", "j", "j", "space", "m")
+            await pilot.press("j", "space", "j", "j", "j", "space", "m")
             await settle(pilot)
             await pilot.press(*"archive")
             await pilot.press("enter")
@@ -574,15 +651,16 @@ class TestFilterKey:
             await pilot.press("ctrl+s")
             await settle(pilot)
 
-            assert len(tree.root.children) == 1
+            assert len(tree.root.children) == 2
             assert "alpha" in tree.labels()[0]
-            assert tree.border_subtitle == "filter: priority"
+            pane = app.tasks_tab.tree_pane
+            assert pane.border_subtitle == "filter: priority"
 
             await pilot.press("escape")
             await settle(pilot)
 
-            assert len(tree.root.children) == 2
-            assert tree.border_subtitle == ""
+            assert len(tree.root.children) == 3
+            assert pane.border_subtitle == ""
             assert app.tasks_tab.user_filter is None
 
         run_pilot(app, scenario)
@@ -616,7 +694,7 @@ class TestFilterKey:
             await pilot.press("f", "escape")
             await pilot.pause()
 
-            assert len(app.tasks_tab.task_tree.root.children) == 2
+            assert len(app.tasks_tab.task_tree.root.children) == 3
 
         run_pilot(app, scenario)
 
@@ -644,25 +722,6 @@ class TestUndoKey:
 
 
 class TestDetailsKeys:
-    def test_plus_adds_a_subtask_under_the_displayed_task(self, taskli_env):
-        save_items(taskli_env, "work", "1")
-        app = make_app()
-
-        async def scenario(pilot):
-            await pilot.pause()
-            app.tasks_tab.details.focus()
-            await pilot.press("+")
-            await pilot.pause()
-
-            assert app.screen.query_one("#under", Input).value == "1"
-
-            await fill_form(pilot, "kid")
-
-            children = work_items(taskli_env)[0].children
-            assert [c.text for c in children] == ["kid"]
-
-        run_pilot(app, scenario)
-
     def test_d_marks_the_highlighted_subtask(self, taskli_env):
         seed_parent(taskli_env)
         app = make_app()

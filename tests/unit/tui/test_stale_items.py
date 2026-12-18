@@ -224,12 +224,12 @@ class TestReorderKeys:
 
 class TestAddKeys:
     def test_a_changed_parent_keeps_the_form_open(self, taskli_env):
-        save_items(taskli_env, "work", "1")
+        seed_parent(taskli_env)
         app = make_app()
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("A")
+            await pilot.press("j", "j", "j", "enter")
             await settle(pilot)
             rename_outside("1")
             app.screen.query_one("#text", Input).value = "kid"
@@ -239,7 +239,7 @@ class TestAddKeys:
             assert isinstance(app.screen, ItemForm)
             assert form_error(app) == STALE
             [parent] = load_list(taskli_env, "work").items
-            assert parent.children == []
+            assert [c.text for c in parent.children] == ["first", "second"]
             assert shows_changed(app)
 
         run_pilot(app, scenario)
@@ -310,7 +310,9 @@ class TestAddKeys:
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("A")
+            app.tasks_tab.details.focus()
+            await settle(pilot)
+            await pilot.press("enter")
             await settle(pilot)
             rename_outside("1")
             app.screen.query_one("#under", Input).value = "2"

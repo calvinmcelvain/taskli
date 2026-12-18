@@ -13,6 +13,7 @@ from ..commands.session import display_settings
 from . import actions
 from .details import Details
 from .keys import PaneKeys
+from .outline import TreePane
 from .task_tree import TrashTree
 
 
@@ -29,6 +30,10 @@ class TrashTab(Vertical, PaneKeys):
     @property
     def trash_tree(self) -> TrashTree:
         return self.query_one(TrashTree)
+
+    @property
+    def tree_pane(self) -> TreePane:
+        return self.query_one(TreePane)
 
     @property
     def details(self) -> Details:
@@ -53,14 +58,14 @@ class TrashTab(Vertical, PaneKeys):
             self.trash_tree.clear_marks()
 
     def compose(self) -> ComposeResult:
-        yield TrashTree(id="trash-tree")
+        yield TreePane(TrashTree(id="trash-tree"))
         yield Details(id="trash-details")
 
     def reload(self) -> None:
         """Read the trash again, keeping the cursor on the same row."""
 
         self._delimiter = display_settings().delimiter
-        self.trash_tree.border_title = "Trash"
+        self.tree_pane.border_title = "Trash"
         self.trash_tree.load(
             trash_commands.trash_entries(),
             delimiter=self._delimiter,

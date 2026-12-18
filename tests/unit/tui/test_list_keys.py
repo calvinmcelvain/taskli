@@ -10,7 +10,7 @@ from taskli.storage.config import save_config
 from taskli.storage.lists import list_exists, load_list
 from taskli.tui import actions
 from taskli.tui.app import TaskliApp
-from taskli.tui.forms import ColorPicker, ConfirmDialog, NameForm
+from taskli.tui.forms import ColorPicker, ConfirmDialog, ListMenu, NameForm
 from taskli.tui.sidebar import Target
 from utils import (
     create_list,
@@ -49,6 +49,17 @@ async def open_form(app: TaskliApp, pilot, key: str, screen_type) -> None:
     assert isinstance(app.screen, screen_type)
 
 
+async def choose(
+    app: TaskliApp, pilot, choice: str, screen_type: type
+) -> None:
+    """Pick an entry of the selected list's menu."""
+
+    await open_form(app, pilot, "e", ListMenu)
+    menu = app.screen.query_one("#actions", OptionList)
+    menu.highlighted = menu.get_option_index(choice)
+    await open_form(app, pilot, "enter", screen_type)
+
+
 async def submit_name(app: TaskliApp, pilot, name: str) -> None:
     app.screen.query_one("#name", Input).value = name
     await pilot.press("enter")
@@ -71,7 +82,7 @@ class TestNewList:
             assert app.tasks_tab.sidebar.selected_target() == Target(
                 "list", "garden"
             )
-            assert app.tasks_tab.task_tree.border_title == "garden"
+            assert app.tasks_tab.tree_pane.border_title == "garden"
 
         run_pilot(app, scenario)
 
@@ -123,15 +134,133 @@ class TestNewList:
         run_pilot(app, scenario)
 
 
-class TestRenameList:
-    def test_capital_r_renames_the_selected_list(self, taskli_env):
+class TestNewListRow:
+    def test_is_last_and_there_without_lists(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await pilot.pause()
+            sidebar = app.tasks_tab.sidebar
+            sidebar.load([], [])
+
+            labels = [str(node.label) for node in sidebar.root.children]
+            assert labels == ["+ New list"]
+
+            sidebar.load([("work", None)], ["focus"])
+
+            assert str(sidebar.root.children[-1].label) == "+ New list"
+
+        run_pilot(app, scenario)
+
+    def test_highlighting_it_opens_nothing(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await pilot.pause()
+            app.tasks_tab.sidebar.focus()
+            app.tasks_tab.sidebar.select_target(Target("new", ""))
+            await settle(pilot)
+
+            assert app.screen is app.screen_stack[0]
+            assert app.tasks_tab.tree_pane.border_title == "work"
+
+        run_pilot(app, scenario)
+
+    def test_enter_creates_a_list_and_opens_it(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await pilot.pause()
+            app.tasks_tab.sidebar.focus()
+            app.tasks_tab.sidebar.select_target(Target("new", ""))
+            await pilot.pause()
+
+            await open_form(app, pilot, "enter", NameForm)
+            await submit_name(app, pilot, "garden")
+
+            assert list_exists(taskli_env, "garden")
+            assert app.tasks_tab.tree_pane.border_title == "garden"
+
+        run_pilot(app, scenario)
+
+    def test_a_click_opens_the_form(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+
+            # under the border and the three list rows.
+            await pilot.click("#sidebar", offset=(6, 4))
+            await settle(pilot)
+
+            assert isinstance(app.screen, NameForm)
+
+        run_pilot(app, scenario)
+
+    def test_keeps_the_cursor_across_a_reload(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await pilot.pause()
+            sidebar = app.tasks_tab.sidebar
+            sidebar.select_target(Target("new", ""))
+
+            app.tasks_tab.reload()
+            await pilot.pause()
+
+            assert sidebar.selected_target() == Target("new", "")
+
+        run_pilot(app, scenario)
+
+
+class TestListMenu:
+    def test_escape_does_nothing(self, taskli_env):
         seed_lists(taskli_env)
         app = make_app()
 
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "R", NameForm)
+            await open_form(app, pilot, "e", ListMenu)
+
+            await pilot.press("escape")
+            await settle(pilot)
+
+            assert app.screen is app.screen_stack[0]
+            assert list_exists(taskli_env, "home")
+
+        run_pilot(app, scenario)
+
+    def test_the_sidebar_footer_offers_edit(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await pilot.pause()
+            app.tasks_tab.sidebar.focus()
+            await settle(pilot)
+
+            binding = app.screen.active_bindings["e"].binding
+            assert binding.description == "Edit"
+            assert binding.action == "edit_list"
+
+        run_pilot(app, scenario)
+
+
+class TestRenameList:
+    def test_renames_the_selected_list(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await pilot.pause()
+            await focus_list(app, pilot, "home")
+            await choose(app, pilot, "rename", NameForm)
 
             assert app.screen.query_one("#name", Input).value == "home"
 
@@ -142,7 +271,7 @@ class TestRenameList:
             assert app.tasks_tab.sidebar.selected_target() == Target(
                 "list", "house"
             )
-            assert app.tasks_tab.task_tree.border_title == "house"
+            assert app.tasks_tab.tree_pane.border_title == "house"
 
         run_pilot(app, scenario)
 
@@ -154,7 +283,7 @@ class TestRenameList:
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "work.meetings")
-            await open_form(app, pilot, "R", NameForm)
+            await choose(app, pilot, "rename", NameForm)
 
             assert app.screen.query_one("#name", Input).value == (
                 "work/meetings"
@@ -168,14 +297,14 @@ class TestRenameList:
 
 
 class TestDeleteList:
-    def test_capital_d_deletes_after_a_yes(self, taskli_env):
+    def test_deletes_after_a_yes(self, taskli_env):
         seed_lists(taskli_env)
         app = make_app("home")
 
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "D", ConfirmDialog)
+            await choose(app, pilot, "delete", ConfirmDialog)
 
             message = str(app.screen.query_one("#message", Static).content)
             assert message == "delete list 'home' and all its items?"
@@ -184,7 +313,7 @@ class TestDeleteList:
             await settle(pilot)
 
             assert not list_exists(taskli_env, "home")
-            assert app.tasks_tab.task_tree.border_title == "inbox"
+            assert app.tasks_tab.tree_pane.border_title == "inbox"
             assert app.tasks_tab.sidebar.selected_target() == Target(
                 "list", "inbox"
             )
@@ -206,13 +335,13 @@ class TestDeleteList:
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "D", ConfirmDialog)
+            await choose(app, pilot, "delete", ConfirmDialog)
             await pilot.press("y")
             await settle(pilot)
 
             assert list_exists(taskli_env, "home")
             assert toasts == [("storage is locked.", "error")]
-            assert app.tasks_tab.task_tree.border_title == "home"
+            assert app.tasks_tab.tree_pane.border_title == "home"
             assert app.tasks_tab.sidebar.selected_target() == Target(
                 "list", "home"
             )
@@ -226,7 +355,7 @@ class TestDeleteList:
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "work")
-            await open_form(app, pilot, "D", ConfirmDialog)
+            await choose(app, pilot, "delete", ConfirmDialog)
 
             message = str(app.screen.query_one("#message", Static).content)
             assert "1 sublist(s) (work.meetings)" in message
@@ -246,25 +375,25 @@ class TestDeleteList:
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "D", ConfirmDialog)
+            await choose(app, pilot, "delete", ConfirmDialog)
             await pilot.press("n")
             await pilot.pause()
 
             assert list_exists(taskli_env, "home")
-            assert app.tasks_tab.task_tree.border_title == "home"
+            assert app.tasks_tab.tree_pane.border_title == "home"
 
         run_pilot(app, scenario)
 
 
 class TestColorList:
-    def test_c_sets_the_picked_color(self, taskli_env):
+    def test_sets_the_picked_color(self, taskli_env):
         seed_lists(taskli_env)
         app = make_app()
 
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "c", ColorPicker)
+            await choose(app, pilot, "color", ColorPicker)
             names = [color.name.lower() for color in Color]
             colors = app.screen.query_one("#colors", OptionList)
             colors.highlighted = names.index("red")
@@ -283,7 +412,7 @@ class TestColorList:
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "c", ColorPicker)
+            await choose(app, pilot, "color", ColorPicker)
             names = [color.name.lower() for color in Color]
 
             assert app.screen.query_one("#colors", OptionList).highlighted == (
@@ -299,7 +428,7 @@ class TestColorList:
         async def scenario(pilot):
             await pilot.pause()
             await focus_list(app, pilot, "home")
-            await open_form(app, pilot, "c", ColorPicker)
+            await choose(app, pilot, "color", ColorPicker)
             await pilot.press("escape")
             await pilot.pause()
 
@@ -309,23 +438,23 @@ class TestColorList:
 
 
 class TestOffTarget:
-    @pytest.mark.parametrize("key", ["R", "D", "c"])
-    def test_a_view_row_is_not_a_list(self, taskli_env, monkeypatch, key):
+    @pytest.mark.parametrize(
+        "target", [Target("view", "focus"), Target("new", "")]
+    )
+    def test_only_a_list_row_has_a_menu(self, taskli_env, target):
         seed_lists(taskli_env)
         save_view("focus", "-p high")
         app = make_app()
-        toasts = record_toasts(monkeypatch, app)
 
         async def scenario(pilot):
             await pilot.pause()
             app.tasks_tab.sidebar.focus()
-            app.tasks_tab.sidebar.select_target(Target("view", "focus"))
+            app.tasks_tab.sidebar.select_target(target)
             await pilot.pause()
 
-            await pilot.press(key)
-            await pilot.pause()
+            await pilot.press("e")
+            await settle(pilot)
 
-            assert toasts == [("select a list first", "warning")]
             assert app.screen is app.screen_stack[0]
 
         run_pilot(app, scenario)
@@ -338,7 +467,7 @@ class TestOffTarget:
             await pilot.pause()
             app.tasks_tab.task_tree.focus()
             await pilot.pause()
-            await pilot.press("n", "R", "D", "c")
+            await pilot.press("n")
             await pilot.pause()
 
             assert app.screen is app.screen_stack[0]
@@ -353,7 +482,7 @@ class TestOffTarget:
             await pilot.pause()
             app.tasks_tab.details.focus()
             await pilot.pause()
-            await pilot.press("n", "R", "D", "c")
+            await pilot.press("n")
             await pilot.pause()
 
             assert app.screen is app.screen_stack[0]

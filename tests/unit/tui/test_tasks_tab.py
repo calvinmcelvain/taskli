@@ -23,6 +23,7 @@ from taskli.tui.task_tree import TaskTree
 from utils import (
     add_item,
     add_subtask,
+    cell_texts,
     priority_criterion,
     record_toasts,
     run_pilot,
@@ -79,7 +80,7 @@ class TestLayout:
         async def scenario(pilot):
             await pilot.pause()
 
-            assert app.tasks_tab.task_tree.border_title == "home"
+            assert app.tasks_tab.tree_pane.border_title == "home"
             assert "milk" in texts(app.tasks_tab.task_tree)[0]
 
         run_pilot(app, scenario)
@@ -91,8 +92,8 @@ class TestLayout:
         async def scenario(pilot):
             await pilot.pause()
 
-            assert app.tasks_tab.task_tree.border_title == "inbox"
-            assert texts(app.tasks_tab.task_tree) == []
+            assert app.tasks_tab.tree_pane.border_title == "inbox"
+            assert texts(app.tasks_tab.task_tree) == ["+ Add task"]
 
         run_pilot(app, scenario)
 
@@ -110,7 +111,7 @@ class TestSidebar:
             work = root.children[1]
 
             listed = [name for name in names if "views" not in name]
-            assert listed == ["home", "work", "@focus"]
+            assert listed == ["home", "work", "@focus", "+ New list"]
             assert [str(c.label) for c in work.children] == ["meetings"]
 
         run_pilot(app, scenario)
@@ -164,7 +165,7 @@ class TestListSelection:
 
             assert "alpha" in names[0]
             assert "beta" in names[1]
-            assert names[2] == "work.meetings"
+            assert names[3] == "work.meetings"
             assert "standup" in str(sublist.children[0].label)
 
         run_pilot(app, scenario)
@@ -180,14 +181,14 @@ class TestListSelection:
             )
             await wait_for(
                 pilot,
-                lambda: app.tasks_tab.task_tree.border_title
+                lambda: app.tasks_tab.tree_pane.border_title
                 == "work.meetings",
             )
 
             names = texts(app.tasks_tab.task_tree)
-            assert len(names) == 1
+            assert len(names) == 2
             assert "standup" in names[0]
-            assert app.tasks_tab.task_tree.border_title == "work.meetings"
+            assert app.tasks_tab.tree_pane.border_title == "work.meetings"
 
         run_pilot(app, scenario)
 
@@ -201,10 +202,10 @@ class TestListSelection:
             await pilot.press("k")
             await wait_for(
                 pilot,
-                lambda: app.tasks_tab.task_tree.border_title == "home",
+                lambda: app.tasks_tab.tree_pane.border_title == "home",
             )
 
-            assert app.tasks_tab.task_tree.border_title == "home"
+            assert app.tasks_tab.tree_pane.border_title == "home"
 
         run_pilot(app, scenario)
 
@@ -249,7 +250,7 @@ class TestListSelection:
             await settle(pilot)
 
             assert tab.spec.list_name == "home"
-            assert tab.task_tree.border_title == "home"
+            assert tab.tree_pane.border_title == "home"
 
         run_pilot(app, scenario)
 
@@ -268,8 +269,55 @@ class TestListSelection:
         run_pilot(app, scenario)
 
 
+class TestColumns:
+    def test_each_row_has_its_priority_and_due(self, taskli_env):
+        work = TaskliList(name="work")
+        add_item(work, "alpha", due_date=datetime(2000, 1, 1))
+        add_item(work, "beta", priority=Priority.HIGH).mark_done()
+        save_list(taskli_env, work)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            rows = app.tasks_tab.task_tree.root.children
+
+            assert [cell_texts(row.after) for row in rows] == [
+                ["medium", "2000-01-01"],
+                ["high", ""],
+                [],
+            ]
+
+        run_pilot(app, scenario)
+
+    # with enough rows the tree gets a scrollbar.
+    @pytest.mark.parametrize("count", [1, 60])
+    def test_the_header_lines_up_with_the_rows(self, taskli_env, count):
+        work = TaskliList(name="work")
+        for _ in range(count):
+            add_item(
+                work,
+                "alpha",
+                priority=Priority.HIGH,
+                due_date=datetime(2000, 1, 1),
+            )
+        save_list(taskli_env, work)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            pane = app.tasks_tab.tree_pane
+            header = pane.query_one(".tree-header", Static).render_line(0).text
+            row = app.tasks_tab.task_tree.render_line(0).text
+
+            assert header.index("Task") == 0
+            assert header.index("Priority") == row.index("high")
+            assert header.index("Due") == row.index("2000-01-01")
+
+        run_pilot(app, scenario)
+
+
 class TestItemLabel:
-    def test_shows_flags_priority_due_tags_and_start(self):
+    def test_shows_flags_tags_and_start(self):
         item = add_item(
             TaskliList(name="x"),
             "write",
@@ -283,19 +331,7 @@ class TestItemLabel:
 
         label = item_label(item).plain
 
-        assert label == (
-            "☐ 1. write ¶ ↻ !low 2000-01-01 #a #b (starts 2099-01-01)"
-        )
-
-    def test_a_done_item_keeps_its_due_date(self):
-        item = add_item(
-            TaskliList(name="x"), "write", due_date=datetime(2000, 1, 1)
-        )
-        item.mark_done()
-
-        label = item_label(item)
-
-        assert "2000-01-01" in label.plain
+        assert label == "☐ 1. write ¶ ↻ #a #b (starts 2099-01-01)"
 
     def test_leaves_out_tags_that_do_not_fit(self):
         item = add_item(
@@ -345,7 +381,7 @@ class TestPlanned:
             await pilot.pause()
             footer = app.tasks_tab.query_one("#task-footer", Static)
 
-            assert len(texts(app.tasks_tab.task_tree)) == 1
+            assert len(texts(app.tasks_tab.task_tree)) == 2
             assert "1 hidden" in str(footer.content)
 
         run_pilot(app, scenario)
@@ -397,7 +433,7 @@ class TestSavedViews:
         async def scenario(pilot):
             await opened(pilot)
 
-            assert app.tasks_tab.task_tree.border_title == "home"
+            assert app.tasks_tab.tree_pane.border_title == "home"
             assert "milk" in texts(app.tasks_tab.task_tree)[0]
             assert app.tasks_tab.task_tree.has_focus
 
@@ -411,7 +447,7 @@ class TestSavedViews:
             await opened(pilot)
             names = texts(app.tasks_tab.task_tree)
 
-            assert len(names) == 1
+            assert len(names) == 2
             assert "alpha" in names[0]
 
         run_pilot(app, scenario)
@@ -423,7 +459,7 @@ class TestSavedViews:
         async def scenario(pilot):
             await opened(pilot)
 
-            assert app.tasks_tab.task_tree.border_title == "all lists"
+            assert app.tasks_tab.tree_pane.border_title == "all lists"
             assert texts(app.tasks_tab.task_tree) == [
                 "home",
                 "work",
@@ -513,7 +549,7 @@ class TestMarks:
 
             assert tree.marked_or_cursor() == [("work", "1", "alpha")]
 
-            await pilot.press("space", "j", "j", "j", "space")
+            await pilot.press("space", "j", "j", "j", "j", "space")
 
             assert tree.marked_or_cursor() == [
                 ("work", "1", "alpha"),
@@ -564,7 +600,8 @@ class TestMarks:
             await settle(pilot)
 
             assert tree.marks == set()
-            assert all(label.startswith("☐") for label in tree.labels())
+            labels = tree.labels()
+            assert all(label.startswith(("☐", "+")) for label in labels)
 
             await pilot.press("d")
             await settle(pilot)
@@ -582,10 +619,89 @@ class TestMarks:
             await pilot.pause()
             tree = app.tasks_tab.task_tree
 
-            await pilot.press("j", "j", "space")
+            await pilot.press("j", "j", "j", "space")
 
             assert tree.marks == set()
             assert tree.marked_or_cursor() == []
+
+        run_pilot(app, scenario)
+
+
+class TestAddRows:
+    def test_follow_each_list_and_each_shown_parent(self, taskli_env):
+        work = TaskliList(name="work")
+        add_item(work, "parent")
+        add_subtask(work, "1", "child")
+        add_item(work, "leaf", item_id="2")
+        save_list(taskli_env, work)
+        save_list(taskli_env, TaskliList(name="work.meetings"))
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            labels = app.tasks_tab.task_tree.labels()
+
+            assert [label.split()[-1] for label in labels] == [
+                "parent",
+                "child",
+                "subtask",
+                "leaf",
+                "task",
+                "work.meetings",
+                "task",
+            ]
+
+        run_pilot(app, scenario)
+
+    def test_hidden_subtasks_leave_no_add_row(self, taskli_env):
+        work = TaskliList(name="work")
+        add_item(work, "parent")
+        add_subtask(work, "1", "child").mark_done()
+        save_list(taskli_env, work)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            tree = app.tasks_tab.task_tree
+
+            await pilot.press("H")
+            await settle(pilot)
+
+            assert "+ Add subtask" not in tree.labels()
+            assert not tree.root.children[0].allow_expand
+
+        run_pilot(app, scenario)
+
+    def test_the_details_show_no_task(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app("home")
+
+        async def scenario(pilot):
+            await settle(pilot)
+            fields = app.tasks_tab.details.query(Static).first()
+
+            await pilot.press("j")
+            await settle(pilot)
+
+            assert "no task selected" in str(fields.content)
+
+        run_pilot(app, scenario)
+
+    def test_keeps_the_cursor_when_rows_arrive_above(self, taskli_env):
+        seed_lists(taskli_env)
+        app = make_app("home")
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("j")
+
+            add("home", ["bread"], {})
+            app.poll()
+            await settle(pilot)
+            row = app.tasks_tab.task_tree.cursor_row()
+
+            assert row is not None
+            assert row.add_under == ""
 
         run_pilot(app, scenario)
 
@@ -819,7 +935,7 @@ class TestReload:
             names = [str(n.label) for n in app.tasks_tab.sidebar.root.children]
 
             assert "garden" in names
-            assert app.tasks_tab.task_tree.border_title == "work"
+            assert app.tasks_tab.tree_pane.border_title == "work"
 
         run_pilot(app, scenario)
 

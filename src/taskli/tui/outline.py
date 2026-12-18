@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from textual import events
+from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.containers import Vertical
 from textual.content import Content
 from textual.message import Message
 from textual.strip import Strip
-from textual.widgets import OptionList
+from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from .style import outline_row, overlay
+from .style import Cell, header_row, outline_row, overlay
 
 
 class TopReached(Message):
@@ -32,6 +35,8 @@ class OutlineNode[Data]:
         expand: bool,
         allow_expand: bool,
         hang: int,
+        before: Sequence[Cell] = (),
+        after: Sequence[Cell] = (),
     ) -> None:
         """Create a node; use ``add`` or ``add_leaf`` instead.
 
@@ -39,10 +44,16 @@ class OutlineNode[Data]:
         ----------
         hang : int
             How many characters of the label wrapped lines are indented by.
+        before : Sequence[Cell]
+            The row's cells left of the label.
+        after : Sequence[Cell]
+            The row's cells right of the label.
         """
 
         self.parent = parent
         self.data = data
+        self.before = before
+        self.after = after
         self.children: list[OutlineNode[Data]] = []
         # the indent guides, set each time the rows are built.
         self.guides = ""
@@ -96,17 +107,25 @@ class OutlineNode[Data]:
         *,
         expand: bool = False,
         hang: int = 0,
+        before: Sequence[Cell] = (),
+        after: Sequence[Cell] = (),
     ) -> OutlineNode[Data]:
         """Add a child that can be expanded."""
 
-        return self._append(label, data, expand, True, hang)
+        return self._append(label, data, expand, True, hang, before, after)
 
     def add_leaf(
-        self, label: Content, data: Data | None = None, *, hang: int = 0
+        self,
+        label: Content,
+        data: Data | None = None,
+        *,
+        hang: int = 0,
+        before: Sequence[Cell] = (),
+        after: Sequence[Cell] = (),
     ) -> OutlineNode[Data]:
         """Add a child with nothing under it."""
 
-        return self._append(label, data, False, False, hang)
+        return self._append(label, data, False, False, hang, before, after)
 
     def set_label(self, label: Content, *, hang: int | None = None) -> None:
         """Change the row's content."""
@@ -143,6 +162,8 @@ class OutlineNode[Data]:
         expand: bool,
         allow_expand: bool,
         hang: int,
+        before: Sequence[Cell],
+        after: Sequence[Cell],
     ) -> OutlineNode[Data]:
         """Create a child and put it last."""
 
@@ -154,6 +175,8 @@ class OutlineNode[Data]:
             expand=expand,
             allow_expand=allow_expand,
             hang=hang,
+            before=before,
+            after=after,
         )
         self.children.append(node)
         self._tree._mark_stale()
@@ -192,6 +215,19 @@ class Outline[Data](OptionList):
 
     class NodeCollapsed(NodeMessage):
         pass
+
+    class ColumnsChanged(Message):
+        def __init__(
+            self, before: Sequence[Cell], after: Sequence[Cell]
+        ) -> None:
+            super().__init__()
+            self.before = before
+            self.after = after
+
+    class SubtitleChanged(Message):
+        def __init__(self, subtitle: str) -> None:
+            super().__init__()
+            self.subtitle = subtitle
 
     def __init__(self, *, id: str | None = None) -> None:
         """Create an empty outline."""
@@ -243,6 +279,18 @@ class Outline[Data](OptionList):
         elif node in self._visible:
             self.highlighted = self._visible.index(node)
             self.scroll_to_highlight()
+
+    def set_columns(
+        self, before: Sequence[Cell], after: Sequence[Cell]
+    ) -> None:
+        """Name the columns beside the label, for the header above."""
+
+        self.post_message(self.ColumnsChanged(before, after))
+
+    def set_subtitle(self, subtitle: str) -> None:
+        """Put a note under the pane around the tree."""
+
+        self.post_message(self.SubtitleChanged(subtitle))
 
     def unselect(self) -> None:
         """Hide the cursor."""
@@ -365,10 +413,16 @@ class Outline[Data](OptionList):
         event.prevent_default()
         if not event.style.meta.get("toggle"):
             self.cursor_line = index
-            return
         node = self.get_node_at_line(index)
-        if node is not None:
+        if node is None:
+            return
+        if event.style.meta.get("toggle"):
             self._toggle(node)
+        else:
+            self._row_clicked(node)
+
+    def _row_clicked(self, node: OutlineNode[Data]) -> None:
+        """Act on a click away from the arrow; a subclass may override."""
 
     def _new_root(self) -> OutlineNode[Data]:
         """Return an empty, hidden root."""
@@ -482,6 +536,8 @@ class Outline[Data](OptionList):
             node.label,
             hang=node.hang,
             toggle=node.allow_expand,
+            before=node.before,
+            after=node.after,
         )
 
         return Option(row)
@@ -496,3 +552,33 @@ class Outline[Data](OptionList):
             self.replace_option_prompt_at_index(
                 self._visible.index(node), self._option(node).prompt
             )
+
+
+class TreePane(Vertical):
+    """A tree in a bordered pane, under a header that doesn't scroll."""
+
+    # not focusable itself, so it has to say that zoom may take it.
+    ALLOW_MAXIMIZE = True
+
+    def __init__(self, tree: Outline[Any], *, id: str | None = None) -> None:
+        """Wrap a tree."""
+
+        super().__init__(id=id)
+        self._tree = tree
+        self._header = Static(classes="tree-header")
+
+    def compose(self) -> ComposeResult:
+        yield self._header
+        yield self._tree
+
+    def on_outline_subtitle_changed(
+        self, event: Outline.SubtitleChanged
+    ) -> None:
+        event.stop()
+        self.border_subtitle = event.subtitle
+
+    def on_outline_columns_changed(
+        self, event: Outline.ColumnsChanged
+    ) -> None:
+        event.stop()
+        self._header.update(header_row("Task", event.before, event.after))

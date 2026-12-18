@@ -13,7 +13,7 @@ from ..exceptions import StaleItemError, TaskliError
 from . import actions
 from .agenda import AgendaTab
 from .forms import HelpScreen
-from .outline import TopReached
+from .outline import TopReached, TreePane
 from .state import ViewSpec
 from .tasks import TasksTab
 from .trash import TrashTab
@@ -355,7 +355,11 @@ class TaskliApp(App[int]):
         if self.screen.maximized is not None:
             self.screen.minimize()
         elif self.focused is not None:
-            self.screen.maximize(self.focused, container=False)
+            target = self.focused
+            # a tree keeps its header and border, which its pane holds.
+            if isinstance(target.parent, TreePane):
+                target = target.parent
+            self.screen.maximize(target, container=False)
 
     def action_toggle_sidebar(self) -> None:
         sidebar = self.tasks_tab.sidebar
