@@ -20,6 +20,7 @@ from taskli.tui.forms import (
     filter_from_values,
     item_modifiers,
 )
+from taskli.tui.suggest import SuggestInput
 from utils import add_item, run_pilot, settle
 
 # one value per modifier name the item form can emit.
@@ -184,6 +185,74 @@ class TestItemForm:
         app = run_form(form, scenario)
 
         assert app.results == [None]
+
+
+class TestItemFormSuggestions:
+    def run(self, scenario: Any) -> tuple[Host, list[dict[str, str]]]:
+        seen: list[dict[str, str]] = []
+
+        def submit(values: dict[str, str]) -> CommandResult:
+            seen.append(values)
+            return CommandResult()
+
+        async def focused(app: Host, pilot: Any) -> None:
+            await settle(pilot)
+            app.screen.query_one("#text", Input).value = "x"
+            app.screen.query_one("#every", Input).focus()
+            await settle(pilot)
+            await scenario(app, pilot)
+            await settle(pilot)
+
+        return run_form(ItemForm("Add", submit), focused), seen
+
+    def test_enter_picks_then_saves(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            await pilot.press("down", "down", "down", "enter")
+            await settle(pilot)
+            assert app.screen.query_one("#every", Input).value == "2 weeks"
+            await pilot.press("enter")
+
+        _, seen = self.run(scenario)
+
+        assert [values["every"] for values in seen] == ["2 weeks"]
+
+    def test_enter_with_nothing_picked_saves(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            await pilot.press("enter")
+
+        _, seen = self.run(scenario)
+
+        assert [values["every"] for values in seen] == [""]
+
+    def test_click_picks_and_keeps_focus(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            field = app.screen.query_one("#every", Input)
+            assert field.parent is not None
+            menu = field.parent.query_one(OptionList)
+            await pilot.click(menu, offset=(2, 1))
+            await settle(pilot)
+            assert field.value == "week"
+            assert field.has_focus
+
+        _, seen = self.run(scenario)
+
+        assert seen == []
+
+    def test_escape_closes_the_popup(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            await pilot.press("down", "escape")
+
+        app, seen = self.run(scenario)
+
+        assert app.results == [None]
+        assert seen == []
+
+    def test_filter_form_has_none(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            await settle(pilot)
+            assert not app.screen.query(SuggestInput)
+
+        run_form(FilterForm(), scenario)
 
 
 class TestItemModifiers:

@@ -5,16 +5,19 @@ from typing import cast
 
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Vertical
+from textual.widget import Widget
 
 from ..commands import trash as trash_commands
 from ..commands.session import display_settings
 from . import actions
 from .details import Details
+from .keys import PaneKeys
 from .task_tree import TrashTree
 
 
-class TrashTab(Horizontal):
+# Vertical first, since a widget takes its CSS from its first base only.
+class TrashTab(Vertical, PaneKeys):
     """The trashed items, newest first, and the details of one."""
 
     BINDINGS = [Binding("r", "restore", "Restore")]
@@ -30,6 +33,24 @@ class TrashTab(Horizontal):
     @property
     def details(self) -> Details:
         return self.query_one(Details)
+
+    @property
+    def main_pane(self) -> Widget:
+        """The trash tree."""
+
+        return self.trash_tree
+
+    @property
+    def clearable(self) -> bool:
+        """Whether any entry is marked."""
+
+        return bool(self.trash_tree.marks)
+
+    def clear_view(self) -> None:
+        """Clear the marks."""
+
+        if self.trash_tree.marks:
+            self.trash_tree.clear_marks()
 
     def compose(self) -> ComposeResult:
         yield TrashTree(id="trash-tree")
@@ -59,7 +80,9 @@ class TrashTab(Horizontal):
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        return isinstance(self.app.focused, TrashTree)
+        in_tree = isinstance(self.app.focused, TrashTree)
+
+        return in_tree or super().check_action(action, parameters)
 
     def action_restore(self) -> None:
         entries = self.trash_tree.marked_or_cursor()

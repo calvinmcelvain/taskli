@@ -11,11 +11,11 @@ prints.
    (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports only
    point down, and leaves import nothing from the package. Inside `tui/` the
    order is `app`, then `tasks`, `agenda`, and `trash`, then `keys`, then `forms`, then
-   `sidebar`, `task_tree`, and `details`, then `actions`, then `state` and
-   `style`. Its styles live in `tui/_css/app.tcss` and `forms.tcss`, loaded
+   `suggest`, then `sidebar`, `task_tree`, and `details`, then `outline`, then
+   `actions`, then `state` and `style`. Its styles live in `tui/_css/app.tcss` and `forms.tcss`, loaded
    through `CSS_PATH`, with no inline CSS in Python. Only `tui` imports `textual`, and `tui` never imports `cli`,
-   `argparse`, or `argcomplete`, nor `rich` except `style`, since a Textual
-   `Tree` label has to be a rich `Text`. Inside `cli/` the
+   `argparse`, or `argcomplete`, nor `rich` except `style`, since `Tree` labels
+   and outline rows are rich objects. Inside `cli/` the
    order is `app`, then `parser`, then the command files (including `saved_views`), then `modifiers` and
    `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
    then `agenda`, `config`, `details`, `find`, `items`, `messages`, `saved_views`, and `trash`, then

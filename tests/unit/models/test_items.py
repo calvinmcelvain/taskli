@@ -4,11 +4,22 @@ import pytest
 from pydantic import ValidationError
 
 from taskli.models.attributes import Status
-from taskli.models.items import TaskliItem
+from taskli.models.items import TaskliItem, short_title
 from taskli.models.lists import TaskliList
 from utils import (
     add_item,
 )
+
+
+class TestShortTitle:
+    def test_at_limit_unchanged(self):
+        assert short_title("a" * 45) == "a" * 45
+
+    def test_over_limit_cut(self):
+        assert short_title("a" * 46) == "a" * 45 + "..."
+
+    def test_strips_space_before_dots(self):
+        assert short_title("a" * 44 + " bb") == "a" * 44 + "..."
 
 
 class TestTaskliItem:

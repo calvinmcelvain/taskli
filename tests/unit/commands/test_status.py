@@ -573,6 +573,17 @@ class TestRepeat:
         assert item.status is Status.DONE
         assert item.recurrence == "fortnight"
 
+    def test_repeat_warning_cuts_long_title(self, taskli_env, config):
+        add("home", ["a" * 46], {"recurrence": "week"})
+        task_list = load_list(taskli_env, "home")
+        task_list.items[0].edit({"recurrence": "fortnight"})
+        save_list(taskli_env, task_list)
+
+        result = batch_actions("home", done=["1"])
+
+        [warning] = result.warnings
+        assert warning.startswith(f"could not repeat #1 {'a' * 45}...: ")
+
     def test_plain_item_has_no_notes_and_no_resort(
         self, taskli_env, config, monkeypatch
     ):

@@ -57,7 +57,7 @@ structure. The modules in `src/taskli/`:
 | `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
 | `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config`, `saved_views` |
 | `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `saved_views`, `ui_commands`, `config`, `migrate` |
-| `tui/*.py` | The Textual front end for `tk --ui`: `app`, one module per tab, `keys` (the task keys the tabs share), `forms`, the widgets, `actions`, `state`, `style`; styles in `_css/app.tcss` and `forms.tcss` |
+| `tui/*.py` | The Textual front end for `tk --ui`: `app`, one module per tab, `keys` (the task and pane keys the tabs share), `forms`, the widgets, `actions`, `state`, `style`; styles in `_css/app.tcss` and `forms.tcss` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |

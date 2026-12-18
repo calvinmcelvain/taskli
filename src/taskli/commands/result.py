@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from ..models.items import short_title
 from ..models.lists import TaskliList
 
 
@@ -19,7 +20,9 @@ class Change(NamedTuple):
     def summary(self) -> str:
         """Return the change as plain text, as the cli prints it."""
 
-        return f"{self.action} #{self.item_id} {self.text} ({self.list_name})"
+        title = short_title(self.text)
+
+        return f"{self.action} #{self.item_id} {title} ({self.list_name})"
 
 
 @dataclass

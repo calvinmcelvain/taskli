@@ -26,50 +26,73 @@ tk --ui           # opens on the default list
 tk --ui work      # opens on work
 ```
 
-`q` quits.
+`q` quits, and so does `escape` when there is nothing to clear.
 
 ## Layout
 
 ```
-┌ 1 Tasks │ 2 Agenda │ 3 Trash ───────────────────────────────────────┐
-│ LISTS          │ work.meetings              │ #142  Prep slides     │
-│ ▾ work         │ ▾ ○ 142 Prep slides  !high │ status   in progress  │
-│   ▸ meetings ◂ │     ● 142.1 outline        │ priority high         │
-│ ▾ home         │   ◐ 150 Book room          │ due      Fri 12-18    │
-│ ─ views ─      │                            │ ── subtasks ──        │
-│   @focus       │                            │ + add subtask         │
-├────────────────┴────────────────────────────┴───────────────────────┤
-│ d done  i in-prog  u undone  a add  A sub  e edit  r rm  m move  …  │
-└─────────────────────────────────────────────────────────────────────┘
+ Tasks   Agenda   Trash
+
+ Lists            work.meetings
+ ▾ work           ▾ ◐ 142. Prep slides !high
+     meetings       └─  ● 142.1. outline
+ ▾ home             ○ 150. Book room
+ ─ views ─
+   @focus         Details
+                  #142 Prep slides           ── subtasks ──
+                  list      work.meetings    ▸ ● 142.1. outline
+                  status    ◐ in progress      + add subtask
+                  priority  high             ── description ──
+                                             Ten slides at most.
+
+ d Done  i In progress  u Undone  r Remove  e Edit  m Move  …
 ```
 
-The footer shows the keys that work in the focused pane. `tab` and `shift+tab`
-move between panes.
+The details sit below the tasks on every tab, with the fields on the left and
+the subtasks and description on the right. Long titles wrap. The footer shows
+the keys that work in the focused pane.
 
 | Tab | Shows |
 |---|---|
-| `1` Tasks | The list tree, the tasks of the selected list, and the selected task's details. |
-| `2` Agenda | Items due or starting soon across every list, grouped Overdue / Today / Upcoming / Starting, with details. Same as [`tk --agenda`](reference.md#--agenda). |
-| `3` Trash | Removed items, newest first, with details. Same as [`tk --trash`](lists.md#trash). |
+| Tasks | The list tree, the tasks of the selected list, and the selected task's details. |
+| Agenda | Items due or starting soon across every list, grouped Overdue / Today / Upcoming / Starting, with details. Same as [`tk --agenda`](reference.md#--agenda). |
+| Trash | Removed items, newest first, with details. Same as [`tk --trash`](lists.md#trash). |
+
+Each tab has its own color. `shift+tab` goes to the next one.
 
 Selecting a parent list shows its own items, then each sublist's under a
 header, as `tk work` does. Selecting a sublist narrows to it.
 
+Messages pop up titled Done, Warning, or Error. A one-line message cuts a task
+title over 45 characters and ends it with `...`.
+
 ## Keys
 
-The arrow keys and `j`/`k`/`h`/`l` both move. Keys are fixed; there is no
-keymap setting.
+`j`/`k` move up and down like the arrow keys. `left` and `right` switch panes,
+and `h`/`l` collapse and expand. Keys are fixed; there is no keymap setting.
 
 ### Global
 
 | Key | Does |
 |---|---|
-| `1` `2` `3` | Switch to the Tasks, Agenda, or Trash tab. |
-| `tab`, `shift+tab` | Move between panes. |
+| `left`, `right` | Move to the pane on that side: sidebar, tasks, details. |
+| `tab` | Cycle through the panes. |
+| `shift+tab` | Cycle through the Tasks, Agenda, and Trash tabs. |
+| `escape` | Clear the filter and marks on this tab. With neither, quit. |
 | `ctrl+z` | Undo the last change. |
-| `z` | Zoom the focused pane to full screen; again to restore. |
+| `z` | Zoom the focused pane, details included, to full screen; again to restore. `left` and `right` wait until then. |
 | `b` | Hide or show the sidebar. |
 | `q` | Quit. |
+
+### Tab bar
+
+`up` on the top row of the sidebar, tasks, agenda, or trash focuses the tab
+bar. A zoomed pane hides the bar, so restore it with `z` first.
+
+| Key | Does |
+|---|---|
+| `left`, `right` | Switch tab. |
+| `enter`, `space`, `down` | Go into the tab. |
 
 ### Sidebar
 
@@ -93,7 +116,7 @@ These work on the marked tasks, or on the cursor task when none are marked.
 | `space` | Mark or unmark the task. |
 | `d` `i` `u` | Mark done, in progress, or not started. |
 | `r` | Remove to the [trash](lists.md#trash). |
-| `e` | Edit the cursor task in the [form](#forms). |
+| `enter`, `e` | Edit the cursor task in the [form](#forms). |
 | `m` | Move to a list picked by fuzzy search. Typing a new name creates the list. |
 | `a` | Add a task beside the cursor task. |
 | `A`, `+` | Add a subtask of the cursor task. |
@@ -101,27 +124,31 @@ These work on the marked tasks, or on the cursor task when none are marked.
 | `<` | Outdent: lift the task one level. |
 | `shift+up`, `shift+down` | Move the task among its siblings. Needs [`default_sort manual`](tasks.md#manual-order); otherwise an error toast says so. |
 | `f` | Open the [filter form](#filter). |
-| `escape` | Clear the filter. Only active while a filter is set. |
 | `H` | Hide or show done items (session only). |
 | `P` | Show only planned tasks, or all again. See [below](#planned-tasks). |
 | `h` `l` | Collapse or expand a task. |
 
-`a` adds at the top level when the cursor is on a list header or the pane is
-empty. With `default_sort manual`, the new task goes right after the cursor
-task when its Under field is left as it was. Otherwise it goes where the sort
-puts it.
+`enter` on a list header opens or closes it. `a` adds at the top level when the
+cursor is on a list header or the pane is empty. With `default_sort manual`,
+the new task goes right after the cursor task when its Under field is left as
+it was. Otherwise it goes where the sort puts it.
 
 ### Details pane
 
-Focus it with `tab`. It shows the task's fields, its description, and its
-subtasks, then a `+ add subtask` row.
+Focus it with `right` from the tasks, or `tab`. It shows the task's fields, its
+description, and its subtasks, then a `+ add subtask` row.
 
 | Key | Does |
 |---|---|
-| `up` `down` | Move through the subtasks and the add row. |
+| `up` `down` | Move through the subtasks and the add row, scrolling to read what doesn't fit. `up` from the top goes back to the tasks. |
+| `left` | Go back to the tasks. |
 | `enter` | On a subtask: select it in the task pane. On the add row: add a subtask. |
 | `d` `i` `u` | Change the highlighted subtask. They do nothing on the add row. |
 | `A`, `+` | Add a subtask of the task. |
+
+On the Agenda tab, `enter` on a subtask opens it on the Tasks tab, and the
+other keys that change tasks do nothing. On the Trash tab the details are for
+reading only.
 
 ### Agenda
 
@@ -131,9 +158,10 @@ Keys apply while the agenda list is focused.
 |---|---|
 | `space` | Mark or unmark. |
 | `d` `i` `u` `r` | Change the marked rows, or the cursor row. |
-| `e` | Edit the cursor row. |
+| `enter`, `e` | Edit the cursor row. |
 | `m` | Move to a picked list. |
-| `enter` | Open the task in its list on the Tasks tab. |
+| `g` | Go to the task in its list on the Tasks tab. |
+| `h` `l` | Collapse or expand a section. |
 
 ### Trash
 
@@ -146,7 +174,9 @@ Keys apply while the agenda list is focused.
 
 | Key | Does |
 |---|---|
+| `tab`, `shift+tab` | Move between fields. |
 | `ctrl+s`, `enter` | Save (add, edit, rename, new list) or apply (filter). In the Description field `enter` adds a new line, so use `ctrl+s`. |
+| `down`, `up` | In Due, Start, and Repeat: move through the suggestions. |
 | `escape` | Cancel. |
 
 A command error (an unknown parent, a bad date) shows inside the form, which
@@ -160,7 +190,8 @@ tasks from several lists makes one undo step per source list, and says so.
 Marks survive a reload while their task is unchanged. A mark is dropped when
 its task is removed, its text changed, or it is no longer shown (a done task
 while done tasks are hidden). Pressing `H` to hide done tasks drops the marks
-on them, and showing them again does not bring the marks back.
+on them, and showing them again does not bring the marks back. `escape` drops
+every mark on the tab.
 
 ## Forms
 
@@ -177,14 +208,18 @@ The add and edit form has these fields:
 | Description | Free text. |
 | Under | The parent's id. Empty means top level. Changing it on edit moves the task, to another list if the parent is in one. |
 
+Due, Start, and Repeat list suggested values under the field, narrowed by what
+you type. `down` picks one and `enter` accepts it. With nothing picked, `enter`
+saves the form, and any other value can be typed in full.
+
 ### Filter
 
 `f` opens one field per filterable attribute: priority, tag, and due. Priority
 and tag take one value, as on the command line. Due takes comma-separated
 values, which combine with OR, like repeated `--due`.
 The filter applies to the task pane for the session, on top of a selected
-saved view's own filter. `escape` clears it, and the pane border notes that
-one is set.
+saved view's own filter. A note under the tasks says that one is set, and
+`escape` clears it.
 
 ## Saved views
 

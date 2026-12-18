@@ -5,9 +5,10 @@ from typing import ClassVar, cast
 
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import Input, Label, OptionList, Select, Static, TextArea
 from textual.widgets.option_list import Option
 
@@ -18,7 +19,9 @@ from ..models.attributes import Color, Priority
 from ..models.fuzzy import fuzzy_score
 from ..models.query import Filter, build_filter
 from .actions import Host
+from .suggest import DATE_SUGGESTIONS, REPEAT_SUGGESTIONS, SuggestInput
 
+_DATE_PLACEHOLDER = "MM-DD or MM-DD-YYYY"
 _ITEM_INPUTS = ("text", "due", "start", "tag", "every", "under")
 _MODIFIER_NAMES = (
     ("due", "due_date"),
@@ -63,6 +66,12 @@ def _select_text(select: Select[str]) -> str:
     value = select.value
 
     return value if isinstance(value, str) else ""
+
+
+def _field(label: str, widget: Widget) -> Horizontal:
+    """Put a label to the left of a form widget."""
+
+    return Horizontal(Label(label, classes="label"), widget, classes="field")
 
 
 class _SubmitForm(ModalScreen[CommandResult | None]):
@@ -116,41 +125,75 @@ class ItemForm(_SubmitForm):
     def compose(self) -> ComposeResult:
         initial = self._initial
         labels = [p.label for p in Priority]
-        with Vertical(id="dialog"):
+        priority = Select(
+            [(label, label) for label in labels],
+            prompt="default",
+            value=(
+                initial["priority"]
+                if initial.get("priority") in labels
+                else Select.NULL
+            ),
+            id="priority",
+            compact=True,
+        )
+        with Vertical(id="dialog", classes="card"):
             yield Label(self._title, id="title")
-            with VerticalScroll(id="fields"):
-                yield Label("Text")
-                yield Input(initial.get("text", ""), id="text", compact=True)
-                yield Label("Priority")
-                yield Select(
-                    [(label, label) for label in labels],
-                    prompt="default",
-                    value=(
-                        initial["priority"]
-                        if initial.get("priority") in labels
-                        else Select.NULL
-                    ),
-                    id="priority",
-                    compact=True,
-                )
-                yield Label("Due")
-                yield Input(initial.get("due", ""), id="due", compact=True)
-                yield Label("Start")
-                yield Input(initial.get("start", ""), id="start", compact=True)
-                yield Label("Tags (comma separated)")
-                yield Input(initial.get("tag", ""), id="tag", compact=True)
-                yield Label("Repeat")
-                yield Input(initial.get("every", ""), id="every", compact=True)
-                yield Label("Description")
-                yield TextArea(
-                    initial.get("description", ""),
-                    id="description",
-                    compact=True,
-                )
-                yield Label("Under (parent id, empty for top level)")
-                yield Input(initial.get("under", ""), id="under", compact=True)
-            yield Static("", id="error")
-            yield Label("ctrl+s / enter save, esc cancel", id="hint")
+            with Vertical(id="body"):
+                # unfocusable, so clicking a suggestion keeps the input focus.
+                with VerticalScroll(id="fields", can_focus=False):
+                    yield _field(
+                        "Text",
+                        Input(
+                            initial.get("text", ""), id="text", compact=True
+                        ),
+                    )
+                    yield _field("Priority", priority)
+                    for key, label in (("due", "Due"), ("start", "Start")):
+                        yield _field(
+                            label,
+                            SuggestInput(
+                                DATE_SUGGESTIONS,
+                                initial.get(key, ""),
+                                input_id=key,
+                                placeholder=_DATE_PLACEHOLDER,
+                            ),
+                        )
+                    yield _field(
+                        "Tags",
+                        Input(
+                            initial.get("tag", ""),
+                            id="tag",
+                            placeholder="comma separated",
+                            compact=True,
+                        ),
+                    )
+                    yield _field(
+                        "Repeat",
+                        SuggestInput(
+                            REPEAT_SUGGESTIONS,
+                            initial.get("every", ""),
+                            input_id="every",
+                        ),
+                    )
+                    yield _field(
+                        "Description",
+                        TextArea(
+                            initial.get("description", ""),
+                            id="description",
+                            compact=True,
+                        ),
+                    )
+                    yield _field(
+                        "Under",
+                        Input(
+                            initial.get("under", ""),
+                            id="under",
+                            placeholder="parent id, empty for top level",
+                            compact=True,
+                        ),
+                    )
+                yield Static("", id="error")
+                yield Label("ctrl+s / enter save · esc cancel", id="hint")
 
     def values(self) -> dict[str, str]:
         """Return the raw text of every field."""
@@ -195,10 +238,14 @@ class NameForm(_SubmitForm):
         self._initial = initial
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with Vertical(id="dialog", classes="card"):
             yield Label(self._title, id="title")
-            yield Input(self._initial, id="name", compact=True)
-            yield Static("", id="error")
+            with Vertical(id="body"):
+                yield _field(
+                    "Name", Input(self._initial, id="name", compact=True)
+                )
+                yield Static("", id="error")
+                yield Label("enter save · esc cancel", id="hint")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
@@ -228,31 +275,40 @@ class FilterForm(ModalScreen[Filter | None]):
     ]
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with Vertical(id="dialog", classes="card"):
             yield Label("Filter", id="title")
-            for name in registry.filterable():
-                # a filter takes one tag, so the field is not plural.
-                label = "tag" if name == "tags" else name.replace("_", " ")
-                yield Label(label.capitalize())
-                if name == "priority":
-                    yield Select(
-                        [(p.label, p.label) for p in Priority],
-                        prompt="any",
-                        id=f"filter-{name}",
-                        compact=True,
-                    )
-                else:
-                    yield Input(
-                        id=f"filter-{name}",
-                        placeholder="tag" if name == "tags" else "",
-                        compact=True,
-                    )
-            yield Static("", id="error")
-            yield Label(
-                "due takes comma-separated values; ctrl+s / enter apply, "
-                "esc cancel",
-                id="hint",
+            with Vertical(id="body"):
+                with VerticalScroll(id="fields", can_focus=False):
+                    for name in registry.filterable():
+                        yield self._filter_field(name)
+                yield Static("", id="error")
+                yield Label(
+                    "due takes comma-separated values · ctrl+s / enter apply "
+                    "· esc cancel",
+                    id="hint",
+                )
+
+    def _filter_field(self, name: str) -> Horizontal:
+        """Build the labeled widget for one filterable attribute."""
+
+        # a filter takes one tag, so the field is not plural.
+        label = "tag" if name == "tags" else name.replace("_", " ")
+        widget: Widget
+        if name == "priority":
+            widget = Select(
+                [(p.label, p.label) for p in Priority],
+                prompt="any",
+                id=f"filter-{name}",
+                compact=True,
             )
+        else:
+            widget = Input(
+                id=f"filter-{name}",
+                placeholder="tag" if name == "tags" else "",
+                compact=True,
+            )
+
+        return _field(label.capitalize(), widget)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
@@ -314,10 +370,19 @@ class ListPicker(ModalScreen[str | None]):
         self._choices: list[str] = []
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with Vertical(id="dialog", classes="card"):
             yield Label(self._title, id="title")
-            yield Input(id="query", placeholder="type to filter", compact=True)
-            yield OptionList(id="matches", compact=True)
+            with Vertical(id="body"):
+                yield _field(
+                    "List",
+                    Input(
+                        id="query",
+                        placeholder="type to filter",
+                        compact=True,
+                    ),
+                )
+                yield OptionList(id="matches", compact=True)
+                yield Label("↑↓ move · enter pick · esc cancel", id="hint")
 
     def on_mount(self) -> None:
         self._show("")
@@ -376,9 +441,13 @@ class ConfirmDialog(ModalScreen[bool]):
         self._message = message
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
-            yield Static(Content(self._message), id="message")
-            yield Label("y yes, n no", id="hint")
+        with Vertical(id="dialog", classes="card -warning"):
+            yield Label("Confirm", id="title")
+            with Vertical(id="body"):
+                with Horizontal(id="warning"):
+                    yield Label("!", id="icon")
+                    yield Static(Content(self._message), id="message")
+                yield Label("y yes · n no", id="hint")
 
     def action_answer(self, answer: bool) -> None:
         self.dismiss(answer)
@@ -397,16 +466,20 @@ class ColorPicker(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         names = [color.name.lower() for color in Color]
-        with Vertical(id="dialog"):
+        with Vertical(id="dialog", classes="card"):
             yield Label("List color", id="title")
-            yield OptionList(
-                *(
-                    Option(Content.styled(f"■ {name}", color.value), id=name)
-                    for name, color in zip(names, Color, strict=True)
-                ),
-                id="colors",
-                compact=True,
-            )
+            with Vertical(id="body"):
+                yield OptionList(
+                    *(
+                        Option(
+                            Content.styled(f"■ {name}", color.value), id=name
+                        )
+                        for name, color in zip(names, Color, strict=True)
+                    ),
+                    id="colors",
+                    compact=True,
+                )
+                yield Label("enter pick · esc cancel", id="hint")
 
     def on_mount(self) -> None:
         names = [color.name.lower() for color in Color]

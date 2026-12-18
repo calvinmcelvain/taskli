@@ -1,4 +1,4 @@
-"""The task keys that the Tasks and Agenda tabs share."""
+"""The keys that the tabs share: moving between panes, and task keys."""
 
 from collections.abc import Callable
 from functools import partial
@@ -11,12 +11,72 @@ from ..commands.result import CommandResult
 from ..models.dates import format_date
 from ..models.items import TaskliItem
 from . import actions
+from .details import Details
 from .forms import ItemForm, ListPicker, item_modifiers
 from .state import Shown
 from .task_tree import TaskTree
 
 
-class TaskKeys(Widget):
+class PaneKeys(Widget):
+    """Arrows that move between a tab's panes."""
+
+    # priority, so no pane's own scroll keys take the arrows.
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding(
+            "left", "move_pane(-1)", "Left pane", show=False, priority=True
+        ),
+        Binding(
+            "right", "move_pane(1)", "Right pane", show=False, priority=True
+        ),
+    ]
+
+    @property
+    def main_pane(self) -> Widget:
+        """The tree that the tab bar and the details lead back to."""
+
+        raise NotImplementedError
+
+    @property
+    def panes(self) -> list[Widget]:
+        """The panes, in the order the left and right arrows visit them."""
+
+        return [self.main_pane, self.query_one(Details)]
+
+    @property
+    def clearable(self) -> bool:
+        """Whether escape has something to clear before it quits."""
+
+        raise NotImplementedError
+
+    def clear_view(self) -> None:
+        """Clear the marks, and the filter if the tab has one."""
+
+        raise NotImplementedError
+
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        """Allow the pane arrows, whichever pane has the focus."""
+
+        return action == "move_pane"
+
+    def action_move_pane(self, step: int) -> None:
+        if self.screen.maximized is not None:
+            return
+        panes = [pane for pane in self.panes if pane.display]
+        focused = self.app.focused
+        if focused is None or focused not in panes:
+            return
+        index = panes.index(focused) + step
+        if 0 <= index < len(panes):
+            panes[index].focus()
+
+    def on_details_back_requested(self, event: Details.BackRequested) -> None:
+        event.stop()
+        self.main_pane.focus()
+
+
+class TaskKeys(PaneKeys):
     """Status, edit, and move keys over the rows of ``_task_tree``."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -35,6 +95,30 @@ class TaskKeys(Widget):
     @property
     def _host(self) -> actions.Host:
         return cast(actions.Host, self.app)
+
+    @property
+    def main_pane(self) -> Widget:
+        """The task tree."""
+
+        return self._task_tree
+
+    @property
+    def clearable(self) -> bool:
+        """Whether any task is marked."""
+
+        return bool(self._task_tree.marks)
+
+    def clear_view(self) -> None:
+        """Clear the marks."""
+
+        if self._task_tree.marks:
+            self._task_tree.clear_marks()
+
+    def on_task_tree_edit_requested(
+        self, event: TaskTree.EditRequested
+    ) -> None:
+        event.stop()
+        self.action_edit_task()
 
     def action_mark_status(self, kind: str) -> None:
         targets = self._status_targets()

@@ -15,6 +15,12 @@ class TestChange:
 
         assert change.summary == "done #6 Water (home)"
 
+    def test_summary_cuts_long_title(self):
+        change = Change("done", "16", "a" * 46, "work")
+
+        assert change.summary == f"done #16 {'a' * 45}... (work)"
+        assert change.text == "a" * 46
+
     @pytest.mark.parametrize(
         "change",
         [

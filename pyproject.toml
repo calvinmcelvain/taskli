@@ -272,7 +272,9 @@ layers = [
     "tasks | agenda | trash",
     "keys",
     "forms",
+    "suggest",
     "sidebar | task_tree | details",
+    "outline",
     "actions",
     "state | style",
 ]
@@ -306,7 +308,7 @@ name = "tui never prints or parses"
 type = "forbidden"
 source_modules = ["taskli.tui"]
 forbidden_modules = ["taskli.cli", "argparse", "argcomplete", "rich"]
-# a Textual `Tree` label has to be a rich `Text`.
+# `Tree` labels and outline rows are rich objects.
 ignore_imports = ["taskli.tui.style -> rich"]
 
 [[tool.importlinter.contracts]]

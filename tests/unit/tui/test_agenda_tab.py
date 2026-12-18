@@ -2,7 +2,6 @@ from datetime import date, datetime
 
 import pytest
 from textual.widgets import Input, Static, TabbedContent
-from textual.widgets.tree import TreeNode
 
 from taskli.commands.add import add
 from taskli.commands.edit import edit
@@ -13,6 +12,7 @@ from taskli.storage.lists import load_list, save_list
 from taskli.tui.app import TaskliApp
 from taskli.tui.details import Details
 from taskli.tui.forms import ItemForm, ListPicker
+from taskli.tui.outline import OutlineNode
 from taskli.tui.task_tree import Row
 from utils import (
     add_item,
@@ -50,7 +50,7 @@ def agenda_env(taskli_env, monkeypatch):
     return taskli_env
 
 
-def list_and_text(node: TreeNode[Row]) -> tuple[str, str]:
+def list_and_text(node: OutlineNode[Row]) -> tuple[str, str]:
     assert node.data is not None
     assert node.data.item is not None
 
@@ -76,7 +76,7 @@ def current_text(app: TaskliApp) -> str:
 
 async def open_agenda(app: TaskliApp, pilot) -> None:
     await settle(pilot)
-    await pilot.press("2")
+    await pilot.press("shift+tab")
     await settle(pilot)
     app.agenda_tab.agenda_tree.focus()
     await settle(pilot)
@@ -118,7 +118,7 @@ class TestSections:
         async def scenario(pilot):
             await pilot.pause()
             app.agenda_tab.window = "today"
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await pilot.pause()
 
             assert list(sections(app)) == ["Overdue", "Today"]
@@ -132,7 +132,7 @@ class TestSections:
         async def scenario(pilot):
             await pilot.pause()
             app.agenda_tab.window = "overdue"
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await pilot.pause()
 
             assert list(sections(app)) == ["Overdue"]
@@ -347,12 +347,12 @@ class TestMoveKey:
 
 
 class TestOpenInTasks:
-    def test_enter_opens_the_task_in_its_list(self, agenda_env):
+    def test_g_opens_the_task_in_its_list(self, agenda_env):
         app = make_app()
 
         async def scenario(pilot):
             await open_agenda(app, pilot)
-            await pilot.press("j", "enter")
+            await pilot.press("j", "g")
             await pilot.pause()
             tasks = app.tasks_tab
 
@@ -387,7 +387,7 @@ class TestOpenInTasks:
             await open_agenda(app, pilot)
             app.agenda_tab.agenda_tree.select_item("work", "4")
             await pilot.pause()
-            await pilot.press("enter")
+            await pilot.press("g")
             await pilot.pause()
 
             assert toasts == [("that task isn't shown in its list", "warning")]
@@ -430,7 +430,7 @@ class TestOpenInTasks:
             app.agenda_tab.agenda_tree.select_item("work", "1.1")
             await settle(pilot)
 
-            await pilot.press("enter")
+            await pilot.press("g")
             await settle(pilot)
 
             tree = app.tasks_tab.task_tree
@@ -571,7 +571,7 @@ class TestReload:
         async def scenario(pilot):
             await pilot.pause()
             app.agenda_tab.window = "bogus"
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await pilot.pause()
 
             assert [severity for _, severity in toasts] == ["error"]
@@ -585,12 +585,12 @@ class TestFocus:
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await settle(pilot)
 
             assert app.agenda_tab.agenda_tree.has_focus
 
-            await pilot.press("1")
+            app.action_show_tab("tasks")
             await settle(pilot)
 
             assert app.tasks_tab.task_tree.has_focus

@@ -1,9 +1,54 @@
+/* One color per tab */
+$tab-tasks: #4c9dff;
+$tab-agenda: #f5a623;
+$tab-trash: #f0565b;
+
+/* Panes: a shade each, a title bar on top, a blank row for the subtitle */
+$pane-sidebar: $panel-darken-1;
+$pane-tree: $surface;
+$pane-details: $surface-lighten-1;
+$title-bar: $panel-lighten-2;
+
 /* App shell */
 TabbedContent, ContentSwitcher, TabPane {
     height: 1fr;
 }
 TabPane {
     padding: 0;
+}
+
+/* Tab bar: filled pills, no underline */
+Tabs Underline {
+    display: none;
+}
+Tabs:focus {
+    background: $foreground 18%;
+}
+Tabs Tab {
+    padding: 0 2;
+    margin: 0 1 0 0;
+}
+Tabs Tab.-active {
+    text-style: bold;
+}
+Tabs:focus Tab.-active {
+    text-style: bold underline;
+}
+/* TabbedContent gives each tab the pane's id after `--content-tab-` */
+Tabs #--content-tab-tasks { color: $tab-tasks; }
+Tabs #--content-tab-agenda { color: $tab-agenda; }
+Tabs #--content-tab-trash { color: $tab-trash; }
+Tabs #--content-tab-tasks.-active {
+    color: $background;
+    background: $tab-tasks;
+}
+Tabs #--content-tab-agenda.-active {
+    color: $background;
+    background: $tab-agenda;
+}
+Tabs #--content-tab-trash.-active {
+    color: $background;
+    background: $tab-trash;
 }
 
 /* Tasks tab */
@@ -14,17 +59,10 @@ TasksTab #task-pane {
     width: 1fr;
 }
 TasksTab #task-footer {
+    width: 1fr;
     height: auto;
     padding: 0 1;
-}
-
-/* Sidebar */
-Sidebar {
-    width: 24;
-    border: round $panel;
-    &:focus {
-        border: round $accent;
-    }
+    background: $pane-tree;
 }
 
 /* Agenda tab */
@@ -37,22 +75,130 @@ TrashTab {
     height: 1fr;
 }
 
+/* Panes */
+Sidebar, TaskTree, TrashTree, Details {
+    padding: 0 1;
+    border: none;
+    border-top: panel $title-bar;
+    border-bottom: blank $foreground 60%;
+    border-title-color: $foreground;
+    border-title-style: bold;
+    border-subtitle-color: $foreground 60%;
+    background-tint: transparent;
+}
+Sidebar:focus, TaskTree:focus, TrashTree:focus, Details:focus {
+    border-top: panel $accent;
+    border-title-color: $background;
+    background-tint: transparent;
+}
+
+/* Sidebar */
+Sidebar {
+    width: 24;
+    margin: 0 1 0 0;
+    background: $pane-sidebar;
+}
+Sidebar > .tree--cursor {
+    color: $foreground;
+    background: $foreground 12%;
+    text-style: none;
+}
+Sidebar:focus > .tree--cursor {
+    color: $block-cursor-foreground;
+    background: $block-cursor-background;
+    text-style: bold;
+}
+
 /* Task tree */
 TaskTree, TrashTree {
     width: 1fr;
     height: 1fr;
-    border: round $panel;
-    &:focus {
-        border: round $accent;
-    }
+    background: $pane-tree;
+    scrollbar-size-vertical: 1;
+}
+TaskTree > .option-list--option-highlighted,
+TrashTree > .option-list--option-highlighted {
+    color: $foreground;
+    background: $foreground 12%;
+    text-style: none;
+}
+TaskTree:focus > .option-list--option-highlighted,
+TrashTree:focus > .option-list--option-highlighted {
+    color: $block-cursor-foreground;
+    background: $block-cursor-background;
+    text-style: bold;
 }
 
 /* Details pane */
 Details {
-    width: 44;
-    border: round $panel;
-    padding: 0 1;
-    &:focus {
-        border: round $accent;
-    }
+    width: 1fr;
+    height: 40%;
+    background: $pane-details;
+    scrollbar-size-vertical: 1;
+}
+Details.-maximized {
+    height: 1fr;
+}
+Details .columns {
+    height: auto;
+}
+Details .columns > Static {
+    width: 34;
+    margin: 0 2 0 0;
+}
+Details .columns > Vertical {
+    width: 1fr;
+    height: auto;
+}
+
+/* each tab's panes light up in the tab's own color */
+TasksTab Sidebar:focus, TasksTab TaskTree:focus, TasksTab Details:focus {
+    border-top: panel $tab-tasks;
+}
+AgendaTab TaskTree:focus, AgendaTab Details:focus {
+    border-top: panel $tab-agenda;
+}
+TrashTab TrashTree:focus, TrashTab Details:focus {
+    border-top: panel $tab-trash;
+}
+
+Sidebar, TaskTree, TrashTree, Details {
+    scrollbar-color: $foreground 20%;
+    scrollbar-background: transparent;
+    scrollbar-color-hover: $foreground 35%;
+    scrollbar-background-hover: transparent;
+    scrollbar-color-active: $foreground 50%;
+    scrollbar-background-active: transparent;
+}
+
+/* Toasts: flat boxes with a colored title line */
+Toast {
+    padding: 1 2;
+    background: $panel;
+}
+Toast.-information, Toast.-warning, Toast.-error {
+    border: none;
+}
+Toast .toast--title {
+    text-style: bold;
+}
+Toast.-information .toast--title { color: $text-success; }
+Toast.-warning .toast--title { color: $text-warning; }
+Toast.-error .toast--title { color: $text-error; }
+
+/* Footer */
+Footer {
+    background: $pane-sidebar;
+}
+FooterKey {
+    background: $pane-sidebar;
+}
+FooterKey .footer-key--key {
+    color: $tab-tasks;
+    background: $pane-sidebar;
+    text-style: bold;
+}
+FooterKey .footer-key--description {
+    color: $foreground 70%;
+    background: $pane-sidebar;
 }

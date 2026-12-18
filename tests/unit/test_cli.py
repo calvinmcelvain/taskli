@@ -5,10 +5,12 @@ import sys
 from datetime import date, datetime, timedelta
 
 import pytest
+from rich.console import Console
 
 import taskli.cli
 from taskli.__version__ import __version__
 from taskli.cli import main
+from taskli.cli._render import console as console_module
 from taskli.cli.modifiers import (
     MODIFIER_FLAGS,
     SCOPE_FLAGS,
@@ -58,6 +60,19 @@ class TestColdImport:
         )
 
         assert result.returncode == 0, result.stderr.decode()
+
+
+@pytest.mark.usefixtures("after_change_list")
+class TestLongTitle:
+    def test_cut_in_change_line_full_in_list(self, capsys, monkeypatch):
+        # wide enough that the table doesn't fold the title.
+        monkeypatch.setattr(console_module, "_console", Console(width=200))
+
+        main(["work", "-a", "a" * 46])
+
+        out = capsys.readouterr().out
+        assert f"✓ added #1 {'a' * 45}... (work)" in out
+        assert "a" * 46 in out
 
 
 @pytest.mark.usefixtures("after_change_list")

@@ -1,5 +1,6 @@
+import pytest
+from textual.app import App
 from textual.screen import ModalScreen
-from textual.widgets import TabbedContent
 
 from taskli.commands import views
 from taskli.commands.add import add
@@ -27,27 +28,6 @@ def seed_work(storage_dir) -> None:
 
 
 class TestTabs:
-    def test_number_keys_switch_tabs(self, taskli_env):
-        seed_work(taskli_env)
-        app = TaskliApp("work", resolve)
-
-        async def scenario(pilot):
-            await pilot.pause()
-            tabs = app.query_one(TabbedContent)
-
-            assert tabs.active == "tasks"
-
-            await pilot.press("2")
-            assert tabs.active == "agenda"
-
-            await pilot.press("3")
-            assert tabs.active == "trash"
-
-            await pilot.press("1")
-            assert tabs.active == "tasks"
-
-        run_pilot(app, scenario)
-
     def test_tab_moves_between_the_panes(self, taskli_env):
         seed_work(taskli_env)
         app = TaskliApp("work", resolve)
@@ -64,8 +44,8 @@ class TestTabs:
             await pilot.press("tab")
             assert tab.sidebar.has_focus
 
-            await pilot.press("shift+tab")
-            assert tab.details.has_focus
+            await pilot.press("tab")
+            assert tab.task_tree.has_focus
 
         run_pilot(app, scenario)
 
@@ -388,7 +368,7 @@ class TestReloadVisible:
 
             assert len(tree.root.children) == 0
 
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await settle(pilot)
 
             assert [str(node.label) for node in tree.root.children] == [
@@ -403,7 +383,7 @@ class TestReloadVisible:
 
         async def scenario(pilot):
             await pilot.pause()
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await settle(pilot)
             tree = app.tasks_tab.task_tree
 
@@ -413,7 +393,7 @@ class TestReloadVisible:
 
             assert len(tree.root.children) == 2
 
-            await pilot.press("1")
+            app.action_show_tab("tasks")
             await settle(pilot)
 
             assert len(tree.root.children) == 3
@@ -428,20 +408,20 @@ class TestReloadVisible:
 
         async def scenario(pilot):
             await pilot.pause()
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await settle(pilot)
             add("work", ["gamma"], {})
             app.poll()
-            await pilot.press("1")
+            app.action_show_tab("tasks")
             await settle(pilot)
             reloaded: list[int] = []
             monkeypatch.setattr(
                 app.tasks_tab, "reload", lambda: reloaded.append(1)
             )
 
-            await pilot.press("2")
+            await pilot.press("shift+tab")
             await settle(pilot)
-            await pilot.press("1")
+            app.action_show_tab("tasks")
             await settle(pilot)
 
             assert reloaded == []
@@ -596,6 +576,31 @@ class TestRunCommands:
             assert reloads == [1]
 
         run_pilot(app, scenario)
+
+
+class TestNotify:
+    @pytest.mark.parametrize(
+        "severity, given, shown",
+        [
+            ("information", "", "✓ Done"),
+            ("warning", "", "! Warning"),
+            ("error", "", "✗ Error"),
+            ("error", "Kept", "Kept"),
+        ],
+    )
+    def test_titles_a_toast_by_severity(
+        self, taskli_env, monkeypatch, severity, given, shown
+    ):
+        titles: list[str] = []
+        monkeypatch.setattr(
+            App,
+            "notify",
+            lambda self, message, **kwargs: titles.append(kwargs["title"]),
+        )
+
+        TaskliApp("work", resolve).notify("hi", title=given, severity=severity)
+
+        assert titles == [shown]
 
 
 class TestShowResult:

@@ -2,6 +2,7 @@
 
 from rich.text import Text
 
+from ...models.items import short_title
 from .console import print_err, print_out
 
 
@@ -29,7 +30,7 @@ def render_change(
             (action, "bold"),
             " ",
             (f"#{item_id}", "cyan"),
-            f" {text} ",
+            f" {short_title(text)} ",
             (f"({list_name})", "dim"),
         )
     )
