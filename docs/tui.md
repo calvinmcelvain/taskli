@@ -34,23 +34,34 @@ tk --ui work      # opens on work
  Tasks   Agenda   Trash
 
  Lists            work.meetings
- ▾ work           ▾ ◐ 142. Prep slides !high
-     meetings       └─  ● 142.1. outline
- ▾ home             ○ 150. Book room
- ─ views ─
-   @focus         Details
-                  #142 Prep slides           ── subtasks ──
-                  list      work.meetings      ● 142.1. outline
-                  status    ◐ in progress      + add subtask
-                  priority  high             ── description ──
-                                             Ten slides at most.
+ ▾ work           Task                       Priority  Due
+     meetings     ▾ ◐ 142. Prep slides       high      2026-12-21
+ ▾ home             ├─  ● 142.1. outline     medium
+ ─ views ─          └─  + Add subtask
+   @focus           ○ 150. Book room         low
+ + New list         + Add task
+
+                  Details
+                  #142 Prep slides           ── description ──
+                  list      work.meetings    Ten slides at most.
+                  status    ◐ in progress    ── subtasks ──
+                  priority  high               ● 142.1. outline
+                                               + add subtask
 
  d Done  i In progress  u Undone  r Remove  e Edit  m Move  …
 ```
 
 The details sit below the tasks on every tab, with the fields on the left and
-the subtasks and description on the right. Long titles wrap. The footer shows
-the main keys for the focused pane; `h` lists every key.
+the description above the subtasks on the right. Long titles wrap. The footer
+shows the main keys for the focused pane; `h` lists every key.
+
+Each task list has columns under a fixed header row:
+
+| Tab | Columns |
+|---|---|
+| Tasks | Task, Priority, Due |
+| Agenda | List, Task, Priority, Due, under the section headings |
+| Trash | #, List, Task, Priority, Due, Removed |
 
 | Tab | Shows |
 |---|---|
@@ -101,12 +112,14 @@ bar. A zoomed pane hides the bar, so restore it with `z` first.
 
 | Key | Does |
 |---|---|
-| `enter` | On a list: move to its tasks. On a view: open the [saved view](#saved-views). |
+| `enter` | On a list: move to its tasks. On a view: open the [saved view](#saved-views). On `+ New list`: the new list popup. |
 | `shift+left`, `shift+right` | Collapse or expand a list. |
 | `n` | New list. A name typed with the `delimiter` becomes a sublist. |
-| `R` | Rename the list and its sublists. |
-| `D` | Delete the list and its sublists, after a yes/no prompt (`y`/`n`). A delete that fails keeps you on the list. |
-| `c` | Pick a color for the list. |
+| `e` | Open the list's menu: Rename, Color, or Delete. |
+
+Rename and Delete take the list's sublists with them. Delete asks yes/no
+(`y`/`n`) first, and a delete that fails keeps you on the list. A click on
+`+ New list` works like `enter`.
 
 Moving the cursor over a list shows its tasks without leaving the sidebar.
 
@@ -119,10 +132,9 @@ These work on the marked tasks, or on the cursor task when none are marked.
 | `space` | Mark or unmark the task. |
 | `d` `i` `u` | Mark done, in progress, or not started. |
 | `r` | Remove to the [trash](lists.md#trash). |
-| `enter`, `e` | Edit the cursor task in the [form](#forms). |
+| `enter`, `e` | Edit the cursor task in the [form](#forms). `enter` on an add row opens the add form. |
 | `m` | Move to a list picked by fuzzy search. Typing a new name creates the list. |
 | `a` | Add a task beside the cursor task. |
-| `A`, `+` | Add a subtask of the cursor task. |
 | `>` | Indent: make the task a subtask of the sibling above it. |
 | `<` | Outdent: lift the task one level. |
 | `shift+up`, `shift+down` | Move the task among its siblings. Needs [`default_sort manual`](tasks.md#manual-order); otherwise an error toast says so. |
@@ -131,8 +143,13 @@ These work on the marked tasks, or on the cursor task when none are marked.
 | `P` | Show only planned tasks, or all again. See [below](#planned-tasks). |
 | `shift+left`, `shift+right` | Collapse or expand a task. |
 
+`+ Add task` ends each list, and `+ Add subtask` ends each expanded task that
+has subtasks. `enter` or a click opens the add form. Add rows can't be marked,
+moved, or given a status. A task with no subtasks gets its first one from the
+details pane's add row.
+
 `enter` on a list header opens or closes it. `a` adds at the top level when the
-cursor is on a list header or the pane is empty. With `default_sort manual`,
+cursor is on a list header or its `+ Add task` row, or the pane is empty. With `default_sort manual`,
 the new task goes right after the cursor task when its Under field is left as
 it was. Otherwise it goes where the sort puts it.
 
@@ -147,7 +164,6 @@ description, and its subtasks, then a `+ add subtask` row.
 | `left` | Go back to the tasks. |
 | `enter` | On a subtask: select it in the task pane. On the add row: add a subtask. |
 | `d` `i` `u` | Change the highlighted subtask. They do nothing on the add row. |
-| `A`, `+` | Add a subtask of the task. |
 
 On the Agenda tab, `enter` on a subtask opens it on the Tasks tab, and the
 other keys that change tasks do nothing. On the Trash tab the details are for

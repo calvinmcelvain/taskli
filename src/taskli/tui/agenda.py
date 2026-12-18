@@ -11,6 +11,7 @@ from ..commands.session import display_settings
 from ..models.items import TaskliItem
 from .details import Details
 from .keys import TaskKeys
+from .outline import TreePane
 from .task_tree import AgendaTree, Section, TaskTree
 
 _SECTIONS = ("Overdue", "Today", "Upcoming", "Starting")
@@ -49,6 +50,10 @@ class AgendaTab(Vertical, TaskKeys):
         return self.query_one(AgendaTree)
 
     @property
+    def tree_pane(self) -> TreePane:
+        return self.query_one(TreePane)
+
+    @property
     def details(self) -> Details:
         return self.query_one(Details)
 
@@ -57,7 +62,7 @@ class AgendaTab(Vertical, TaskKeys):
         return self.agenda_tree
 
     def compose(self) -> ComposeResult:
-        yield AgendaTree(id="agenda-tree")
+        yield TreePane(AgendaTree(id="agenda-tree"))
         yield Details(id="agenda-details")
 
     def reload(self) -> None:
@@ -74,8 +79,8 @@ class AgendaTab(Vertical, TaskKeys):
         sections: list[Section] = [
             (name, found) for name, found in rows.items() if found
         ]
-        self.agenda_tree.border_title = "Agenda"
-        self.agenda_tree.border_subtitle = self.window or ""
+        self.tree_pane.border_title = "Agenda"
+        self.tree_pane.border_subtitle = self.window or ""
         self.agenda_tree.load_sections(
             sections, delimiter=self._delimiter, keep_cursor=True
         )

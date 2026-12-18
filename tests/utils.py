@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, time
 from pathlib import Path
@@ -27,6 +27,7 @@ from taskli.storage.lists import (
     save_list,
 )
 from taskli.tui.state import ViewSpec
+from taskli.tui.style import Cell
 
 _RESOURCES = Path(__file__).parent / "resources"
 
@@ -338,6 +339,12 @@ async def wait_for(
     while not condition():
         assert loop.time() < deadline, "timed out waiting for the condition"
         await pilot.pause(0.05)
+
+
+def cell_texts(cells: Sequence[Cell]) -> list[str]:
+    """Return the plain text of an outline row's cells."""
+
+    return [cell.content.plain for cell in cells]
 
 
 def resolve(name: str) -> ViewSpec:

@@ -1,3 +1,5 @@
+from datetime import date
+
 from textual.widgets import Static, TabbedContent
 
 from taskli.commands.history import undo
@@ -6,7 +8,9 @@ from taskli.commands.trash import trash_entries
 from taskli.tui.app import TaskliApp
 from taskli.tui.details import Details
 from utils import (
+    cell_texts,
     create_list,
+    freeze_today,
     item_texts,
     record_toasts,
     resolve,
@@ -61,13 +65,46 @@ class TestRows:
             await open_trash(app, pilot)
             rows = row_texts(app)
 
-            assert app.trash_tab.trash_tree.border_title == "Trash"
+            nodes = app.trash_tab.trash_tree.root.children
+
+            assert app.trash_tab.tree_pane.border_title == "Trash"
             assert len(rows) == 3
-            assert rows[0].startswith("#1 home")
+            assert [cell_texts(node.before) for node in nodes] == [
+                ["#1", "home"],
+                ["#2", "work"],
+                ["#3", "work"],
+            ]
             assert "5. task 5" in rows[0]
-            assert rows[1].startswith("#2 work")
             assert "2. task 2" in rows[1]
-            assert rows[2].startswith("#3 work")
+
+        run_pilot(app, scenario)
+
+    def test_a_row_has_priority_due_and_removal_time(
+        self, taskli_env, monkeypatch
+    ):
+        freeze_today(monkeypatch, date(2030, 6, 15))
+        seed_trash(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await open_trash(app, pilot)
+            node = app.trash_tab.trash_tree.root.children[0]
+            pane = app.trash_tab.tree_pane
+            header = pane.query_one(".tree-header", Static).render_line(0).text
+
+            assert cell_texts(node.after) == [
+                "medium",
+                "",
+                "2030-06-15 00:00",
+            ]
+            assert header.split() == [
+                "#",
+                "List",
+                "Task",
+                "Priority",
+                "Due",
+                "Removed",
+            ]
 
         run_pilot(app, scenario)
 
@@ -270,7 +307,7 @@ class TestReload:
             await settle(pilot)
 
             assert app.trash_tab.trash_tree.marks == {1}
-            assert row_texts(app)[0].startswith("✓ #1")
+            assert row_texts(app)[0].startswith("✓ ")
 
         run_pilot(app, scenario)
 

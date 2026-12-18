@@ -1,4 +1,4 @@
-"""The list tree: every list nested by name, then the saved views."""
+"""The list tree: lists nested by name, saved views, and a new-list row."""
 
 from collections.abc import Iterable
 from typing import Literal, NamedTuple
@@ -16,18 +16,22 @@ from .style import list_label, rich_text
 
 
 class Target(NamedTuple):
-    kind: Literal["list", "view"]
+    kind: Literal["list", "view", "new"]
     name: str
 
 
+_NEW_LIST = Target("new", "")
+
+
 class Sidebar(Tree[Target]):
-    """Lists nested by dotted name, with the saved views below."""
+    """Lists nested by dotted name, the saved views, and a new-list row."""
 
     BINDINGS = [
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
         Binding("shift+left", "collapse", "Collapse", show=False),
         Binding("shift+right", "expand", "Expand", show=False),
+        Binding("e", "edit_list", "Edit"),
     ]
 
     class ListSelected(Message):
@@ -40,6 +44,14 @@ class Sidebar(Tree[Target]):
         def __init__(self, name: str) -> None:
             super().__init__()
             self.name = name
+
+    class EditRequested(Message):
+        def __init__(self, name: str) -> None:
+            super().__init__()
+            self.name = name
+
+    class NewListRequested(Message):
+        pass
 
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__("lists", id=id)
@@ -84,6 +96,9 @@ class Sidebar(Tree[Target]):
             self._targets[target] = self.root.add_leaf(
                 rich_text(Content.styled(f"@{view}", "italic")), target
             )
+        self._targets[_NEW_LIST] = self.root.add_leaf(
+            rich_text(Content.styled("+ New list", "italic")), _NEW_LIST
+        )
 
         for node in self._targets.values():
             if not node.children:
@@ -109,7 +124,7 @@ class Sidebar(Tree[Target]):
         return node.data if node is not None else None
 
     def select_target(self, target: Target, *, quiet: bool = False) -> bool:
-        """Move the cursor to a list or view; quiet skips the highlight."""
+        """Move the cursor to a row; quiet skips the highlight."""
 
         node = self._targets.get(target)
         if node is None:
@@ -145,8 +160,15 @@ class Sidebar(Tree[Target]):
             return
         if target.kind == "list":
             self.post_message(self.ListSelected(target.name, activate=True))
-        else:
+        elif target.kind == "view":
             self.post_message(self.ViewSelected(target.name))
+        else:
+            self.post_message(self.NewListRequested())
+
+    def action_edit_list(self) -> None:
+        target = self.selected_target()
+        if target is not None and target.kind == "list":
+            self.post_message(self.EditRequested(target.name))
 
     def action_cursor_up(self) -> None:
         """Move up a row, or say the top was reached."""

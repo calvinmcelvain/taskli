@@ -335,7 +335,8 @@ class TestUpInDetails:
             await pilot.press("down", "down")
             await settle(pilot)
 
-            assert details.scroll_y == 1
+            assert details.scroll_y == 2
+            assert details.highlighted_subtask() == "1.1"
 
             await pilot.press("up")
             await settle(pilot)
@@ -352,7 +353,7 @@ class TestUpInDetails:
 
 
 def subtask_lines(details: Details) -> list[str]:
-    subtasks = details.query(Static)[1]
+    subtasks = details.query(Static)[2]
     region = Region(0, 0, *subtasks.outer_size)
 
     return [strip.text for strip in subtasks.render_lines(region)]
@@ -361,7 +362,7 @@ def subtask_lines(details: Details) -> list[str]:
 def row_on_screen(details: Details) -> tuple[int, int]:
     """Return the screen lines the highlighted subtask row starts and ends."""
 
-    subtasks = details.query(Static)[1]
+    subtasks = details.query(Static)[2]
     lines = subtask_lines(details)
     starts = [
         index
@@ -420,7 +421,78 @@ class TestDetailsCursor:
         run_pilot(app, scenario)
 
 
+class TestDetailsDescription:
+    def test_sits_above_the_subtasks(self, taskli_env):
+        seed_work(taskli_env, description="notes")
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            fields, description, subtasks = app.tasks_tab.details.query(Static)
+
+            assert description.region.y == fields.region.y
+            assert subtasks.region.y > description.region.y
+
+        run_pilot(app, scenario)
+
+    def test_takes_no_line_when_empty(self, taskli_env):
+        seed_work(taskli_env)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            fields, _, subtasks = app.tasks_tab.details.query(Static)
+
+            assert subtasks.region.y == fields.region.y
+
+        run_pilot(app, scenario)
+
+
 class TestDetailsScroll:
+    def test_scrolls_past_a_wrapped_description_first(self, taskli_env):
+        work = TaskliList(name="work")
+        add_item(work, "parent", description=("word " * 300).strip())
+        for text in ("first", "second", "third"):
+            add_subtask(work, "1", text)
+        save_list(taskli_env, work)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            details = app.tasks_tab.details
+            await pilot.press("right")
+            await settle(pilot)
+
+            def in_view() -> bool:
+                top, bottom = row_on_screen(details)
+                view = details.scrollable_content_region
+
+                return bool(view.y <= top and bottom <= view.bottom)
+
+            for _ in range(200):
+                scrolled, visible = details.scroll_y, in_view()
+                await pilot.press("down")
+                await settle(pilot)
+                if details.highlighted_subtask() != "1.1":
+                    break
+
+                assert details.scroll_y == scrolled + 1
+
+            assert details.highlighted_subtask() == "1.2"
+            assert scrolled > 0
+            assert visible
+            assert in_view()
+
+            moves = (("down", "1.3"), ("up", "1.2"), ("up", "1.1"))
+            for key, subtask in moves:
+                await pilot.press(key)
+                await settle(pilot)
+
+                assert details.highlighted_subtask() == subtask
+                assert in_view()
+
+        run_pilot(app, scenario, size=(120, 24))
+
     def test_another_task_opens_at_the_top(self, taskli_env):
         work = TaskliList(name="work")
         for text in ("first", "second"):
@@ -644,7 +716,7 @@ class TestEnterAndClick:
             tree = app.tasks_tab.task_tree
 
             # the second row, well right of its arrow.
-            await pilot.click("#task-tree", offset=(12, 2))
+            await pilot.click("#task-tree", offset=(12, 1))
             await settle(pilot)
 
             assert tree.cursor_row().item.id == "1.1"

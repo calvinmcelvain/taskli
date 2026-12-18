@@ -120,7 +120,6 @@ class TestFooter:
                 "Edit",
                 "Move",
                 "Add",
-                "Subtask",
                 "Filter",
                 "Help",
                 "Quit",

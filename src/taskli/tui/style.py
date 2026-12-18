@@ -1,5 +1,8 @@
 """Textual content for the markers and colors that ``models`` defines."""
 
+from collections.abc import Sequence
+from typing import NamedTuple
+
 from rich.segment import Segment
 from rich.style import Style as RichStyle
 from rich.table import Table
@@ -17,6 +20,14 @@ from ..models.items import TaskliItem
 # as they are.
 
 _MAX_TAGS_WIDTH = 24
+# the "Priority" header is wider than any priority.
+PRIORITY_WIDTH = 8
+DUE_WIDTH = 10
+
+
+class Cell(NamedTuple):
+    content: Content
+    width: int
 
 
 def rich_text(content: Content) -> Text:
@@ -31,7 +42,14 @@ def rich_text(content: Content) -> Text:
 
 
 def outline_row(
-    guides: str, arrow: str, label: Content, *, hang: int, toggle: bool
+    guides: str,
+    arrow: str,
+    label: Content,
+    *,
+    hang: int,
+    toggle: bool,
+    before: Sequence[Cell] = (),
+    after: Sequence[Cell] = (),
 ) -> Table:
     """Return an outline row whose wrapped lines hang under the label.
 
@@ -41,11 +59,15 @@ def outline_row(
         How many characters of the label stay left of the wrapped lines.
     toggle : bool
         Whether a click on the arrow opens or closes the row.
+    before : Sequence[Cell]
+        Fixed-width cells left of the label.
+    after : Sequence[Cell]
+        Fixed-width cells that line up on the right.
 
     Returns
     -------
     Table
-        A two-column grid: the lead-in, then the text that wraps.
+        A grid as wide as the row, where the label's column takes the slack.
     """
 
     text = rich_text(label)
@@ -54,10 +76,42 @@ def outline_row(
         (arrow, RichStyle(meta={"toggle": True}) if toggle else ""),
         text[:hang],
     )
-    row = Table.grid()
-    row.add_column(width=lead.cell_len, no_wrap=True)
-    row.add_column(overflow="fold")
-    row.add_row(lead, text[hang:])
+
+    return _grid(before, lead, text[hang:], after)
+
+
+def header_row(
+    title: str, before: Sequence[Cell], after: Sequence[Cell]
+) -> Table:
+    """Return the column names, laid out as an outline row is."""
+
+    text = Text(title, no_wrap=True, overflow="crop")
+
+    return _grid(before, Text(), text, after)
+
+
+def _grid(
+    before: Sequence[Cell], lead: Text, text: Text, after: Sequence[Cell]
+) -> Table:
+    """Lay out a row's columns, two spaces around each fixed cell."""
+
+    row = Table.grid(expand=True)
+    parts: list[Text] = []
+    for cell in before:
+        row.add_column(width=cell.width, overflow="fold")
+        row.add_column(width=2)
+        parts.extend([rich_text(cell.content), Text()])
+    # a zero-width column would still take a space.
+    if lead:
+        row.add_column(width=lead.cell_len, no_wrap=True)
+        parts.append(lead)
+    row.add_column(ratio=1, overflow="fold")
+    parts.append(text)
+    for cell in after:
+        row.add_column(width=2)
+        row.add_column(width=cell.width, overflow="fold")
+        parts.extend([Text(), rich_text(cell.content)])
+    row.add_row(*parts)
 
     return row
 
@@ -103,6 +157,34 @@ def attribute_text(name: str, item: TaskliItem) -> Content:
     return Content.styled(attribute.render_format(item), style or "")
 
 
+def detail_headers() -> tuple[Cell, Cell]:
+    """Return the header cells over the priority and due columns."""
+
+    priority, due = (
+        Content(registry.ATTRIBUTES[name].column_header or "")
+        for name in ("priority", "due_date")
+    )
+
+    return Cell(priority, PRIORITY_WIDTH), Cell(due, DUE_WIDTH)
+
+
+def priority_cell(item: TaskliItem) -> Cell:
+    """Return a task's priority, dimmed when medium or done."""
+
+    dim = item.done or item.priority is Priority.MEDIUM
+    style = "dim" if dim else item.priority.color
+
+    return Cell(Content.styled(item.priority.label, style), PRIORITY_WIDTH)
+
+
+def due_cell(item: TaskliItem) -> Cell:
+    """Return a task's due date, dimmed when done."""
+
+    due = attribute_text("due_date", item)
+
+    return Cell(due.stylize("dim") if item.done else due, DUE_WIDTH)
+
+
 def item_lead(item: TaskliItem, *, gutter: str = "") -> Content:
     """Return what comes before a task's text: gutter, marker, and id."""
 
@@ -117,7 +199,7 @@ def item_lead(item: TaskliItem, *, gutter: str = "") -> Content:
 def item_label(
     item: TaskliItem, *, gutter: str = "", detail: bool = True
 ) -> Content:
-    """Return a task's row: marker, id, text, then its priority and dates."""
+    """Return a task's row: marker, id, text, then its flags and tags."""
 
     dim = "dim strike" if item.done else ""
     parts: list[str | Content | tuple[str, str]] = [
@@ -130,16 +212,6 @@ def item_label(
     for flag, present in (("¶", item.description), ("↻", item.recurrence)):
         if present:
             parts.append((f" {flag}", dim or "dim"))
-    if item.priority is not Priority.MEDIUM:
-        parts.append(
-            (
-                f" !{item.priority.label}",
-                "dim" if item.done else item.priority.color,
-            )
-        )
-    if item.due_date is not None:
-        due = attribute_text("due_date", item)
-        parts.extend([" ", due if not item.done else due.stylize("dim")])
     tags = " ".join(f"#{tag}" for tag in item.tags)
     if tags and len(tags) <= _MAX_TAGS_WIDTH:
         parts.append((f" {tags}", "dim"))

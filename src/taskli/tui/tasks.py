@@ -25,17 +25,15 @@ from .forms import (
     ConfirmDialog,
     FilterForm,
     ItemForm,
+    ListMenu,
     NameForm,
     item_modifiers,
 )
 from .keys import TaskKeys
+from .outline import TreePane
 from .sidebar import Sidebar, Target
 from .state import Shown, ViewSpec, describe_filter
 from .task_tree import TaskTree
-
-_LIST_ACTIONS = frozenset(
-    {"new_list", "rename_list", "delete_list", "color_list"}
-)
 
 
 # Horizontal first, since a widget takes its CSS from its first base only.
@@ -47,7 +45,6 @@ class TasksTab(Horizontal, TaskKeys):
     # here rather than on the panes, so the details pane shares the keys.
     BINDINGS = [
         Binding("a", "add_task", "Add"),
-        Binding("A,+", "add_subtask", "Subtask"),
         Binding("f", "filter_tasks", "Filter"),
         Binding(">", "indent_task", "Indent", show=False),
         Binding("<", "outdent_task", "Outdent", show=False),
@@ -57,10 +54,7 @@ class TasksTab(Horizontal, TaskKeys):
         Binding(
             "shift+down", "reorder_task(1)", "Down", show=False, priority=True
         ),
-        Binding("n", "new_list", "New list"),
-        Binding("R", "rename_list", "Rename"),
-        Binding("D", "delete_list", "Delete"),
-        Binding("c", "color_list", "Color"),
+        Binding("n", "new_list", "New list", show=False),
     ]
 
     class AgendaRequested(Message):
@@ -96,6 +90,10 @@ class TasksTab(Horizontal, TaskKeys):
         return self.query_one(TaskTree)
 
     @property
+    def tree_pane(self) -> TreePane:
+        return self.query_one(TreePane)
+
+    @property
     def details(self) -> Details:
         return self.query_one(Details)
 
@@ -125,7 +123,7 @@ class TasksTab(Horizontal, TaskKeys):
     def compose(self) -> ComposeResult:
         yield Sidebar(id="sidebar")
         with Vertical(id="task-pane"):
-            yield TaskTree(id="task-tree")
+            yield TreePane(TaskTree(id="task-tree"))
             yield Static("", id="task-footer", markup=False)
             yield Details(id="details")
 
@@ -245,18 +243,21 @@ class TasksTab(Horizontal, TaskKeys):
             [(event.list_name, event.parent_id, event.parent_text)],
         )
 
+    def on_task_tree_add_requested(self, event: TaskTree.AddRequested) -> None:
+        event.stop()
+        self._add_under(event.list_name, event.under)
+
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
         focused = self.app.focused
+        # of the tab's own keys, only the new-list one is for the sidebar.
         if isinstance(focused, Sidebar):
-            allowed = action in _LIST_ACTIONS
-        elif action in _LIST_ACTIONS:
+            allowed = action == "new_list"
+        elif action == "new_list":
             allowed = False
         elif isinstance(focused, Details):
-            allowed = action == "add_subtask" or (
-                action == "mark_status" and parameters != ("remove",)
-            )
+            allowed = action == "mark_status" and parameters != ("remove",)
         else:
             allowed = isinstance(focused, TaskTree)
 
@@ -267,7 +268,7 @@ class TasksTab(Horizontal, TaskKeys):
         if row is None:
             self._open_add(self._empty_pane_list(), "", None)
         elif row.item is None:
-            self._open_add(row.list_name, "", None)
+            self._add_under(row.list_name, row.add_under or "")
         else:
             parent = actions.parent_of(row.item.id)
             self._open_add(
@@ -276,20 +277,6 @@ class TasksTab(Horizontal, TaskKeys):
                 row.item.id,
                 [(row.list_name, row.item.id, row.item.text)],
             )
-
-    def action_add_subtask(self) -> None:
-        target = self._cursor_item()
-        if target is None:
-            self.notify("no task selected", severity="warning", markup=False)
-
-            return
-        list_name, item = target
-        self._open_add(
-            list_name,
-            item.id,
-            None,
-            [(list_name, item.id, item.text)],
-        )
 
     def action_filter_tasks(self) -> None:
         self.app.push_screen(FilterForm(), self._apply_filter)
@@ -357,10 +344,28 @@ class TasksTab(Horizontal, TaskKeys):
             NameForm("New list", self._create_list), self._after_new_list
         )
 
-    def action_rename_list(self) -> None:
-        old = self._selected_list()
-        if old is None:
-            return
+    def on_sidebar_new_list_requested(
+        self, event: Sidebar.NewListRequested
+    ) -> None:
+        event.stop()
+        self.action_new_list()
+
+    def on_sidebar_edit_requested(self, event: Sidebar.EditRequested) -> None:
+        event.stop()
+        title = event.name.replace(".", self._delimiter)
+        self.app.push_screen(
+            ListMenu(title), partial(self._list_menu_chosen, event.name)
+        )
+
+    def _list_menu_chosen(self, name: str, choice: str | None) -> None:
+        if choice == "rename":
+            self._rename_list(name)
+        elif choice == "color":
+            self._color_list(name)
+        elif choice == "delete":
+            self._delete_list(name)
+
+    def _rename_list(self, old: str) -> None:
         new = old
 
         def submit(typed: str) -> CommandResult:
@@ -378,10 +383,7 @@ class TasksTab(Horizontal, TaskKeys):
             done,
         )
 
-    def action_delete_list(self) -> None:
-        name = self._selected_list()
-        if name is None:
-            return
+    def _delete_list(self, name: str) -> None:
         try:
             prompt = lists.delete_prompt(name)
         except TaskliError as error:
@@ -392,10 +394,7 @@ class TasksTab(Horizontal, TaskKeys):
             ConfirmDialog(prompt), partial(self._delete_confirmed, name)
         )
 
-    def action_color_list(self) -> None:
-        name = self._selected_list()
-        if name is None:
-            return
+    def _color_list(self, name: str) -> None:
         color = dict(lists.list_entries()).get(name)
         self.app.push_screen(
             ColorPicker(color.name.lower() if color else None),
@@ -422,6 +421,10 @@ class TasksTab(Horizontal, TaskKeys):
         """Run a command on one item, then follow the item."""
 
         self._select_changed(list_name, self._host.run_command(run))
+
+    def _add_under(self, list_name: str, under: str) -> None:
+        parent = self.task_tree.shown_item(list_name, under)
+        self._open_add(list_name, under, None, [parent] if parent else None)
 
     def _open_add(
         self,
@@ -474,17 +477,6 @@ class TasksTab(Horizontal, TaskKeys):
             self.notify(str(error), severity="error", markup=False)
 
             return None
-
-    def _selected_list(self) -> str | None:
-        target = self.sidebar.selected_target()
-        if target is None or target.kind != "list":
-            self.notify(
-                "select a list first", severity="warning", markup=False
-            )
-
-            return None
-
-        return target.name
 
     def _create_list(self, name: str) -> CommandResult:
         return actions.new_list(name.replace(self._delimiter, "."))
@@ -569,7 +561,7 @@ class TasksTab(Horizontal, TaskKeys):
             self.notify(str(error), severity="error", markup=False)
 
             return
-        self.task_tree.border_title = title
+        self.tree_pane.border_title = title
         self.task_tree.load(
             groups,
             headers=headers,

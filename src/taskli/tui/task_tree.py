@@ -21,16 +21,34 @@ from .state import (
     root_id_of,
     toggle_mark,
 )
-from .style import item_label, item_lead, list_label
+from .style import (
+    Cell,
+    detail_headers,
+    due_cell,
+    item_label,
+    item_lead,
+    list_label,
+    priority_cell,
+)
 
 Section = tuple[str, list[tuple[str, TaskliItem]]]
 
 
+def _list_width(names: list[str]) -> int:
+    """Return the List column's width: the longest name, up to 20."""
+
+    lengths = [Content(name).cell_length for name in ["List", *names]]
+
+    return min(max(lengths), 20)
+
+
 class Row(NamedTuple):
-    """What a tree node holds: a list's name, and an item or its header."""
+    """What a tree node holds: an item, a header, or an add row."""
 
     list_name: str
     item: TaskliItem | None
+    # set on an add row: the parent's id, or "" for the top level.
+    add_under: str | None = None
 
 
 class TaskTree(Outline[Row]):
@@ -54,6 +72,12 @@ class TaskTree(Outline[Row]):
 
     class EditRequested(Message):
         pass
+
+    class AddRequested(Message):
+        def __init__(self, list_name: str, under: str) -> None:
+            super().__init__()
+            self.list_name = list_name
+            self.under = under
 
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id)
@@ -126,6 +150,15 @@ class TaskTree(Outline[Row]):
 
         return [(row.list_name, row.item.id, row.item.text)]
 
+    def shown_item(self, list_name: str, item_id: str) -> Shown | None:
+        """Return an item as its row shows it, or None without a row."""
+
+        node = self._find(self.root, (list_name, item_id))
+        if node is None or node.data is None or node.data.item is None:
+            return None
+
+        return (list_name, item_id, node.data.item.text)
+
     def cursor_siblings(self) -> list[str]:
         """Return the ids on screen beside the cursor's, in order."""
 
@@ -168,10 +201,12 @@ class TaskTree(Outline[Row]):
         self._rebuild(keep_cursor=True)
 
     def action_select(self) -> None:
-        """Ask to edit a task row; a header opens or closes."""
+        """Ask to edit a task or to add on an add row; a header toggles."""
 
         row = self.cursor_row()
-        if row is None or row.item is None:
+        if row is not None and row.add_under is not None:
+            self.post_message(self.AddRequested(row.list_name, row.add_under))
+        elif row is None or row.item is None:
             super().action_select()
         else:
             self.post_message(self.EditRequested())
@@ -221,6 +256,11 @@ class TaskTree(Outline[Row]):
         if key is not None:
             self._collapsed.discard(key)
 
+    def _row_clicked(self, node: OutlineNode[Row]) -> None:
+        row = node.data
+        if row is not None and row.add_under is not None:
+            self.post_message(self.AddRequested(row.list_name, row.add_under))
+
     def _gutter(self, key: Key) -> str:
         if not self.marks:
             return ""
@@ -235,7 +275,7 @@ class TaskTree(Outline[Row]):
 
     def _show_subtitle(self) -> None:
         notes = ["done hidden" if self.hide_done else "", self._filter_note]
-        self.border_subtitle = " · ".join(note for note in notes if note)
+        self.set_subtitle(" · ".join(note for note in notes if note))
 
     def _cursor(self) -> OutlineNode[Row] | None:
         if self.cursor_line < 0:
@@ -295,6 +335,18 @@ class TaskTree(Outline[Row]):
 
         return None
 
+    def _find_row(
+        self, node: OutlineNode[Row], row: Row
+    ) -> OutlineNode[Row] | None:
+        for child in node.children:
+            if child.data == row:
+                return child
+            found = self._find_row(child, row)
+            if found is not None:
+                return found
+
+        return None
+
     def _rebuild(self, *, keep_cursor: bool) -> None:
         # one message once the cursor has settled, not one per highlight.
         with self.prevent(Outline.NodeHighlighted):
@@ -310,6 +362,7 @@ class TaskTree(Outline[Row]):
             if keep_cursor
             else None
         )
+        previous = self.cursor_row() if keep_cursor else None
         self.unselect()
         self.clear()
         self._populate()
@@ -331,24 +384,42 @@ class TaskTree(Outline[Row]):
 
         line = restore_cursor(cursor, self._root_ids())
         if line is not None:
+            if previous is not None and previous.item is not None:
+                line = self._task_line(line)
             self.cursor_line = line
+        # an add row has no id, so the rows above it can't move the cursor.
+        if previous is not None and previous.add_under is not None:
+            node = self._find_row(self.root, previous)
+            if node is not None:
+                self.move_cursor(node)
+
+    def _task_line(self, line: int) -> int:
+        """Return the task above an add row, or the line itself."""
+
+        rows = self._rows()
+        above = line
+        while above >= 0 and rows[above].add_under is not None:
+            above -= 1
+        if above < 0 or rows[above].item is None:
+            return line
+
+        return above
 
     def _populate(self) -> None:
+        self.set_columns((), detail_headers())
         for group in self._groups:
             for index, task_list in enumerate(group):
                 parent = self.root
                 if self._headers or index > 0:
                     parent = self._add_header(task_list)
                 self._add_items(parent, task_list.name, task_list.items)
+                self._add_add_row(parent, task_list.name, "")
 
     def _add_header(self, task_list: TaskliList) -> OutlineNode[Row]:
         name = task_list.display_name(self._delimiter)
         label = list_label(name, task_list.color, bold=True)
-        node = self.root.add(label, Row(task_list.name, None), expand=True)
-        # an empty list stays a header with nothing under it.
-        node.allow_expand = bool(task_list.items)
 
-        return node
+        return self.root.add(label, Row(task_list.name, None), expand=True)
 
     def _add_items(
         self,
@@ -364,9 +435,23 @@ class TaskTree(Outline[Row]):
                 Row(list_name, item),
                 expand=(list_name, item.id) not in self._collapsed,
                 hang=len(self._lead_for(list_name, item).plain),
+                after=(priority_cell(item), due_cell(item)),
             )
             self._add_items(node, list_name, item.children)
+            # only under a shown subtask, so a leaf never looks like a parent.
+            if node.children:
+                self._add_add_row(node, list_name, item.id)
             node.allow_expand = bool(node.children)
+
+    def _add_add_row(
+        self, parent: OutlineNode[Row], list_name: str, under: str
+    ) -> None:
+        text = "+ Add subtask" if under else "+ Add task"
+        gutter = "  " if self.marks else ""
+        parent.add_leaf(
+            Content.assemble(gutter, (text, "italic")),
+            Row(list_name, None, under),
+        )
 
 
 class AgendaTree(TaskTree):
@@ -411,31 +496,27 @@ class AgendaTree(TaskTree):
             self.cursor_line = 1
 
     def _populate(self) -> None:
+        width = _list_width(
+            [
+                list_name.replace(".", self._delimiter)
+                for _, rows in self._sections
+                for list_name, _ in rows
+            ]
+        )
+        self.set_columns((Cell(Content("List"), width),), detail_headers())
         for title, rows in self._sections:
             header = self.root.add(
                 Content.styled(title, "bold"), Row("", None), expand=True
             )
             for list_name, item in rows:
+                name = list_name.replace(".", self._delimiter)
                 header.add_leaf(
                     self._label_for(list_name, item),
                     Row(list_name, item),
                     hang=len(self._lead_for(list_name, item).plain),
+                    before=(Cell(Content.styled(name, "dim"), width),),
+                    after=(priority_cell(item), due_cell(item)),
                 )
-
-    def _label_for(self, list_name: str, item: TaskliItem) -> Content:
-        return Content.assemble(
-            self._prefix(list_name, item), item_label(item)
-        )
-
-    def _lead_for(self, list_name: str, item: TaskliItem) -> Content:
-        return Content.assemble(self._prefix(list_name, item), item_lead(item))
-
-    def _prefix(self, list_name: str, item: TaskliItem) -> Content:
-        name = list_name.replace(".", self._delimiter)
-
-        return Content.assemble(
-            self._gutter((list_name, item.id)), (f"{name}  ", "dim")
-        )
 
 
 class TrashRow(NamedTuple):
@@ -555,23 +636,15 @@ class TrashTree(Outline[TrashRow]):
         return self.get_node_at_line(self.cursor_line)
 
     def _label_for(self, row: TrashRow) -> Content:
-        removed = row.entry.removed_at.strftime("%Y-%m-%d %H:%M")
-
-        return Content.assemble(
-            self._prefix(row),
-            item_label(row.entry.item, detail=False),
-            (f"  {removed}", "dim"),
+        return item_label(
+            row.entry.item, gutter=self._gutter(row.number), detail=False
         )
 
-    def _prefix(self, row: TrashRow) -> Content:
-        gutter = ""
-        if self.marks:
-            gutter = "✓ " if row.number in self.marks else "  "
-        name = row.entry.list_name.replace(".", self._delimiter)
+    def _gutter(self, number: int) -> str:
+        if not self.marks:
+            return ""
 
-        return Content.assemble(
-            gutter, (f"#{row.number} ", "bold"), (f"{name}  ", "dim")
-        )
+        return "✓ " if number in self.marks else "  "
 
     def _rebuild(self, *, keep_cursor: bool) -> None:
         # the cursor row is its position, which only `clear` resets.
@@ -581,13 +654,42 @@ class TrashTree(Outline[TrashRow]):
             self.unselect()
             self.clear()
 
-            for number, entry in enumerate(self._entries, start=1):
+            names = [
+                entry.list_name.replace(".", self._delimiter)
+                for entry in self._entries
+            ]
+            number_width = len(f"#{len(self._entries)}")
+            list_width = _list_width(names)
+            removed_width = len("YYYY-MM-DD HH:MM")
+            self.set_columns(
+                (
+                    Cell(Content("#"), number_width),
+                    Cell(Content("List"), list_width),
+                ),
+                (*detail_headers(), Cell(Content("Removed"), removed_width)),
+            )
+
+            for number, (entry, name) in enumerate(
+                zip(self._entries, names, strict=True), start=1
+            ):
                 row = TrashRow(number, entry)
-                lead = Content.assemble(
-                    self._prefix(row), item_lead(entry.item)
-                )
+                removed = entry.removed_at.strftime("%Y-%m-%d %H:%M")
+                lead = item_lead(entry.item, gutter=self._gutter(number))
                 self.root.add_leaf(
-                    self._label_for(row), row, hang=len(lead.plain)
+                    self._label_for(row),
+                    row,
+                    hang=len(lead.plain),
+                    before=(
+                        Cell(
+                            Content.styled(f"#{number}", "bold"), number_width
+                        ),
+                        Cell(Content.styled(name, "dim"), list_width),
+                    ),
+                    after=(
+                        priority_cell(entry.item),
+                        due_cell(entry.item),
+                        Cell(Content.styled(removed, "dim"), removed_width),
+                    ),
                 )
 
             if self._entries:

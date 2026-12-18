@@ -61,15 +61,13 @@ HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
     (
         "Lists",
         (
-            (("enter",), "Go to the tasks, or open a view"),
+            (("enter",), "Go to the tasks, open a view, add a list"),
             (("space",), "Open or close the list's sublists"),
             (("shift+left", "shift+right"), "Collapse or expand"),
             (("shift+space",), "Collapse or expand the whole level"),
             (("shift+up", "shift+down"), "Previous or next at this level"),
             (("n",), "New list"),
-            (("R",), "Rename the list"),
-            (("D",), "Delete the list"),
-            (("c",), "Color the list"),
+            (("e",), "Rename, color, or delete the list"),
         ),
     ),
     (
@@ -80,10 +78,9 @@ HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
             (("i",), "In progress"),
             (("u",), "Undone"),
             (("r",), "Remove to the trash"),
-            (("enter", "e"), "Edit"),
+            (("enter", "e"), "Edit, or add on a + row"),
             (("m",), "Move to another list"),
             (("a",), "Add a task"),
-            (("A", "+"), "Add a subtask"),
             ((">",), "Indent under the task above"),
             (("<",), "Outdent one level"),
             (("shift+up", "shift+down"), "Reorder (manual sort only)"),
@@ -101,7 +98,6 @@ HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
             (("enter",), "Open the subtask, or add one"),
             (("left",), "Go back to the tasks"),
             (("d", "i", "u"), "Set a subtask's status (Tasks tab)"),
-            (("A", "+"), "Add a subtask (Tasks tab)"),
         ),
     ),
     (
@@ -591,6 +587,40 @@ class HelpScreen(ModalScreen[None]):
                 yield Label("↑↓ scroll · h / esc close", id="hint")
 
     def action_close(self) -> None:
+        self.dismiss(None)
+
+
+class ListMenu(ModalScreen[str | None]):
+    """Pick what to do with a list: ``rename``, ``color``, or ``delete``."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    BINDINGS: ClassVar[list[BindingType]] = [*_CANCEL_KEYS]
+
+    def __init__(self, list_name: str) -> None:
+        super().__init__()
+        self._list_name = list_name
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog", classes="card"):
+            yield Label(Content(self._list_name), id="title")
+            with Vertical(id="body"):
+                yield OptionList(
+                    Option("Rename", id="rename"),
+                    Option("Color", id="color"),
+                    Option("Delete", id="delete"),
+                    id="actions",
+                    compact=True,
+                )
+                yield Label("enter pick · esc cancel", id="hint")
+
+    def on_option_list_option_selected(
+        self, event: OptionList.OptionSelected
+    ) -> None:
+        event.stop()
+        self.dismiss(event.option_id)
+
+    def action_cancel(self) -> None:
         self.dismiss(None)
 
 

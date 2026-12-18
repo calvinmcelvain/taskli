@@ -14,6 +14,7 @@ from taskli.tui.task_tree import Row
 from utils import (
     add_item,
     add_subtask,
+    cell_texts,
     create_list,
     freeze_today,
     item_texts,
@@ -97,15 +98,23 @@ class TestSections:
 
         run_pilot(app, scenario)
 
-    def test_a_row_shows_its_list_and_the_task(self, agenda_env):
+    def test_a_row_shows_its_list_and_the_task_in_columns(self, agenda_env):
         app = make_app()
 
         async def scenario(pilot):
             await open_agenda(app, pilot)
             row = app.agenda_tab.agenda_tree.root.children[0].children[1]
+            header = app.agenda_tab.tree_pane.query_one(".tree-header", Static)
 
-            assert str(row.label).startswith("home  ")
-            assert "5. milk" in str(row.label)
+            assert cell_texts(row.before) == ["home"]
+            assert str(row.label) == "☐ 5. milk"
+            assert cell_texts(row.after) == ["medium", "2030-06-12"]
+            assert header.render_line(0).text.split() == [
+                "List",
+                "Task",
+                "Priority",
+                "Due",
+            ]
 
         run_pilot(app, scenario)
 
@@ -119,7 +128,7 @@ class TestSections:
             await pilot.pause()
 
             assert list(sections(app)) == ["Overdue", "Today"]
-            assert app.agenda_tab.agenda_tree.border_subtitle == "today"
+            assert app.agenda_tab.tree_pane.border_subtitle == "today"
 
         run_pilot(app, scenario)
 
@@ -323,7 +332,7 @@ class TestOpenInTasks:
             tasks = app.tasks_tab
 
             assert app.query_one(TabbedContent).active == "tasks"
-            assert tasks.task_tree.border_title == "home"
+            assert tasks.tree_pane.border_title == "home"
             assert tasks.task_tree.cursor_row().item.text == "milk"
             assert tasks.task_tree.has_focus
 
