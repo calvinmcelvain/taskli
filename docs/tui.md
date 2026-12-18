@@ -40,7 +40,7 @@ tk --ui work      # opens on work
  ─ views ─
    @focus         Details
                   #142 Prep slides           ── subtasks ──
-                  list      work.meetings    ▸ ● 142.1. outline
+                  list      work.meetings      ● 142.1. outline
                   status    ◐ in progress      + add subtask
                   priority  high             ── description ──
                                              Ten slides at most.
@@ -50,7 +50,7 @@ tk --ui work      # opens on work
 
 The details sit below the tasks on every tab, with the fields on the left and
 the subtasks and description on the right. Long titles wrap. The footer shows
-the keys that work in the focused pane.
+the main keys for the focused pane; `h` lists every key.
 
 | Tab | Shows |
 |---|---|
@@ -69,7 +69,9 @@ title over 45 characters and ends it with `...`.
 ## Keys
 
 `j`/`k` move up and down like the arrow keys. `left` and `right` switch panes,
-and `h`/`l` collapse and expand. Keys are fixed; there is no keymap setting.
+and `shift+left`/`shift+right` collapse and expand. On a row with nothing to
+collapse, `shift+left` moves to the parent. Keys are fixed; there is no keymap
+setting.
 
 ### Global
 
@@ -82,6 +84,7 @@ and `h`/`l` collapse and expand. Keys are fixed; there is no keymap setting.
 | `ctrl+z` | Undo the last change. |
 | `z` | Zoom the focused pane, details included, to full screen; again to restore. `left` and `right` wait until then. |
 | `b` | Hide or show the sidebar. |
+| `h` | Show a popup listing every key; `escape` or `h` closes it. |
 | `q` | Quit. |
 
 ### Tab bar
@@ -99,7 +102,7 @@ bar. A zoomed pane hides the bar, so restore it with `z` first.
 | Key | Does |
 |---|---|
 | `enter` | On a list: move to its tasks. On a view: open the [saved view](#saved-views). |
-| `h` `l` | Collapse or expand a list. |
+| `shift+left`, `shift+right` | Collapse or expand a list. |
 | `n` | New list. A name typed with the `delimiter` becomes a sublist. |
 | `R` | Rename the list and its sublists. |
 | `D` | Delete the list and its sublists, after a yes/no prompt (`y`/`n`). A delete that fails keeps you on the list. |
@@ -126,7 +129,7 @@ These work on the marked tasks, or on the cursor task when none are marked.
 | `f` | Open the [filter form](#filter). |
 | `H` | Hide or show done items (session only). |
 | `P` | Show only planned tasks, or all again. See [below](#planned-tasks). |
-| `h` `l` | Collapse or expand a task. |
+| `shift+left`, `shift+right` | Collapse or expand a task. |
 
 `enter` on a list header opens or closes it. `a` adds at the top level when the
 cursor is on a list header or the pane is empty. With `default_sort manual`,
@@ -161,7 +164,7 @@ Keys apply while the agenda list is focused.
 | `enter`, `e` | Edit the cursor row. |
 | `m` | Move to a picked list. |
 | `g` | Go to the task in its list on the Tasks tab. |
-| `h` `l` | Collapse or expand a section. |
+| `shift+left`, `shift+right` | Collapse or expand a section. |
 
 ### Trash
 

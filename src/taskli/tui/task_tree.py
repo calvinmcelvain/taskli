@@ -37,13 +37,11 @@ class TaskTree(Outline[Row]):
     """Items as a tree, with marks, and done items that can be hidden."""
 
     BINDINGS = [
-        Binding("space", "mark", "Mark"),
-        Binding("H", "toggle_done", "Hide done"),
-        Binding("P", "toggle_planned", "Planned"),
+        Binding("space", "mark", "Mark", show=False),
+        Binding("H", "toggle_done", "Hide done", show=False),
+        Binding("P", "toggle_planned", "Planned", show=False),
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
-        Binding("h", "collapse", "Collapse", show=False),
-        Binding("l", "expand", "Expand", show=False),
     ]
 
     class RowChanged(Message):
@@ -204,20 +202,6 @@ class TaskTree(Outline[Row]):
 
     def action_toggle_planned(self) -> None:
         self.post_message(self.PlannedToggled())
-
-    def action_collapse(self) -> None:
-        node = self._cursor()
-        if node is None:
-            return
-        if node.allow_expand and node.is_expanded:
-            node.collapse()
-        elif node.parent is not None and not node.parent.is_root:
-            self.move_cursor(node.parent)
-
-    def action_expand(self) -> None:
-        node = self._cursor()
-        if node is not None and node.allow_expand and node.is_collapsed:
-            node.expand()
 
     def on_outline_node_highlighted(
         self, event: Outline.NodeHighlighted
@@ -465,7 +449,7 @@ class TrashTree(Outline[TrashRow]):
     """The trash, newest first, with marks."""
 
     BINDINGS = [
-        Binding("space", "mark", "Mark"),
+        Binding("space", "mark", "Mark", show=False),
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
     ]

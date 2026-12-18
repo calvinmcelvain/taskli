@@ -165,8 +165,8 @@ class Outline[Data](OptionList):
     """A tree with indent guides, one option per visible row."""
 
     BINDINGS = [
-        Binding("shift+left", "cursor_parent", "Parent", show=False),
-        Binding("shift+right", "cursor_parent_next", "Next", show=False),
+        Binding("shift+left", "collapse", "Collapse", show=False),
+        Binding("shift+right", "expand", "Expand", show=False),
         Binding("shift+up", "cursor_sibling(-1)", "Previous", show=False),
         Binding("shift+down", "cursor_sibling(1)", "Next", show=False),
         Binding("shift+space", "toggle_siblings", "Toggle all", show=False),
@@ -311,22 +311,23 @@ class Outline[Data](OptionList):
         if node is not None:
             self._toggle(node)
 
-    def action_cursor_parent(self) -> None:
-        """Move to the parent row."""
+    def action_collapse(self) -> None:
+        """Close the cursor's node, or move to its parent."""
 
         node = self._cursor_node()
-        if node is not None:
+        if node is None:
+            return
+        if node.allow_expand and node.is_expanded:
+            node.collapse()
+        elif node.parent is not None and not node.parent.is_root:
             self.move_cursor(node.parent)
 
-    def action_cursor_parent_next(self) -> None:
-        """Move to the row after the parent's subtree."""
+    def action_expand(self) -> None:
+        """Open the cursor's node."""
 
         node = self._cursor_node()
-        if node is None or node.parent is None:
-            return
-        target = self._sibling(node.parent, 1)
-        if target is not None:
-            self.move_cursor(target)
+        if node is not None and node.allow_expand and node.is_collapsed:
+            node.expand()
 
     def action_cursor_sibling(self, step: int) -> None:
         """Move to the sibling above or below, or out past the last one."""

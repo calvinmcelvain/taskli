@@ -1,5 +1,6 @@
 /* Every popup is a flat card over a dimmed screen. */
-ItemForm, NameForm, FilterForm, ListPicker, ColorPicker, ConfirmDialog {
+ItemForm, NameForm, FilterForm, ListPicker, ColorPicker, ConfirmDialog,
+HelpScreen {
     align: center middle;
     background: $background 60%;
 }
@@ -61,6 +62,14 @@ ItemForm .card { width: 72; }
 FilterForm .card { width: 64; }
 NameForm .card, ListPicker .card, ConfirmDialog .card { width: 60; }
 ColorPicker .card { width: 30; }
+HelpScreen .card { width: 72; }
+
+HelpScreen #keys {
+    height: auto;
+    max-height: 70vh;
+    margin-bottom: 1;
+    scrollbar-size-vertical: 1;
+}
 
 ListPicker #matches { max-height: 12; margin-bottom: 1; }
 ColorPicker #colors { max-height: 70vh; margin-bottom: 1; }

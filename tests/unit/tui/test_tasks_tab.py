@@ -115,7 +115,7 @@ class TestSidebar:
 
         run_pilot(app, scenario)
 
-    def test_h_and_l_collapse_and_expand_a_list(self, taskli_env):
+    def test_shift_arrows_collapse_and_expand_a_list(self, taskli_env):
         seed_lists(taskli_env)
         app = make_app("work")
 
@@ -125,13 +125,13 @@ class TestSidebar:
             sidebar.focus()
             work = sidebar.root.children[1]
 
-            await pilot.press("h")
+            await pilot.press("shift+left")
             assert work.is_collapsed
 
-            await pilot.press("l")
+            await pilot.press("shift+right")
             assert work.is_expanded
 
-            await pilot.press("j", "h")
+            await pilot.press("j", "shift+left")
             await pilot.pause()
             assert sidebar.selected_target() == Target("list", "work")
 
@@ -608,7 +608,7 @@ class TestCursor:
 
         run_pilot(app, scenario)
 
-    def test_h_collapses_and_l_expands(self, taskli_env):
+    def test_shift_arrows_collapse_and_expand(self, taskli_env):
         work = TaskliList(name="work")
         add_item(work, "parent")
         add_subtask(work, "1", "child")
@@ -619,15 +619,15 @@ class TestCursor:
             await pilot.pause()
             node = app.tasks_tab.task_tree.root.children[0]
 
-            await pilot.press("h")
+            await pilot.press("shift+left")
             assert node.is_collapsed
 
-            await pilot.press("l")
+            await pilot.press("shift+right")
             assert node.is_expanded
 
         run_pilot(app, scenario)
 
-    def test_h_on_a_subtask_goes_to_its_parent(self, taskli_env):
+    def test_shift_left_on_a_subtask_goes_to_its_parent(self, taskli_env):
         work = TaskliList(name="work")
         add_item(work, "parent")
         add_subtask(work, "1", "child")
@@ -638,7 +638,7 @@ class TestCursor:
             await pilot.pause()
             tree = app.tasks_tab.task_tree
 
-            await pilot.press("j", "h")
+            await pilot.press("j", "shift+left")
 
             assert tree.cursor_row().item.id == "1"
 
@@ -653,7 +653,7 @@ class TestCursor:
 
         async def scenario(pilot):
             await pilot.pause()
-            await pilot.press("h")
+            await pilot.press("shift+left")
             await settle(pilot)
             app.tasks_tab.reload()
             await settle(pilot)

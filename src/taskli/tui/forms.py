@@ -1,4 +1,4 @@
-"""Modal screens: the item form, filter form, pickers, and dialogs."""
+"""Modal screens: the item form, filter form, pickers, dialogs, and help."""
 
 from collections.abc import Callable, Sequence
 from typing import ClassVar, cast
@@ -32,6 +32,112 @@ _MODIFIER_NAMES = (
 _CANCEL_KEYS: list[BindingType] = [
     Binding("escape", "cancel", "Cancel", show=False)
 ]
+
+# each section's rows: the keys, by Textual's names, and what they do.
+HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
+    (
+        "Global",
+        (
+            (("left", "right"), "Move to the pane on that side"),
+            (("tab",), "Go to the next pane"),
+            (("shift+tab",), "Go to the next tab"),
+            (("up", "down", "k", "j"), "Move up and down"),
+            (("escape",), "Clear marks and filter, or quit"),
+            (("ctrl+z",), "Undo the last change"),
+            (("z",), "Zoom the focused pane, or restore it"),
+            (("b",), "Show or hide the sidebar"),
+            (("h",), "Show this help"),
+            (("q",), "Quit"),
+        ),
+    ),
+    (
+        "Tab bar",
+        (
+            (("up",), "From a pane's top row, go to the tabs"),
+            (("left", "right"), "Switch tab"),
+            (("enter", "space", "down"), "Go into the tab"),
+        ),
+    ),
+    (
+        "Lists",
+        (
+            (("enter",), "Go to the tasks, or open a view"),
+            (("space",), "Open or close the list's sublists"),
+            (("shift+left", "shift+right"), "Collapse or expand"),
+            (("shift+space",), "Collapse or expand the whole level"),
+            (("shift+up", "shift+down"), "Previous or next at this level"),
+            (("n",), "New list"),
+            (("R",), "Rename the list"),
+            (("D",), "Delete the list"),
+            (("c",), "Color the list"),
+        ),
+    ),
+    (
+        "Tasks",
+        (
+            (("space",), "Mark or unmark"),
+            (("d",), "Done"),
+            (("i",), "In progress"),
+            (("u",), "Undone"),
+            (("r",), "Remove to the trash"),
+            (("enter", "e"), "Edit"),
+            (("m",), "Move to another list"),
+            (("a",), "Add a task"),
+            (("A", "+"), "Add a subtask"),
+            ((">",), "Indent under the task above"),
+            (("<",), "Outdent one level"),
+            (("shift+up", "shift+down"), "Reorder (manual sort only)"),
+            (("shift+left", "shift+right"), "Collapse or expand"),
+            (("shift+space",), "Collapse or expand the whole level"),
+            (("f",), "Filter"),
+            (("H",), "Hide or show done tasks"),
+            (("P",), "Show only planned tasks, or all"),
+        ),
+    ),
+    (
+        "Details",
+        (
+            (("up", "down", "k", "j"), "Move through subtasks and scroll"),
+            (("enter",), "Open the subtask, or add one"),
+            (("left",), "Go back to the tasks"),
+            (("d", "i", "u"), "Set a subtask's status (Tasks tab)"),
+            (("A", "+"), "Add a subtask (Tasks tab)"),
+        ),
+    ),
+    (
+        "Agenda",
+        (
+            (("space",), "Mark or unmark"),
+            (("d", "i", "u", "r"), "Done, in progress, undone, remove"),
+            (("enter", "e"), "Edit"),
+            (("m",), "Move to another list"),
+            (("g",), "Go to the task in its list"),
+            (("shift+up", "shift+down"), "Previous or next task"),
+            (("shift+left", "shift+right"), "Collapse or expand"),
+            (("shift+space",), "Collapse or expand every section"),
+        ),
+    ),
+    (
+        "Trash",
+        (
+            (("space",), "Mark or unmark"),
+            (("r",), "Restore"),
+            (("shift+up", "shift+down"), "Previous or next row"),
+        ),
+    ),
+    (
+        "Popups",
+        (
+            (("tab", "shift+tab"), "Move between fields"),
+            (("enter",), "Save, apply, or pick"),
+            (("ctrl+s",), "Save or apply"),
+            (("up", "down"), "Move through suggestions and choices"),
+            (("y", "n"), "Answer yes or no"),
+            (("escape",), "Cancel or close"),
+            (("h",), "Close this help"),
+        ),
+    ),
+)
 
 
 def _tokens(raw: str) -> list[str]:
@@ -451,6 +557,41 @@ class ConfirmDialog(ModalScreen[bool]):
 
     def action_answer(self, answer: bool) -> None:
         self.dismiss(answer)
+
+
+def _help_text() -> Content:
+    """Lay out the help sections, keys beside what they do."""
+
+    lines: list[Content] = []
+    for title, rows in HELP_KEYS:
+        if lines:
+            lines.append(Content(""))
+        lines.append(Content.styled(title, "bold"))
+        for keys, description in rows:
+            lines.append(Content(f"  {' '.join(keys):<24}{description}"))
+
+    return Content("\n").join(lines)
+
+
+class HelpScreen(ModalScreen[None]):
+    """Every key, grouped by where it applies."""
+
+    CSS_PATH = "_css/forms.tcss"
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("escape,h", "close", "Close", show=False)
+    ]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog", classes="card"):
+            yield Label("Help", id="title")
+            with Vertical(id="body"):
+                with VerticalScroll(id="keys"):
+                    yield Static(_help_text())
+                yield Label("↑↓ scroll · h / esc close", id="hint")
+
+    def action_close(self) -> None:
+        self.dismiss(None)
 
 
 class ColorPicker(ModalScreen[str | None]):

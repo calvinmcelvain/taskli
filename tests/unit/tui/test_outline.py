@@ -66,7 +66,7 @@ class TestCollapse:
             await settle(pilot)
             tree = app.tasks_tab.task_tree
 
-            await pilot.press("h")
+            await pilot.press("shift+left")
             await settle(pilot)
             rows = screen_rows(tree)
 
@@ -148,7 +148,7 @@ class TestToggleSiblings:
             tree = app.tasks_tab.task_tree
             tree.select_item("work", "1.1")
 
-            await pilot.press("h", "shift+space")
+            await pilot.press("shift+left", "shift+space")
             await settle(pilot)
             # hiding done tasks builds the tree again.
             await pilot.press("H")
@@ -191,7 +191,7 @@ class TestMark:
 
 
 class TestCursor:
-    def test_moves_to_the_parent(self, taskli_env):
+    def test_collapse_on_a_closed_or_leaf_row_goes_up(self, taskli_env):
         seed_nested(taskli_env)
         app = TaskliApp("work", resolve)
 
@@ -203,26 +203,29 @@ class TestCursor:
             await pilot.press("shift+left")
             assert cursor_id(tree) == "1.1"
 
+            # closes 1.1, then goes up from the closed row.
             await pilot.press("shift+left", "shift+left")
             assert cursor_id(tree) == "1"
 
+            # closes 1, which has no parent row to go to.
+            await pilot.press("shift+left", "shift+left")
+            assert cursor_id(tree) == "1"
+            assert tree.root.children[0].is_collapsed
+
         run_pilot(app, scenario)
 
-    def test_moves_past_the_parent(self, taskli_env):
+    def test_expand_opens_a_closed_row_in_place(self, taskli_env):
         seed_nested(taskli_env)
         app = TaskliApp("work", resolve)
 
         async def scenario(pilot):
             await settle(pilot)
             tree = app.tasks_tab.task_tree
-            tree.select_item("work", "1.1.1")
 
-            await pilot.press("shift+right")
-            assert cursor_id(tree) == "1.2"
+            await pilot.press("shift+left", "shift+right")
 
-            tree.select_item("work", "1.2.1")
-            await pilot.press("shift+right")
-            assert cursor_id(tree) == "1.2.1"
+            assert tree.root.children[0].is_expanded
+            assert cursor_id(tree) == "1"
 
         run_pilot(app, scenario)
 
