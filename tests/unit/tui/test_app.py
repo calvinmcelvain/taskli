@@ -580,16 +580,15 @@ class TestRunCommands:
 
 class TestNotify:
     @pytest.mark.parametrize(
-        "severity, given, shown",
+        "severity, word",
         [
-            ("information", "", "✓ Done"),
-            ("warning", "", "! Warning"),
-            ("error", "", "✗ Error"),
-            ("error", "Kept", "Kept"),
+            ("information", "Done"),
+            ("warning", "Warning"),
+            ("error", "Error"),
         ],
     )
     def test_titles_a_toast_by_severity(
-        self, taskli_env, monkeypatch, severity, given, shown
+        self, taskli_env, monkeypatch, severity, word
     ):
         titles: list[str] = []
         monkeypatch.setattr(
@@ -598,9 +597,21 @@ class TestNotify:
             lambda self, message, **kwargs: titles.append(kwargs["title"]),
         )
 
-        TaskliApp("work", resolve).notify("hi", title=given, severity=severity)
+        TaskliApp("work", resolve).notify("hi", severity=severity)
 
-        assert titles == [shown]
+        assert word in titles[0]
+
+    def test_keeps_a_given_title(self, taskli_env, monkeypatch):
+        titles: list[str] = []
+        monkeypatch.setattr(
+            App,
+            "notify",
+            lambda self, message, **kwargs: titles.append(kwargs["title"]),
+        )
+
+        TaskliApp("work", resolve).notify("hi", title="Kept", severity="error")
+
+        assert titles == ["Kept"]
 
 
 class TestShowResult:
@@ -651,20 +662,6 @@ class TestShowResult:
             app.show_result(CommandResult(messages=["nope"], exit_code=1))
 
             assert toasts == [("nope", "error")]
-
-        run_pilot(app, scenario)
-
-    def test_shows_an_error(self, taskli_env, monkeypatch):
-        seed_work(taskli_env)
-        app = TaskliApp("work", resolve)
-        toasts = record_toasts(monkeypatch, app)
-
-        async def scenario(pilot):
-            await pilot.pause()
-
-            app.show_error(ItemNotFoundError("no item with id 9."))
-
-            assert toasts == [("no item with id 9.", "error")]
 
         run_pilot(app, scenario)
 

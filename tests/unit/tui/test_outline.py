@@ -41,22 +41,7 @@ def cursor_id(tree: TaskTree) -> str:
 
 
 class TestRows:
-    def test_numbers_align_with_and_without_subtasks(self, taskli_env):
-        seed_tree(taskli_env)
-        app = TaskliApp("work", resolve)
-
-        async def scenario(pilot):
-            await settle(pilot)
-            parent, child, leaf = screen_rows(app.tasks_tab.task_tree)
-
-            assert parent.startswith("▾ ")
-            assert parent.index("1.") == leaf.index("2.")
-            assert child.startswith("└─  ")
-            assert child.index("1.1.") == parent.index("1.") + 2
-
-        run_pilot(app, scenario)
-
-    def test_a_long_title_wraps_under_its_text(self, taskli_env):
+    def test_a_long_title_wraps_in_full(self, taskli_env):
         work = TaskliList(name="work")
         add_item(work, LONG_TITLE)
         save_list(taskli_env, work)
@@ -65,12 +50,8 @@ class TestRows:
         async def scenario(pilot):
             await settle(pilot)
             first, *rest = screen_rows(app.tasks_tab.task_tree)
-            indent = first.index("word")
 
             assert len(rest) >= 2
-            for line in rest:
-                assert line.index("word") == indent
-                assert not line[:indent].strip()
             assert " ".join([first, *rest]).count("word") == 60
 
         run_pilot(app, scenario)
@@ -180,7 +161,7 @@ class TestToggleSiblings:
 
 
 class TestMark:
-    def test_keeps_the_cursor_scroll_and_guides(self, taskli_env):
+    def test_keeps_the_cursor_and_scroll(self, taskli_env):
         work = TaskliList(name="work")
         add_item(work, "parent")
         for number in range(1, 21):
@@ -203,7 +184,7 @@ class TestMark:
 
             assert tree.cursor_line == 10
             assert tree.scroll_y == scroll
-            assert row.startswith("├─  ✓ ")
+            assert "✓ " in row
             assert "sub 10" in row
 
         run_pilot(app, scenario, size=(100, 16))

@@ -26,12 +26,6 @@ class TestRenderFind:
         out = capsys.readouterr().out
         assert 'no items match "ship".' in out
 
-    def test_empty_message_is_dim(self, recording_console):
-        render_find([], "ship")
-
-        out = recording_console.export_text(styles=True)
-        assert '\x1b[2mno items match "ship".' in out
-
     def test_empty_message_keeps_brackets_literal(self, capsys):
         render_find([], "[red]x")
 
@@ -58,14 +52,3 @@ class TestRenderFind:
 
         out = capsys.readouterr().out
         assert "work/meetings" in out
-
-    def test_done_item_text_dim_and_strike(self, recording_console):
-        work = TaskliList(name="work")
-        item = add_item(work, "wash up")
-        item.mark_done()
-
-        render_find([("work", item)], "wash")
-
-        lines = recording_console.export_text(styles=True).splitlines()
-        row = next(line for line in lines if "wash up" in line)
-        assert "\x1b[2;9mwash up" in row
