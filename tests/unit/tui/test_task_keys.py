@@ -124,7 +124,7 @@ class TestStatusKeys:
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("j", "space", "k", "h")
+            await pilot.press("j", "space", "k", "shift+left")
             await settle(pilot)
 
             await pilot.press("d")

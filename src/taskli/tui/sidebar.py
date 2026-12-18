@@ -26,8 +26,8 @@ class Sidebar(Tree[Target]):
     BINDINGS = [
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
-        Binding("h", "collapse", "Collapse", show=False),
-        Binding("l", "expand", "Expand", show=False),
+        Binding("shift+left", "collapse", "Collapse", show=False),
+        Binding("shift+right", "expand", "Expand", show=False),
     ]
 
     class ListSelected(Message):

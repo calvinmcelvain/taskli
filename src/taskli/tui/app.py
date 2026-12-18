@@ -12,6 +12,7 @@ from ..commands.session import storage_signature
 from ..exceptions import StaleItemError, TaskliError
 from . import actions
 from .agenda import AgendaTab
+from .forms import HelpScreen
 from .outline import TopReached
 from .state import ViewSpec
 from .tasks import TasksTab
@@ -41,7 +42,9 @@ class TaskliApp(App[int]):
         # priority, to win over the screen's focus keys and the tab bar's
         # hidden arrows; `check_action` turns them off elsewhere.
         Binding("tab", "next_pane", "Next pane", show=False, priority=True),
-        Binding("shift+tab", "cycle_tab", "Next tab", priority=True),
+        Binding(
+            "shift+tab", "cycle_tab", "Next tab", show=False, priority=True
+        ),
         Binding("left", "switch_tab(-1)", "Previous tab", priority=True),
         Binding("right", "switch_tab(1)", "Next tab", priority=True),
         Binding("enter", "enter_tab", "Open"),
@@ -49,9 +52,10 @@ class TaskliApp(App[int]):
         # the first one that is allowed runs.
         Binding("escape", "clear_view", "Clear"),
         Binding("escape", "quit", "Quit", show=False),
-        Binding("ctrl+z", "undo", "Undo"),
-        Binding("z", "toggle_zoom", "Zoom"),
-        Binding("b", "toggle_sidebar", "Sidebar"),
+        Binding("ctrl+z", "undo", "Undo", show=False),
+        Binding("z", "toggle_zoom", "Zoom", show=False),
+        Binding("b", "toggle_sidebar", "Sidebar", show=False),
+        Binding("h", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -288,7 +292,7 @@ class TaskliApp(App[int]):
     ) -> bool | None:
         """Turn off the keys that don't apply to what has focus."""
 
-        if action in ("next_pane", "cycle_tab"):
+        if action in ("next_pane", "cycle_tab", "help"):
             # in a popup, tab and shift+tab move between its fields.
             return len(self.screen_stack) == 1
         if action in ("switch_tab", "enter_tab"):
@@ -340,6 +344,9 @@ class TaskliApp(App[int]):
             # tabs switch straight back to it.
             screen.set_focus(None)
         tabbed.active = tab_id
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())
 
     def action_undo(self) -> None:
         self.run_command(actions.undo)

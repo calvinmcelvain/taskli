@@ -65,10 +65,9 @@ class Details(VerticalScroll, can_focus=True):
     def on_mount(self) -> None:
         self._refresh_body()
 
-    def on_focus(self) -> None:
-        self._refresh_body()
-
-    def on_blur(self) -> None:
+    # focus and blur handlers run before `has_focus` changes, so redraw here.
+    def watch_has_focus(self, has_focus: bool) -> None:
+        super().watch_has_focus(has_focus)
         self._refresh_body()
 
     def show(
@@ -252,7 +251,7 @@ class Details(VerticalScroll, can_focus=True):
         return lines
 
     def _row(self, index: int, label: Content) -> Content:
-        current = index == self._index
+        current = index == self._index and self.has_focus
         row = Content.assemble("▸ " if current else "  ", label)
 
-        return row.stylize("reverse") if current and self.has_focus else row
+        return row.stylize("reverse") if current else row

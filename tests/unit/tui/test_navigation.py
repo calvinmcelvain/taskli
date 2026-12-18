@@ -351,12 +351,18 @@ class TestUpInDetails:
         run_pilot(app, scenario)
 
 
+def subtask_lines(details: Details) -> list[str]:
+    subtasks = details.query(Static)[1]
+    region = Region(0, 0, *subtasks.outer_size)
+
+    return [strip.text for strip in subtasks.render_lines(region)]
+
+
 def row_on_screen(details: Details) -> tuple[int, int]:
     """Return the screen lines the highlighted subtask row starts and ends."""
 
     subtasks = details.query(Static)[1]
-    region = Region(0, 0, *subtasks.outer_size)
-    lines = [strip.text for strip in subtasks.render_lines(region)]
+    lines = subtask_lines(details)
     starts = [
         index
         for index, line in enumerate(lines)
@@ -366,6 +372,52 @@ def row_on_screen(details: Details) -> tuple[int, int]:
     end = next((i for i in starts if i > first), len(lines))
 
     return subtasks.region.y + first, subtasks.region.y + end
+
+
+class TestDetailsCursor:
+    def test_is_shown_only_while_the_pane_has_focus(self, taskli_env):
+        work = TaskliList(name="work")
+        add_item(work, "parent")
+        add_subtask(work, "1", "first")
+        add_subtask(work, "1", "second")
+        save_list(taskli_env, work)
+        app = make_app()
+
+        async def scenario(pilot):
+            await settle(pilot)
+            details = app.tasks_tab.details
+
+            def marked() -> list[str]:
+                lines = subtask_lines(details)
+
+                return [line for line in lines if line.startswith("▸ ")]
+
+            assert marked() == []
+
+            await pilot.press("right")
+            await settle(pilot)
+
+            assert len(marked()) == 1
+            assert "first" in marked()[0]
+
+            await pilot.press("down")
+            await settle(pilot)
+
+            assert len(marked()) == 1
+            assert "second" in marked()[0]
+
+            await pilot.press("left")
+            await settle(pilot)
+
+            assert marked() == []
+
+            await pilot.press("right")
+            await settle(pilot)
+
+            assert len(marked()) == 1
+            assert "second" in marked()[0]
+
+        run_pilot(app, scenario)
 
 
 class TestDetailsScroll:
