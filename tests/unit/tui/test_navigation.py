@@ -182,8 +182,9 @@ class TestTabBar:
 
             for key, tab_id in (
                 ("right", "agenda"),
+                ("right", "done"),
                 ("right", "trash"),
-                ("left", "agenda"),
+                ("left", "done"),
             ):
                 await pilot.press(key)
                 await settle(pilot)
@@ -240,7 +241,7 @@ class TestShiftTab:
         async def scenario(pilot):
             await settle(pilot)
 
-            for tab_id in ("agenda", "trash", "tasks"):
+            for tab_id in ("agenda", "done", "trash", "tasks"):
                 await pilot.press("shift+tab")
                 await settle(pilot)
 

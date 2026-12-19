@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from taskli.commands.trash import trash_entries
+from taskli.env import DAILY_COUNTS_FILE_NAME
 from taskli.hierarchy import ancestor_chain
 from taskli.models.attributes import Color, Operator, Priority
 from taskli.models.config import SortBy
@@ -224,7 +225,12 @@ def trashed_texts():
 def file_contents(storage_dir):
     paths = [*storage_dir.glob("*.json"), *storage_dir.glob("*.next-id")]
 
-    return {path.name: path.read_bytes() for path in paths}
+    # the daily counts are left out: undo doesn't restore them.
+    return {
+        path.name: path.read_bytes()
+        for path in paths
+        if path.name != DAILY_COUNTS_FILE_NAME
+    }
 
 
 def copy_file(storage_dir, name, new_name):

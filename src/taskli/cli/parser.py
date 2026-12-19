@@ -30,7 +30,7 @@ from .modifiers import (
 )
 from .saved_views import DROP_VIEW, SAVE_VIEW, VIEW_FLAGS, VIEWS
 from .ui_commands import UI
-from .view_commands import AGENDA, FIND, VIEW, view_filter
+from .view_commands import AGENDA, FIND, LOG, STATS, VIEW, view_filter
 
 if TYPE_CHECKING:
     from ..models.config import Config
@@ -47,6 +47,8 @@ COMMANDS: tuple[Command, ...] = (
     MIGRATE,
     AGENDA,
     FIND,
+    LOG,
+    STATS,
     UI,
     TRASH,
     RESTORE,

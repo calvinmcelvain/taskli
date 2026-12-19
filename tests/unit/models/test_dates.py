@@ -6,9 +6,11 @@ from taskli.exceptions import InvalidModifierValueError
 from taskli.models.dates import (
     DUE_DATE_KEYWORDS,
     format_date,
+    log_start,
     next_due,
     parse_agenda_window,
     parse_due_date,
+    parse_log_window,
     parse_recurrence,
 )
 from utils import freeze_today
@@ -304,6 +306,55 @@ class TestParseAgendaWindow:
     def test_rejects(self, raw):
         with pytest.raises(InvalidModifierValueError):
             parse_agenda_window(raw)
+
+
+class TestParseLogWindow:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("  TODAY ", "today"),
+            ("Week", "week"),
+            ("month", "month"),
+            ("14", "14"),
+            ("36500", "36500"),
+        ],
+        ids=["today-padded-caps", "week-caps", "month", "digits", "cap"],
+    )
+    def test_accepts(self, raw, expected):
+        assert parse_log_window(raw) == expected
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["", "overdue", "0", "-3", "1.5", "36501", "²", "9" * 5000],
+        ids=[
+            "empty",
+            "overdue",
+            "zero",
+            "negative",
+            "float",
+            "past-cap",
+            "superscript",
+            "past-int-digit-limit",
+        ],
+    )
+    def test_rejects(self, raw):
+        with pytest.raises(InvalidModifierValueError):
+            parse_log_window(raw)
+
+
+class TestLogStart:
+    @pytest.mark.parametrize(
+        ("window", "expected"),
+        [
+            ("today", date(2026, 3, 10)),
+            ("week", date(2026, 3, 4)),
+            ("month", date(2026, 2, 9)),
+            ("3", date(2026, 3, 8)),
+        ],
+        ids=["today", "week", "month", "days"],
+    )
+    def test_counts_today_as_the_last_day(self, window, expected):
+        assert log_start(window) == expected
 
 
 class TestParseRecurrence:

@@ -15,29 +15,25 @@ from ..models.query import (
     due_to_criteria,
     planned_criteria,
 )
+from ..models.stats import count_overdue
 from ..models.tree import walk_items
 from ..workspace import Workspace
+from ._shared import walk_started
 
 
 def check_reminders() -> tuple[int, int]:
     """Count overdue and due-today items across every list on disk."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
-    overdue_filter = Filter(due_to_criteria("overdue"))
     today_filter = Filter(
         due_to_criteria("today") + (Criterion("done", Operator.EQ, False),)
     )
 
     lists, _ = ws.all_lists()
-    overdue = due_today = 0
-    for task_list in lists:
-        for item in walk_items(task_list.started_items(clock.today())):
-            if overdue_filter.matches(item):
-                overdue += 1
-            elif today_filter.matches(item):
-                due_today += 1
+    started = walk_started(lists, clock.today())
+    due_today = sum(today_filter.matches(item) for item in started)
 
-    return overdue, due_today
+    return count_overdue(started), due_today
 
 
 def agenda(

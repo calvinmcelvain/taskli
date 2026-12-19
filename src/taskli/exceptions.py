@@ -19,6 +19,8 @@ __all__ = [
     "InvalidViewNameError",
     "CorruptedConfigFileError",
     "OutdatedConfigFileError",
+    "CorruptedDailyCountsFileError",
+    "OutdatedDailyCountsFileError",
     "CorruptedSavedViewsFileError",
     "OutdatedSavedViewsFileError",
     "CorruptedTrashFileError",
@@ -104,6 +106,14 @@ class CorruptedConfigFileError(TaskliError):
 
 class OutdatedConfigFileError(TaskliError):
     """Raised when the config file uses an outdated schema version."""
+
+
+class CorruptedDailyCountsFileError(TaskliError):
+    """Raised when the daily counts file exists but cannot be parsed."""
+
+
+class OutdatedDailyCountsFileError(TaskliError):
+    """Raised when the daily counts file uses an outdated schema version."""
 
 
 class CorruptedSavedViewsFileError(TaskliError):

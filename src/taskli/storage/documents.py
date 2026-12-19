@@ -12,16 +12,19 @@ from pydantic import BaseModel, ValidationError
 from .. import migrations
 from ..exceptions import (
     CorruptedConfigFileError,
+    CorruptedDailyCountsFileError,
     CorruptedListFileError,
     CorruptedSavedViewsFileError,
     CorruptedTrashFileError,
     OutdatedConfigFileError,
+    OutdatedDailyCountsFileError,
     OutdatedListFileError,
     OutdatedSavedViewsFileError,
     OutdatedTrashFileError,
     TaskliError,
 )
 from ..models.config import Config
+from ..models.daily_counts import DailyCounts
 from ..models.lists import TaskliList
 from ..models.saved_views import SavedViews
 from ..models.trash import Trash
@@ -153,6 +156,14 @@ CONFIG = Document(
     steps=migrations.CONFIG_STEPS,
     corrupted_error=CorruptedConfigFileError,
     outdated_error=OutdatedConfigFileError,
+)
+DAILY_COUNTS = Document(
+    kind="daily counts",
+    model=DailyCounts,
+    version=migrations.CURRENT_DAILY_COUNTS_VERSION,
+    steps=migrations.DAILY_COUNTS_STEPS,
+    corrupted_error=CorruptedDailyCountsFileError,
+    outdated_error=OutdatedDailyCountsFileError,
 )
 LIST = Document(
     kind="list",

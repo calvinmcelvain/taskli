@@ -5,7 +5,14 @@ from pathlib import Path
 from ..env import resolve_storage_dir
 from ..exceptions import TaskliError
 from ..storage.config import config_file_path
-from ..storage.documents import CONFIG, LIST, SAVED_VIEWS, TRASH
+from ..storage.daily_counts import daily_counts_file_path
+from ..storage.documents import (
+    CONFIG,
+    DAILY_COUNTS,
+    LIST,
+    SAVED_VIEWS,
+    TRASH,
+)
 from ..storage.ids import advance_counter, load_next_id
 from ..storage.lists import list_all_lists, list_file_path
 from ..storage.saved_views import saved_views_file_path
@@ -32,6 +39,12 @@ def _migrate_files(storage_dir: Path) -> list[tuple[str, str]]:
     if views_path.exists():
         outcomes.append(
             ("saved views", SAVED_VIEWS.migrate(views_path, next_id))
+        )
+
+    counts_path = daily_counts_file_path(storage_dir)
+    if counts_path.exists():
+        outcomes.append(
+            ("daily counts", DAILY_COUNTS.migrate(counts_path, next_id))
         )
 
     for name in list_all_lists(storage_dir):

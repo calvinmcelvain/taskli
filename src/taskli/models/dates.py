@@ -12,10 +12,12 @@ __all__ = [
     "MAX_AGENDA_DAYS",
     "MAX_RECURRENCE_DAYS",
     "format_date",
+    "log_start",
     "midnight",
     "next_due",
     "parse_agenda_window",
     "parse_due_date",
+    "parse_log_window",
     "parse_recurrence",
 ]
 
@@ -284,3 +286,33 @@ def parse_agenda_window(raw: str) -> str:
         "agenda window must be one of: today, week, overdue, or N "
         f"(days, up to {MAX_AGENDA_DAYS})."
     )
+
+
+def parse_log_window(raw: str) -> str:
+    """Validate and normalize a log window token."""
+
+    keyword = raw.strip().casefold()
+    if keyword in {"today", "week", "month"}:
+        return keyword
+    if keyword.isdecimal():
+        # int() raises ValueError past python's digit limit.
+        try:
+            if 0 < int(keyword) <= MAX_AGENDA_DAYS:
+                return keyword
+        except ValueError:
+            pass
+
+    raise InvalidModifierValueError(
+        "log window must be one of: today, week, month, or N "
+        f"(days, up to {MAX_AGENDA_DAYS})."
+    )
+
+
+def log_start(window: str) -> date:
+    """Return the first day of a log window, which ends with today."""
+
+    keyword = parse_log_window(window)
+    named = {"today": 1, "week": 7, "month": 30}
+    days = named[keyword] if keyword in named else int(keyword)
+
+    return clock.today() - timedelta(days=days - 1)

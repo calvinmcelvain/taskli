@@ -31,7 +31,7 @@ tk --ui work      # opens on work
 ## Layout
 
 ```
- Tasks   Agenda   Trash
+ Tasks   Agenda   Done   Trash
 
  Lists            work.meetings
  ▾ work           Task                       Priority  Due
@@ -61,12 +61,14 @@ Each task list has columns under a fixed header row:
 |---|---|
 | Tasks | Task, Priority, Due |
 | Agenda | List, Task, Priority, Due, under the section headings |
+| Done | List, Task, Priority, Due, under a heading for each day |
 | Trash | #, List, Task, Priority, Due, Removed |
 
 | Tab | Shows |
 |---|---|
 | Tasks | The list tree, the tasks of the selected list, and the selected task's details. |
 | Agenda | Items due or starting soon across every list, grouped Overdue / Today / Upcoming / Starting, with details. Same as [`tk --agenda`](reference.md#--agenda). |
+| Done | Completion stats above the [done log](#done), with details. Same as [`tk --stats` and `tk --log`](tasks.md#done-log-and-stats). |
 | Trash | Removed items, newest first, with details. Same as [`tk --trash`](lists.md#trash). |
 
 Each tab has its own color. `shift+tab` goes to the next one.
@@ -90,9 +92,9 @@ setting.
 |---|---|
 | `left`, `right` | Move to the pane on that side: sidebar, tasks, details. |
 | `tab` | Cycle through the panes. |
-| `shift+tab` | Cycle through the Tasks, Agenda, and Trash tabs. |
+| `shift+tab` | Cycle through the Tasks, Agenda, Done, and Trash tabs. |
 | `escape` | Clear the filter and marks on this tab. With neither, quit. |
-| `ctrl+z` | Undo the last change. |
+| `ctrl+z` | Undo the last change. Off on the Done tab. |
 | `z` | Zoom the focused pane, details included, to full screen; again to restore. `left` and `right` wait until then. |
 | `b` | Hide or show the sidebar. |
 | `h` | Show a popup listing every key; `escape` or `h` closes it. |
@@ -100,8 +102,8 @@ setting.
 
 ### Tab bar
 
-`up` on the top row of the sidebar, tasks, agenda, or trash focuses the tab
-bar. A zoomed pane hides the bar, so restore it with `z` first.
+`up` on the top row of the sidebar, tasks, agenda, done log, or trash focuses
+the tab bar. A zoomed pane hides the bar, so restore it with `z` first.
 
 | Key | Does |
 |---|---|
@@ -166,8 +168,9 @@ description, and its subtasks, then a `+ add subtask` row.
 | `d` `i` `u` | Change the highlighted subtask. They do nothing on the add row. |
 
 On the Agenda tab, `enter` on a subtask opens it on the Tasks tab, and the
-other keys that change tasks do nothing. On the Trash tab the details are for
-reading only.
+other keys that change tasks do nothing. The Done tab works the same way,
+except that a trashed task's subtasks can't be opened. On the Trash tab the
+details are for reading only.
 
 ### Agenda
 
@@ -181,6 +184,20 @@ Keys apply while the agenda list is focused.
 | `m` | Move to a picked list. |
 | `g` | Go to the task in its list on the Tasks tab. |
 | `shift+left`, `shift+right` | Collapse or expand a section. |
+
+### Done
+
+The tab is read-only: the stats sit on top, the done log below them, and the
+details at the bottom. It covers [`log_window`](config.md), and a task in the
+trash is marked `(trashed)`. `tab` reaches the stats to scroll them.
+
+| Key | Does |
+|---|---|
+| `g` | Go to the task in its list on the Tasks tab. Not offered on a trashed task. |
+| `enter` | On a day heading: open or close it. |
+| `shift+up`, `shift+down` | Previous or next task. |
+| `shift+left`, `shift+right` | Collapse or expand a day. |
+| `shift+space` | Collapse or expand every day. |
 
 ### Trash
 
@@ -294,5 +311,4 @@ the text as well.
 - Search in the UI (#214)
 - Command palette and jump mode (#215)
 - A theme saved in the config (#216)
-- A stats tab (#163)
 - A configurable keymap

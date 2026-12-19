@@ -2,6 +2,7 @@ import importlib
 import inspect
 import pkgutil
 from contextlib import contextmanager
+from datetime import date, datetime
 
 import pytest
 
@@ -22,12 +23,24 @@ from taskli.commands.status import batch_actions
 from taskli.commands.transfer import copy, move
 from taskli.commands.trash import restore
 from taskli.commands.views import list_view
-from taskli.exceptions import StorageLockedError
+from taskli.exceptions import ListNotFoundError, StorageLockedError
 from taskli.models.query import Filter
 from taskli.storage.config import load_config, save_config
-from taskli.storage.lists import load_list, save_list
+from taskli.storage.daily_counts import (
+    daily_counts_file_path,
+    load_daily_counts,
+)
+from taskli.storage.lists import list_file_path, load_list, save_list
 from taskli.storage.lock import storage_lock
-from utils import add_item, file_contents, resource_text
+from utils import (
+    add_item,
+    create_list,
+    failing_writes,
+    file_contents,
+    freeze_today,
+    item_texts,
+    resource_text,
+)
 
 
 @contextmanager
@@ -107,6 +120,9 @@ class TestLocking:
             "current_items",
             "delete_prompt",
             "display_settings",
+            "done_log",
+            "done_report",
+            "stats",
             "find",
             "has_any_lists",
             "item_details",
@@ -257,3 +273,68 @@ class TestLocking:
         saved = load_list(taskli_env, "work")
         assert [item.text for item in view.items] == ["open", "late"]
         assert [item.text for item in saved.items] == ["open", "late"]
+
+
+class TestDailyCounts:
+    def test_records_counts_after_command(self, taskli_env, monkeypatch):
+        freeze_today(monkeypatch, date(2026, 3, 11))
+        task_list = create_list(taskli_env, "work")
+        add_item(task_list, "late", due_date=datetime(2026, 3, 9))
+        add_item(task_list, "open")
+        save_list(taskli_env, task_list)
+
+        add("home", ["new"], {})
+
+        counts = load_daily_counts(taskli_env).days[date(2026, 3, 11)]
+        assert (counts.overdue, counts.open_count) == (1, 3)
+
+    def test_failed_command_records_nothing(self, taskli_env):
+        with pytest.raises(ListNotFoundError):
+            set_list_color("missing", "teal")
+
+        assert not daily_counts_file_path(taskli_env).exists()
+
+    @pytest.mark.parametrize("command", [undo, migrate])
+    def test_unrecorded_commands_skip_counts(self, taskli_env, command):
+        add("work", ["a"], {})
+        daily_counts_file_path(taskli_env).unlink()
+
+        command()
+
+        assert not daily_counts_file_path(taskli_env).exists()
+
+    def test_unloadable_list_skips_counts(self, taskli_env):
+        add("work", ["a"], {})
+        daily_counts_file_path(taskli_env).unlink()
+        (taskli_env / "broken.json").write_text("not json")
+
+        result = set_list_color("work", "teal")
+
+        assert result.warnings == []
+        assert not daily_counts_file_path(taskli_env).exists()
+
+    def test_failed_write_only_warns(self, taskli_env, monkeypatch):
+        with failing_writes(monkeypatch, ".daily-counts.json"):
+            result = add("work", ["a"], {})
+
+        [warning] = result.warnings
+        assert "task counts" in warning
+        assert result.exit_code == 0
+        assert item_texts(taskli_env, "work") == ["a"]
+
+    def test_corrupted_file_is_left_alone(self, taskli_env):
+        daily_counts_file_path(taskli_env).write_text("not json")
+
+        result = add("work", ["a"], {})
+
+        assert len(result.warnings) == 1
+        assert daily_counts_file_path(taskli_env).read_text() == "not json"
+
+    def test_deleted_default_list_stays_deleted(self, taskli_env):
+        add("inbox", ["a"], {})
+
+        delete_confirmed("inbox")
+
+        assert not list_file_path(taskli_env, "inbox").exists()
+        counts = load_daily_counts(taskli_env).days
+        assert [c.open_count for c in counts.values()] == [0]

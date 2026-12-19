@@ -1,4 +1,4 @@
-"""The trees of tasks: grouped by list, by agenda section, and the trash."""
+"""The trees of tasks: by list, by agenda section, done, and the trash."""
 
 from typing import NamedTuple
 
@@ -49,6 +49,8 @@ class Row(NamedTuple):
     item: TaskliItem | None
     # set on an add row: the parent's id, or "" for the top level.
     add_under: str | None = None
+    # a done log row whose item is in the trash, not in its list.
+    trashed: bool = False
 
 
 class TaskTree(Outline[Row]):
@@ -512,11 +514,69 @@ class AgendaTree(TaskTree):
                 name = list_name.replace(".", self._delimiter)
                 header.add_leaf(
                     self._label_for(list_name, item),
-                    Row(list_name, item),
+                    self._row_for(list_name, item),
                     hang=len(self._lead_for(list_name, item).plain),
                     before=(Cell(Content.styled(name, "dim"), width),),
                     after=(priority_cell(item), due_cell(item)),
                 )
+
+    def _row_for(self, list_name: str, item: TaskliItem) -> Row:
+        return Row(list_name, item)
+
+
+class DoneTree(AgendaTree):
+    """Done tasks under a header for each day, which nothing here changes."""
+
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__(id=id)
+        # `id()` of the trashed items: a live item can share their item id.
+        self._trashed: set[int] = set()
+
+    def load_log(
+        self,
+        sections: list[Section],
+        *,
+        trashed: set[int],
+        delimiter: str,
+    ) -> None:
+        """Show the done log, marking the items that are in the trash."""
+
+        self._trashed = trashed
+        self.load_sections(sections, delimiter=delimiter, keep_cursor=True)
+
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        if action == "mark":
+            return False
+
+        return super().check_action(action, parameters)
+
+    def action_select(self) -> None:
+        """Open or close a header; a task can't be edited from here."""
+
+        row = self.cursor_row()
+        if row is None or row.item is None:
+            super().action_select()
+
+    def _row_for(self, list_name: str, item: TaskliItem) -> Row:
+        return Row(list_name, item, trashed=id(item) in self._trashed)
+
+    def _label_for(self, list_name: str, item: TaskliItem) -> Content:
+        label = super()._label_for(list_name, item)
+        if id(item) not in self._trashed:
+            return label
+
+        return Content.assemble(label, (" (trashed)", "dim"))
+
+    def _refill(self, *, keep_cursor: bool) -> None:
+        previous = self.cursor_row() if keep_cursor else None
+        super()._refill(keep_cursor=keep_cursor)
+        # a trashed item can share a key with another row, so match it whole.
+        if previous is not None and previous.item is not None:
+            node = self._find_row(self.root, previous)
+            if node is not None:
+                self.move_cursor(node)
 
 
 class TrashRow(NamedTuple):

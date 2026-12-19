@@ -15,6 +15,9 @@ it with your lists when you back them up or copy them. Without it, taskli
 continues from the highest id still in your lists or trash, so the id of a
 permanently deleted item can come back.
 
+The `.daily-counts.json` file holds the history behind the
+[`--stats` trend](tasks.md#done-log-and-stats). `--undo` leaves it as it is.
+
 ## Creating lists
 
 Lists are created the first time you add to them:

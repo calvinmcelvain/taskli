@@ -1,5 +1,6 @@
 """Helpers shared by more than one command."""
 
+from datetime import date
 from typing import cast
 
 from .. import clock
@@ -11,7 +12,9 @@ from ..exceptions import (
 from ..models import registry
 from ..models.items import TaskliItem
 from ..models.lists import TaskliList
+from ..models.stats import count_open_overdue
 from ..models.trash import TrashEntry
+from ..models.tree import walk_items
 from ..workspace import Found, Workspace
 from .result import CommandResult
 
@@ -87,6 +90,27 @@ def set_view(
         result.tree_view = shown
 
     return None
+
+
+def walk_started(lists: list[TaskliList], today: date) -> list[TaskliItem]:
+    """Return every started item across the lists, flattened."""
+
+    return [
+        item
+        for task_list in lists
+        for item in walk_items(task_list.started_items(today))
+    ]
+
+
+def open_overdue(lists: list[TaskliList], today: date) -> tuple[int, int]:
+    """Return the overdue and open counts across the lists."""
+
+    items = [
+        item for task_list in lists for item in walk_items(task_list.items)
+    ]
+
+    # a planned item and its subtasks can't be overdue yet.
+    return count_open_overdue(items, walk_started(lists, today))
 
 
 def prune_list(ws: Workspace, task_list: TaskliList) -> list[TaskliItem]:

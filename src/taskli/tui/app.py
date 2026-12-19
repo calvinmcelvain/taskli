@@ -14,6 +14,7 @@ from ..commands.session import storage_signature
 from ..exceptions import StaleItemError, TaskliError
 from . import actions
 from .agenda import AgendaTab
+from .done import DoneTab
 from .fields import caret_offset
 from .forms import HelpScreen
 from .outline import TopReached, TreePane
@@ -33,7 +34,7 @@ _DEFAULT_SHAPE = "\x1b[0 q"
 
 
 class TaskliApp(App[int]):
-    """The terminal UI: Tasks, Agenda, and Trash tabs."""
+    """The terminal UI: Tasks, Agenda, Done, and Trash tabs."""
 
     TITLE = "taskli"
     ENABLE_COMMAND_PALETTE = False
@@ -43,6 +44,7 @@ class TaskliApp(App[int]):
 
     tasks_tab: TasksTab
     agenda_tab: AgendaTab
+    done_tab: DoneTab
     trash_tab: TrashTab
 
     BINDINGS = [
@@ -123,12 +125,15 @@ class TaskliApp(App[int]):
             self.initial_list, self.resolve_view, id="tasks-tab"
         )
         self.agenda_tab = AgendaTab(id="agenda-tab")
+        self.done_tab = DoneTab(id="done-tab")
         self.trash_tab = TrashTab(id="trash-tab")
         with TabbedContent(initial="tasks"):
             with TabPane("Tasks", id="tasks"):
                 yield self.tasks_tab
             with TabPane("Agenda", id="agenda"):
                 yield self.agenda_tab
+            with TabPane("Done", id="done"):
+                yield self.done_tab
             with TabPane("Trash", id="trash"):
                 yield self.trash_tab
         yield Footer(compact=True)
@@ -271,6 +276,15 @@ class TaskliApp(App[int]):
         self, event: AgendaTab.ItemRequested
     ) -> None:
         event.stop()
+        self._open_item(event.list_name, event.item_id)
+
+    def on_done_tab_item_requested(self, event: DoneTab.ItemRequested) -> None:
+        event.stop()
+        self._open_item(event.list_name, event.item_id)
+
+    def _open_item(self, list_name: str, item_id: str) -> None:
+        """Show a task in its list on the Tasks tab."""
+
         tab = self.tasks_tab
         self.action_show_tab("tasks")
         # opening the list reads it, so the tab's activation reload would
@@ -281,8 +295,8 @@ class TaskliApp(App[int]):
                 self._stale.discard("tasks")
             except TaskliError as error:
                 self.show_error(error)
-        tab.open_list(event.list_name)
-        if tab.task_tree.select_item(event.list_name, event.item_id):
+        tab.open_list(list_name)
+        if tab.task_tree.select_item(list_name, item_id):
             tab.task_tree.focus()
         else:
             self.notify(
@@ -309,14 +323,17 @@ class TaskliApp(App[int]):
                 self.show_error(error)
         self.call_after_refresh(self._focus_tab, tab)
 
-    def _tabs(self) -> dict[str, TasksTab | AgendaTab | TrashTab]:
+    def _tabs(self) -> dict[str, TasksTab | AgendaTab | DoneTab | TrashTab]:
         return {
             "tasks": self.tasks_tab,
             "agenda": self.agenda_tab,
+            "done": self.done_tab,
             "trash": self.trash_tab,
         }
 
-    def _focus_tab(self, tab: TasksTab | AgendaTab | TrashTab) -> None:
+    def _focus_tab(
+        self, tab: TasksTab | AgendaTab | DoneTab | TrashTab
+    ) -> None:
         """Focus a tab's main pane, unless focus is in it or on the bar."""
 
         focused = self.focused
@@ -326,7 +343,9 @@ class TaskliApp(App[int]):
             return
         tab.main_pane.focus()
 
-    def _active_tab(self) -> TasksTab | AgendaTab | TrashTab | None:
+    def _active_tab(
+        self,
+    ) -> TasksTab | AgendaTab | DoneTab | TrashTab | None:
         tabbed = self.screen_stack[0].query(TabbedContent)
 
         return self._tabs().get(tabbed.first().active) if tabbed else None
@@ -346,6 +365,9 @@ class TaskliApp(App[int]):
         if action == "clear_view":
             tab = self._active_tab()
             return tab is not None and tab.clearable
+        if action == "undo":
+            # the Done tab is read-only.
+            return not isinstance(self._active_tab(), DoneTab)
 
         return True
 

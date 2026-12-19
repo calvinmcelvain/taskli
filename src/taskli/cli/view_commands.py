@@ -1,4 +1,4 @@
-"""The default view, `--agenda`, `--find`, and replaying the last view."""
+"""The default view, the cross-list views, and replaying the last view."""
 
 from argparse import ArgumentParser, Namespace
 from typing import TYPE_CHECKING
@@ -56,6 +56,24 @@ def _render_find(args: Namespace, config: "Config") -> None:
     from ._render.find import render_find
 
     render_find(find(args.find), args.find, config.sublist_delimiter)
+
+    return None
+
+
+def _run_log(args: Namespace, config: "Config") -> "CommandResult | None":
+    from ..commands.stats import done_log
+    from ._render.log import render_log
+
+    render_log(done_log(args.log or None), config.sublist_delimiter)
+
+    return None
+
+
+def _run_stats(args: Namespace, config: "Config") -> "CommandResult | None":
+    from ..commands.stats import stats
+    from ._render.stats import render_stats
+
+    render_stats(stats(args.stats or None), config.sublist_delimiter)
 
     return None
 
@@ -242,6 +260,56 @@ FIND = Command(
     ),
     check=_check_find,
     saveable=True,
+)
+
+LOG = Command(
+    name="log",
+    label="--log",
+    group=LIST_GROUP,
+    run=_run_log,
+    flags=(
+        Flag(
+            names=("--log",),
+            dest="log",
+            kwargs={
+                "nargs": "?",
+                "const": "",
+                "default": None,
+                "metavar": "WINDOW",
+                "help": (
+                    "Show completed items across every list and the trash,"
+                    " grouped by day, newest first. WINDOW: today, week,"
+                    " month, or N (days back); defaults to the configured"
+                    " log_window. Ignores LIST."
+                ),
+            },
+        ),
+    ),
+)
+
+STATS = Command(
+    name="stats",
+    label="--stats",
+    group=LIST_GROUP,
+    run=_run_stats,
+    flags=(
+        Flag(
+            names=("--stats",),
+            dest="stats",
+            kwargs={
+                "nargs": "?",
+                "const": "",
+                "default": None,
+                "metavar": "WINDOW",
+                "help": (
+                    "Summarize completions and overdue trends across every"
+                    " list and the trash. WINDOW: today, week, month, or N"
+                    " (days back); defaults to the configured log_window."
+                    " Ignores LIST."
+                ),
+            },
+        ),
+    ),
 )
 
 # no flags and no selected_by: it is the fallback when nothing else is chosen.

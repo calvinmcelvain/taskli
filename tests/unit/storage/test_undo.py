@@ -8,8 +8,13 @@ from taskli.env import UNDO_DIR_NAME
 from taskli.exceptions import CorruptedUndoFileError
 from taskli.migrations import CURRENT_UNDO_VERSION
 from taskli.models.config import Config
+from taskli.models.daily_counts import DailyCounts
 from taskli.models.trash import Trash
 from taskli.storage.config import save_config
+from taskli.storage.daily_counts import (
+    daily_counts_file_path,
+    save_daily_counts,
+)
 from taskli.storage.last_view import save_last_view
 from taskli.storage.trash import save_trash
 from taskli.storage.undo import (
@@ -55,6 +60,13 @@ class TestReadFileStates:
             "work.json",
             "work.meetings.json",
         ]
+
+    def test_leaves_out_daily_counts(self, tmp_path):
+        save_daily_counts(tmp_path, DailyCounts())
+
+        states = read_file_states(tmp_path)
+
+        assert daily_counts_file_path(tmp_path).name not in states
 
     def test_reads_contents_and_mode(self, tmp_path):
         path = tmp_path / "work.json"
