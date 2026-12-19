@@ -51,6 +51,14 @@ class TestRenderAgenda:
         out = capsys.readouterr().out
         assert "work/meetings" in out
 
+    def test_brackets_printed_verbatim(self, capsys):
+        work = TaskliList(name="a[red]b")
+        item = add_item(work, "ship", due_date=datetime(2026, 9, 10))
+
+        render_agenda([("a[red]b", item)], [])
+
+        assert "a[red]b" in capsys.readouterr().out
+
     def test_description_shows_pilcrow(self, capsys):
         work = TaskliList(name="work")
         item = add_item(

@@ -122,7 +122,7 @@ def cross_list_table(
 
         priority, priority_style = attr_display("priority", item)
         cells: list[str | Text] = [
-            display_names[name],
+            span(display_names[name]),
             task_cell(item, "", show_start=not planned),
             span(priority, priority_style) if priority_style else priority,
         ]

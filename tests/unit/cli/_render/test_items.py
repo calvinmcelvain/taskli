@@ -72,6 +72,16 @@ class TestRenderItems:
         lines = capsys.readouterr().out.splitlines()
         assert "high" in next(line for line in lines if "wash up" in line)
 
+    def test_brackets_printed_verbatim(self, capsys):
+        todo = TaskliList(name="chores")
+        add_item(todo, "wash up", tags=["[/x]", "[red]"])
+
+        render_items("chores", todo.items)
+
+        out = capsys.readouterr().out
+        assert "[/x]" in out
+        assert "[red]" in out
+
     def test_description_shows_pilcrow(self, capsys):
         todo = TaskliList(name="chores")
         add_item(todo, "wash up", description="scrub the tub")

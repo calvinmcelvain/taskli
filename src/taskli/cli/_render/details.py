@@ -48,7 +48,7 @@ def build_item_details(
         ("priority", span(item.priority.label, item.priority.color)),
     ]
     if item.tags:
-        meta_rows.append(("tags", ", ".join(item.tags)))
+        meta_rows.append(("tags", span(", ".join(item.tags))))
     if item.start_date is not None:
         start, _ = attr_display("start_date", item)
         meta_rows.append(
@@ -92,7 +92,7 @@ def build_item_details(
 
     return Panel(
         Group(*parts),
-        title=f"{task_list.display_name(delimiter)} / {item.id}",
+        title=span(f"{task_list.display_name(delimiter)} / {item.id}"),
         title_align="left",
         border_style="dim",
         padding=(0, 1),
