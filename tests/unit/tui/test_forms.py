@@ -1,5 +1,6 @@
 from typing import Any
 
+import pytest
 from textual.app import App
 from textual.widgets import Input, OptionList, Select, Static, TextArea
 
@@ -10,6 +11,7 @@ from taskli.models import registry
 from taskli.models.attributes import Priority
 from taskli.models.lists import TaskliList
 from taskli.models.query import Filter
+from taskli.tui.app import TaskliApp
 from taskli.tui.forms import (
     ColorPicker,
     ConfirmDialog,
@@ -21,7 +23,7 @@ from taskli.tui.forms import (
     item_modifiers,
 )
 from taskli.tui.suggest import SuggestInput
-from utils import add_item, run_pilot, settle
+from utils import add_item, resolve, run_pilot, save_items, settle
 
 # one value per modifier name the item form can emit.
 REPRESENTATIVE_MODIFIERS: dict[str, object] = {
@@ -65,6 +67,14 @@ def run_form(form: Any, scenario: Any) -> Host:
 
 def error_text(app: Host) -> str:
     return str(app.screen.query_one("#error", Static).content)
+
+
+def under_labels(app: App[Any]) -> list[str]:
+    field = app.screen.query_one("#under", Input)
+    assert field.parent is not None
+    menu = field.parent.query_one(OptionList)
+
+    return [str(option.prompt) for option in menu.options]
 
 
 def fill_item_form(app: Host) -> None:
@@ -253,6 +263,87 @@ class TestItemFormSuggestions:
             assert not app.screen.query(SuggestInput)
 
         run_form(FilterForm(), scenario)
+
+
+class TestItemFormUnder:
+    def run(
+        self, scenario: Any, *texts: str, own_id: str = ""
+    ) -> list[dict[str, str]]:
+        task_list = TaskliList(name="work")
+        parents = [("work", add_item(task_list, text)) for text in texts]
+        seen: list[dict[str, str]] = []
+
+        def submit(values: dict[str, str]) -> CommandResult:
+            seen.append(values)
+            return CommandResult()
+
+        form = ItemForm(
+            "Add", submit, parents=parents, list_name="work", own_id=own_id
+        )
+
+        async def focused(app: Host, pilot: Any) -> None:
+            await settle(pilot)
+            app.screen.query_one("#text", Input).value = "x"
+            app.screen.query_one("#under", Input).focus()
+            await settle(pilot)
+            await scenario(app, pilot)
+            await settle(pilot)
+
+        run_form(form, focused)
+
+        return seen
+
+    def test_picking_a_row_fills_in_its_id(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            await pilot.press("down", "down", "enter")
+            await settle(pilot)
+            assert app.screen.query_one("#under", Input).value == "2"
+            await pilot.press("enter")
+
+        seen = self.run(scenario, "first", "second")
+
+        assert [values["under"] for values in seen] == ["2"]
+
+    def test_a_typed_id_saves_as_typed(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            await pilot.press("9", "enter")
+
+        seen = self.run(scenario, "first")
+
+        assert [values["under"] for values in seen] == ["9"]
+
+    def test_leaves_out_the_edited_item(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            assert under_labels(app) == ["2  second"]
+
+        self.run(scenario, "first", "second", own_id="1")
+
+    def test_brackets_in_a_title_are_shown_as_typed(self):
+        async def scenario(app: Host, pilot: Any) -> None:
+            assert under_labels(app) == ["1  [bold]x[/] [/oops"]
+
+        self.run(scenario, "[bold]x[/] [/oops")
+
+
+class TestItemFormParents:
+    @pytest.mark.parametrize(
+        ("key", "expected"),
+        [("a", ["1  task 1", "2  task 2"]), ("e", ["2  task 2"])],
+    )
+    def test_the_opener_passes_the_open_tasks(self, taskli_env, key, expected):
+        save_items(taskli_env, "work", "1", "2")
+        app = TaskliApp("work", resolve)
+
+        async def scenario(pilot: Any) -> None:
+            await settle(pilot)
+            await pilot.press(key)
+            await settle(pilot)
+            app.screen.query_one("#under", Input).focus()
+            await settle(pilot)
+
+            assert under_labels(app) == expected
+
+        run_pilot(app, scenario)
 
 
 class TestItemModifiers:

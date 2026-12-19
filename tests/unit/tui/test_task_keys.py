@@ -3,6 +3,7 @@ from datetime import datetime
 import pytest
 from textual.widgets import Input, Select, TextArea
 
+from taskli.exceptions import TaskliError
 from taskli.models.attributes import Priority
 from taskli.models.config import Config
 from taskli.models.lists import TaskliList
@@ -357,6 +358,28 @@ class TestAddKeys:
 
         run_pilot(app, scenario)
 
+    def test_a_with_unreadable_parents_opens_no_form(
+        self, taskli_env, monkeypatch
+    ):
+        save_items(taskli_env, "work", "1")
+        app = make_app()
+
+        def fail():
+            raise TaskliError("can't read")
+
+        monkeypatch.setattr("taskli.tui.tasks.open_items", fail)
+        toasts = record_toasts(monkeypatch, app)
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("a")
+            await settle(pilot)
+
+            assert toasts == [("can't read", "error")]
+            assert len(app.screen_stack) == 1
+
+        run_pilot(app, scenario)
+
 
 class TestEditKey:
     def test_e_fills_the_form_from_the_task(self, taskli_env):
@@ -441,6 +464,28 @@ class TestEditKey:
             await pilot.pause()
 
             assert app.screen.query_one("#text", Input).value == "task 2"
+
+        run_pilot(app, scenario)
+
+    def test_e_with_unreadable_parents_opens_no_form(
+        self, taskli_env, monkeypatch
+    ):
+        save_items(taskli_env, "work", "1")
+        app = make_app()
+
+        def fail():
+            raise TaskliError("can't read")
+
+        monkeypatch.setattr("taskli.tui.keys.open_items", fail)
+        toasts = record_toasts(monkeypatch, app)
+
+        async def scenario(pilot):
+            await settle(pilot)
+            await pilot.press("e")
+            await settle(pilot)
+
+            assert toasts == [("can't read", "error")]
+            assert len(app.screen_stack) == 1
 
         run_pilot(app, scenario)
 

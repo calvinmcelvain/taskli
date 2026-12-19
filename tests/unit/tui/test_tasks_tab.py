@@ -977,6 +977,7 @@ class TestReload:
     ):
         seed_lists(taskli_env)
         app = make_app("nowhere")
+        app.POLL_SECONDS = 3600.0
         toasts = record_toasts(monkeypatch, app)
 
         async def scenario(pilot):

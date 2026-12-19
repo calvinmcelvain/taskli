@@ -1,5 +1,5 @@
 from taskli.commands.add import add
-from taskli.commands.find import find
+from taskli.commands.find import find, open_items
 from taskli.commands.status import batch_actions
 
 
@@ -69,3 +69,32 @@ class TestFind:
         add("work", ["alpha"], {})
 
         assert find("zzz") == []
+
+
+class TestOpenItems:
+    def test_goes_by_list_then_tree(self, taskli_env, config):
+        add("b", ["last"], {})
+        add("a", ["first", "second"], {})
+        add("a", ["child"], {}, parent_id="2")
+        add("a", ["grandchild"], {}, parent_id="2.1")
+
+        assert ids(open_items()) == [
+            ("a", "2"),
+            ("a", "2.1"),
+            ("a", "2.1.1"),
+            ("a", "3"),
+            ("b", "1"),
+        ]
+
+    def test_skips_done_but_keeps_in_progress(self, taskli_env, config):
+        add("work", ["finished", "started"], {})
+        batch_actions("work", done=["1"], in_progress=["2"])
+
+        assert [item.text for _, item in open_items()] == ["started"]
+
+    def test_keeps_open_subtask_of_done_parent(self, taskli_env, config):
+        add("work", ["parent"], {})
+        add("work", ["child"], {}, parent_id="1")
+        batch_actions("work", done=["1"])
+
+        assert ids(open_items()) == [("work", "1.1")]

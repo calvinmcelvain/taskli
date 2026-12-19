@@ -94,11 +94,20 @@ Sidebar, Details {
     padding: 0 1;
 }
 
-/* Sidebar */
+/* Sidebar, and the blank column that drags its width */
 Sidebar {
     width: 24;
-    margin: 0 1 0 0;
+    min-width: 12;
+    max-width: 60%;
     background: $pane-sidebar;
+}
+Sidebar.-maximized {
+    min-width: 0;
+    max-width: 100%;
+}
+Divider {
+    width: 1;
+    height: 1fr;
 }
 Sidebar > .tree--cursor {
     color: $foreground;
@@ -154,11 +163,15 @@ TrashTree:focus > .option-list--option-highlighted {
 Details {
     width: 1fr;
     height: 40%;
+    min-height: 5;
+    max-height: 80%;
     background: $pane-details;
     scrollbar-size-vertical: 1;
 }
 Details.-maximized {
     height: 1fr;
+    min-height: 0;
+    max-height: 100%;
 }
 Details .columns {
     height: auto;

@@ -1,10 +1,12 @@
 """The Textual app: tabs, polling for outside changes, and toasts."""
 
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.notifications import SeverityLevel
+from textual.screen import Screen
 from textual.widgets import Footer, TabbedContent, TabPane, Tabs
 
 from ..commands.result import CommandResult
@@ -12,6 +14,7 @@ from ..commands.session import storage_signature
 from ..exceptions import StaleItemError, TaskliError
 from . import actions
 from .agenda import AgendaTab
+from .fields import caret_offset
 from .forms import HelpScreen
 from .outline import TopReached, TreePane
 from .state import ViewSpec
@@ -23,6 +26,10 @@ _TOAST_TITLES: dict[SeverityLevel, str] = {
     "warning": "! Warning",
     "error": "✗ Error",
 }
+# terminal sequences: show as a blinking bar, hide, and the default shape.
+_SHOW_BAR = "\x1b[?25h\x1b[5 q"
+_HIDE_CURSOR = "\x1b[?25l"
+_DEFAULT_SHAPE = "\x1b[0 q"
 
 
 class TaskliApp(App[int]):
@@ -72,6 +79,42 @@ class TaskliApp(App[int]):
         self._failed_at: dict[str, tuple[int, int]] | None = None
         # tabs that are hidden and haven't read the last change yet.
         self._stale: set[str] = set()
+        # set on unmount, so no later frame shows the bar again.
+        self._cursor_released = False
+
+    def _display(self, screen: Screen[Any], renderable: Any) -> None:
+        """Draw a frame, then put the terminal cursor on the caret."""
+
+        driver = self._driver
+        # the cases where `App._display` writes nothing.
+        if (
+            renderable is None
+            or self._batch_count
+            or not self._running
+            or self._closed
+            or self.is_headless
+            or driver is None
+            or self._cursor_released
+            or not self._screen_stack
+        ):
+            super()._display(screen, renderable)
+            return None
+
+        caret = caret_offset(self.screen)
+        if caret is not None:
+            # the frame ends by moving the terminal cursor here.
+            self.cursor_position = caret
+        super()._display(screen, renderable)
+        driver.write(_HIDE_CURSOR if caret is None else _SHOW_BAR)
+        driver.flush()
+
+        return None
+
+    def on_unmount(self) -> None:
+        self._cursor_released = True
+        if self._driver is not None and not self.is_headless:
+            self._driver.write(_DEFAULT_SHAPE)
+            self._driver.flush()
 
     def compose(self) -> ComposeResult:
         # before the tabs mount and read, so a write after this is polled.
@@ -105,7 +148,8 @@ class TaskliApp(App[int]):
     def poll(self) -> None:
         """Reload when a storage file changed, unless a form is open."""
 
-        if len(self.screen_stack) > 1:
+        # shutdown removes the widgets before it stops the timers.
+        if not self.is_running or len(self.screen_stack) > 1:
             return
         current = storage_signature()
         if current == self._snapshot:
@@ -362,10 +406,7 @@ class TaskliApp(App[int]):
             self.screen.maximize(target, container=False)
 
     def action_toggle_sidebar(self) -> None:
-        sidebar = self.tasks_tab.sidebar
-        sidebar.display = not sidebar.display
-        if not sidebar.display and sidebar.has_focus:
-            self.tasks_tab.task_tree.focus()
+        self.tasks_tab.toggle_sidebar()
 
 
 def run(

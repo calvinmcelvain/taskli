@@ -4,12 +4,30 @@ from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList
 
 from taskli.models.dates import parse_due_date, parse_recurrence
+from taskli.models.items import TaskliItem
+from taskli.models.lists import TaskliList
 from taskli.tui.suggest import (
     DATE_SUGGESTIONS,
     REPEAT_SUGGESTIONS,
     SuggestInput,
+    match_parents,
 )
-from utils import run_pilot, settle
+from utils import add_item, add_subtask, run_pilot, settle
+
+
+def parent_rows(*rows: tuple[str, str, str]) -> list[tuple[str, TaskliItem]]:
+    """Build (list, item) pairs from (list, id, text) rows."""
+
+    return [
+        (name, add_item(TaskliList(name=name), text, item_id=item_id))
+        for name, item_id, text in rows
+    ]
+
+
+def matched(
+    items: list[tuple[str, TaskliItem]], query: str, own_id: str = ""
+) -> list[str]:
+    return [i.id for i in match_parents(items, "work", query, own_id)]
 
 
 class SuggestHost(App[None]):
@@ -104,6 +122,62 @@ class TestSuggestInput:
         seen = run_keys(["tab"])
 
         assert not seen["shown"]
+
+
+class TestMatchParents:
+    def test_empty_query_keeps_the_list_and_its_sublists_in_order(self):
+        items = parent_rows(
+            ("home", "1", "a"),
+            ("work", "3", "b"),
+            ("work.meetings", "2", "c"),
+            ("workshop", "4", "d"),
+        )
+
+        assert matched(items, "") == ["3", "2"]
+
+    def test_the_list_and_its_sublists_come_first(self):
+        items = parent_rows(
+            ("home", "1", "docs"),
+            ("work", "2", "a docs page"),
+            ("work.meetings", "3", "docs"),
+        )
+
+        assert matched(items, "docs") == ["2", "3", "1"]
+
+    def test_id_prefix_comes_before_title(self):
+        items = parent_rows(
+            ("work", "1", "buy 2 eggs"),
+            ("work", "2", "x"),
+            ("work", "21", "y"),
+            ("work", "12", "z"),
+        )
+
+        assert matched(items, "2") == ["2", "21", "1"]
+
+    def test_better_title_matches_come_first(self):
+        items = parent_rows(
+            ("work", "1", "do a check"), ("work", "2", "write docs")
+        )
+
+        assert matched(items, "doc") == ["2", "1"]
+
+    def test_the_description_is_not_searched(self):
+        task_list = TaskliList(name="work")
+        item = add_item(task_list, "a", description="docs")
+
+        assert matched([("work", item)], "docs") == []
+
+    def test_leaves_out_the_item_and_its_subtasks(self):
+        task_list = TaskliList(name="work")
+        add_item(task_list, "parent")
+        add_subtask(task_list, "1", "child")
+        add_item(task_list, "other", item_id="12")
+        items = [
+            ("work", task_list.get_item(item_id))
+            for item_id in ("1", "1.1", "12")
+        ]
+
+        assert matched(items, "", own_id="1") == ["12"]
 
 
 class TestSuggestions:

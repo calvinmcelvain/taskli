@@ -13,6 +13,7 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from ..commands import lists, saved_views, views
+from ..commands.find import open_items
 from ..commands.result import CommandResult
 from ..commands.session import DisplaySettings, display_settings
 from ..exceptions import TaskliError
@@ -31,6 +32,7 @@ from .forms import (
 )
 from .keys import TaskKeys
 from .outline import TreePane
+from .resize import Divider
 from .sidebar import Sidebar, Target
 from .state import Shown, ViewSpec, describe_filter
 from .task_tree import TaskTree
@@ -121,7 +123,9 @@ class TasksTab(Horizontal, TaskKeys):
             self._apply_filter(Filter())
 
     def compose(self) -> ComposeResult:
-        yield Sidebar(id="sidebar")
+        sidebar = Sidebar(id="sidebar")
+        yield sidebar
+        yield Divider(sidebar)
         with Vertical(id="task-pane"):
             yield TreePane(TaskTree(id="task-tree"))
             yield Static("", id="task-footer", markup=False)
@@ -147,6 +151,15 @@ class TasksTab(Horizontal, TaskKeys):
         settings = self._load_settings()
         self._load_sidebar(settings.default_list)
         self._fill(keep_cursor=True)
+
+    def toggle_sidebar(self) -> None:
+        """Hide or show the sidebar and its divider."""
+
+        sidebar = self.sidebar
+        sidebar.display = not sidebar.display
+        self.query_one(Divider).display = sidebar.display
+        if not sidebar.display and sidebar.has_focus:
+            self.task_tree.focus()
 
     def reload_lists(self) -> None:
         """Read the sidebar's lists and views, and the display settings."""
@@ -456,8 +469,20 @@ class TasksTab(Horizontal, TaskKeys):
                 checked,
             )
 
+        try:
+            parents = open_items()
+        except TaskliError as error:
+            self.notify(str(error), severity="error", markup=False)
+
+            return
         self.app.push_screen(
-            ItemForm("Add task", submit, {"under": under}),
+            ItemForm(
+                "Add task",
+                submit,
+                {"under": under},
+                parents=parents,
+                list_name=list_name,
+            ),
             self._after_form(list_name),
         )
 
