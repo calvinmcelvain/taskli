@@ -35,6 +35,16 @@ class TestRenderItemDetails:
         assert "work / 1" in out
         assert "urgent, api" in out
 
+    def test_brackets_printed_verbatim(self, recording_console):
+        work = TaskliList(name="work[red]")
+        add_item(work, "ship", tags=["[/x]"])
+
+        render_item_details(work, work.items[0])
+
+        out = recording_console.export_text()
+        assert "[/x]" in out
+        assert "work[red] / 1" in out
+
     def test_title_uses_delimiter(self, recording_console):
         work = TaskliList(name="work.releases")
         add_item(work, "ship")

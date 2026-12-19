@@ -22,11 +22,11 @@ def _items_table(items: list[TaskliItem], color: Color | None = None) -> Table:
         table.add_column(label(column.header, color), justify=column.justify)
 
     for item, prefix in task_rows(items):
-        cells: list[str | Text] = [task_cell(item, prefix)]
+        cells: list[Text] = [task_cell(item, prefix)]
         for column in columns:
             cell = column.format(item)
             style = column.style(item) if column.style is not None else None
-            cells.append(span(cell, style) if style else cell)
+            cells.append(span(cell, style or ""))
         table.add_row(*cells)
 
     return table
