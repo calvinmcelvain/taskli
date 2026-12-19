@@ -54,6 +54,9 @@ Each task list has columns under a fixed header row:
 
 Each tab has its own color. `shift+tab` goes to the next one.
 
+Drag the divider beside the lists to change their width, or the Details title
+bar to change its height. Sizes reset on the next launch.
+
 Selecting a parent list shows its own items, then each sublist's under a
 header, as `tk work` does. Selecting a sublist narrows to it.
 
@@ -197,7 +200,7 @@ trash is marked `(trashed)`. `tab` reaches the stats to scroll them.
 |---|---|
 | `tab`, `shift+tab` | Move between fields. |
 | `ctrl+s`, `enter` | Save (add, edit, rename, new list) or apply (filter). In the Description field `enter` adds a new line, so use `ctrl+s`. |
-| `down`, `up` | In Due, Start, and Repeat: move through the suggestions. |
+| `down`, `up` | In Due, Start, Repeat, and Under: move through the suggestions. |
 | `escape` | Cancel. |
 
 A command error (an unknown parent, a bad date) shows inside the form, which
@@ -227,10 +230,10 @@ The add and edit form has these fields:
 | Tags | Comma separated. On edit, replaces the tags. |
 | Repeat | A [recurrence rule](tasks.md#recurring-tasks): `day`, `week`, a weekday, `N days`, `N weeks`. |
 | Description | Free text. |
-| Under | The parent's id. Empty means top level. Changing it on edit moves the task, to another list if the parent is in one. |
+| Under | The parent's id. Empty means top level. Changing it on edit moves the task, to another list if the parent is in one. A dropdown offers open tasks, the current list's first, and matches by id or title. |
 
-Due, Start, and Repeat list suggested values under the field, narrowed by what
-you type. `down` picks one and `enter` accepts it. With nothing picked, `enter`
+Due, Start, Repeat, and Under list suggested values under the field, narrowed
+by what you type. `down` picks one and `enter` accepts it. With nothing picked, `enter`
 saves the form, and any other value can be typed in full.
 
 ### Filter
