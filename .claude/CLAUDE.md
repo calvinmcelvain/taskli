@@ -29,6 +29,7 @@ source .venv/bin/activate
 | Types | `mypy src tests` |
 | Format | `black --line-length 79 . && isort .` |
 | README screenshots | `env -u FORCE_COLOR python scripts/gen_readme_assets.py` |
+| README GIFs | `vhs docs/assets/cli.tape` and `vhs docs/assets/tui.tape` (needs vhs; uses `scripts/demo_tk.py`) |
 | Record saved files | `python scripts/record_session.py OUT_DIR` |
 
 `record_session.py` runs a fixed session and saves the storage folder after every

@@ -30,26 +30,7 @@ tk --ui work      # opens on work
 
 ## Layout
 
-```
- Tasks   Agenda   Done   Trash
-
- Lists            work.meetings
- ▾ work           Task                       Priority  Due
-     meetings     ▾ ◐ 142. Prep slides       high      2026-12-21
- ▾ home             ├─  ● 142.1. outline     medium
- ─ views ─          └─  + Add subtask
-   @focus           ○ 150. Book room         low
- + New list         + Add task
-
-                  Details
-                  #142 Prep slides           ── description ──
-                  list      work.meetings    Ten slides at most.
-                  status    ◐ in progress    ── subtasks ──
-                  priority  high               ● 142.1. outline
-                                               + add subtask
-
- d Done  i In progress  u Undone  r Remove  e Edit  m Move  …
-```
+<img src="assets/tui_tasks.svg" alt="The Tasks tab: the list sidebar, the work tasks with task 6 expanded, the details pane, and the key footer" width="760">
 
 The details sit below the tasks on every tab, with the fields on the left and
 the description above the subtasks on the right. Long titles wrap. The footer
@@ -174,6 +155,8 @@ details are for reading only.
 
 ### Agenda
 
+<img src="assets/tui_agenda.svg" alt="The Agenda tab: tasks from every list grouped under Overdue, Today, and Upcoming, with the details pane below" width="760">
+
 Keys apply while the agenda list is focused.
 
 | Key | Does |
@@ -186,6 +169,8 @@ Keys apply while the agenda list is focused.
 | `shift+left`, `shift+right` | Collapse or expand a section. |
 
 ### Done
+
+<img src="assets/tui_done.svg" alt="The Done tab: completion stats, the done log grouped by day, and the details pane" width="760">
 
 The tab is read-only: the stats sit on top, the done log below them, and the
 details at the bottom. It covers [`log_window`](config.md), and a task in the

@@ -4,7 +4,7 @@
 
 Every item is in one of three states, shown by the marker before its id:
 
-![States](assets/states.svg)
+<img src="assets/states.svg" alt="tk -i 2 and tk -d 3, then tk work showing one task not started, one in progress, and one done" width="760">
 
 | Marker | State | Set with |
 |---|---|---|
@@ -131,7 +131,7 @@ rejected on the default view, since there is nothing to filter on.
 [`tk --agenda`](reference.md#--agenda) gathers everything due from all lists
 into one chronological table:
 
-![Agenda](assets/agenda.svg)
+<img src="assets/agenda.svg" alt="tk --agenda listing due tasks from every list in date order, with list, priority, and due date" width="760">
 
 If any tasks [start](#start-dates) within the agenda's window, a second table
 headed `planned` lists them by start date.
@@ -173,6 +173,8 @@ with any value from the [due date table](#due-dates):
 tk work -a "Renew passport" --start "3 days" --due "10 days"   # item 12
 tk -e 12 --start "next mon"
 ```
+
+<img src="assets/planned.svg" alt="Adding a task with a start date and a due date, then tk --agenda showing it in the planned table below the due table" width="760">
 
 Until that day the task is **planned**. It is left out of the default view, the
 reminder line, and the agenda's due tasks. The view ends with a line saying how
@@ -289,7 +291,7 @@ tk -e 6 --desc none
 > can't be set. On `-a` a clear value is accepted and the item is added
 > without a description, dropping a shared one if it follows an `-a`.
 
-![Details](assets/details.svg)
+<img src="assets/details.svg" alt="tk -D 6 showing the full details of a task, including its priority, due date, description, and subtasks" width="760">
 
 ## Subtasks
 

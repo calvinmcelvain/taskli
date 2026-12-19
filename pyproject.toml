@@ -77,6 +77,8 @@ exclude = [
     ".pytest_cache",
     ".coverage",
     "*.egg-info",
+    "/docs/assets/*.gif",
+    "/docs/assets/*.tape",
 ]
 
 [tool.hatch.build.targets.wheel]

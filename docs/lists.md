@@ -42,7 +42,7 @@ Join names with a `.` to nest a list under another:
 tk work.meetings -a "Review roadmap"
 ```
 
-![Lists](assets/lists.svg)
+<img src="assets/lists.svg" alt="tk --lists showing groceries, home, inbox, and work, with meetings nested under work" width="760">
 
 - Nesting is capped at **2 sublist levels**, i.e. three name segments
   (`work.meetings.standup`). A fourth is an error.
@@ -51,14 +51,14 @@ tk work.meetings -a "Review roadmap"
 - A list view shows only that list's own items. Add `--all` to include every
   descendant as a tree:
 
-![Tree view](assets/hero.svg)
+<img src="assets/hero.svg" alt="tk work --all showing the work tasks with their subtasks, followed by the work.meetings sublist" width="760">
 
 - Item ids are unique across lists, so you can act on anything in the tree by
   its id alone: `tk -d 9`.
 - Filters apply to every section: `tk work --all -p high` filters `work`
   *and* its sublists. A sublist with no matches still renders, just empty.
 
-![Filtered tree view](assets/filter.svg)
+<img src="assets/filter.svg" alt="tk work --all -p high showing only the high-priority tasks in work and work.meetings" width="760">
 
 Without `LIST`, `tk --all` shows every list.
 
