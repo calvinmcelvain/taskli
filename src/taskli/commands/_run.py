@@ -5,13 +5,17 @@ from functools import wraps
 from pathlib import Path
 from typing import Concatenate
 
+from .. import clock
 from ..env import resolve_storage_dir
 from ..exceptions import TaskliError
+from ..models.config import Config
 from ..models.undo import FileState
 from ..storage.config import load_config
+from ..storage.daily_counts import load_daily_counts, save_daily_counts
 from ..storage.lock import storage_lock
 from ..storage.undo import read_file_states, record_undo
 from ..workspace import Workspace
+from ._shared import open_overdue
 from .result import CommandResult
 
 
@@ -55,6 +59,10 @@ def undoable[**P](
                     "could not save the full undo history; 'tk --undo' may "
                     "revert only part of this command, or an earlier one."
                 )
+            if not _record_daily_counts(storage_dir, config):
+                result.warnings.append(
+                    "could not record today's task counts for 'tk --stats'."
+                )
 
             return result
 
@@ -83,3 +91,23 @@ def _record_changes(
         return False
 
     return record_undo(storage_dir, before, messages, depth)
+
+
+def _record_daily_counts(storage_dir: Path, config: Config) -> bool:
+    """Record today's overdue and open counts, returning False on failure."""
+
+    ws = Workspace(storage_dir, config, read_only=True)
+    today = clock.today()
+    try:
+        lists, load_errors = ws.all_lists()
+        # counts that skip a list would be wrong, so keep the last ones.
+        if load_errors:
+            return True
+
+        history = load_daily_counts(storage_dir)
+        history.record(today, *open_overdue(lists, today))
+        save_daily_counts(storage_dir, history)
+    except (OSError, TaskliError):
+        return False
+
+    return True

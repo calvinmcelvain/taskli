@@ -121,6 +121,15 @@ HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
         ),
     ),
     (
+        "Done",
+        (
+            (("g",), "Go to the task, unless it is in the trash"),
+            (("shift+up", "shift+down"), "Previous or next task"),
+            (("shift+left", "shift+right"), "Collapse or expand"),
+            (("shift+space",), "Collapse or expand every day"),
+        ),
+    ),
+    (
         "Trash",
         (
             (("space",), "Mark or unmark"),

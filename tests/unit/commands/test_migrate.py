@@ -4,6 +4,7 @@ from taskli.commands.migrate import migrate
 from taskli.env import NEXT_ID_FILE_NAME
 from taskli.models.attributes import Priority, Status
 from taskli.storage.config import config_file_path, load_config
+from taskli.storage.daily_counts import daily_counts_file_path
 from taskli.storage.ids import load_next_id
 from taskli.storage.lists import load_list
 from taskli.storage.saved_views import saved_views_file_path
@@ -76,6 +77,17 @@ class TestMigrate:
         assert saved_views_file_path(taskli_env).read_text() == (
             "not valid json"
         )
+
+    def test_reports_daily_counts_file(self, taskli_env):
+        daily_counts_file_path(taskli_env).write_text(
+            json.dumps({"version": 1, "days": {}})
+        )
+
+        result = migrate()
+
+        assert result.messages == ["'daily counts' already current."]
+        assert result.warnings == []
+        assert result.exit_code == 0
 
     def test_current_file_leaves_counter_alone(self, taskli_env):
         (taskli_env / "inbox.json").write_text(resource_text("list_v2.json"))

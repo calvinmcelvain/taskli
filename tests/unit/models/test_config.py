@@ -186,6 +186,26 @@ class TestConfig:
 
         assert config.agenda_window == "week"
 
+    def test_log_window_defaults_week(self):
+        config = Config()
+
+        assert config.log_window == "week"
+
+    def test_set_value_log_window(self):
+        config = Config()
+
+        config.set_value("log_window", " Month ")
+
+        assert config.log_window == "month"
+
+    def test_set_value_rejects_bad_log_window(self):
+        config = Config()
+
+        with pytest.raises(InvalidConfigValueError):
+            config.set_value("log_window", "overdue")
+
+        assert config.log_window == "week"
+
     def test_inherit_sublist_color_defaults_true(self):
         config = Config()
 

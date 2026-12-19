@@ -55,15 +55,16 @@ structure. The modules in `src/taskli/`:
 | `cli/_render/console.py` | The two consoles, `print_out`, `print_err` |
 | `cli/_render/cells.py` | Cell helpers and the cross-list table shared by the views |
 | `cli/_render/messages.py` | One-line messages: changes, values, errors, warnings, reminders |
-| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `trash`, `details`, `config`, `saved_views` |
+| `cli/_render/*.py` | One view per module, each with `build_*` and `render_*`: `items`, `lists`, `agenda`, `find`, `log`, `stats`, `trash`, `details`, `config`, `saved_views` |
 | `cli/*.py` | The `Command` objects, one module per group: `list_commands`, `item_commands`, `view_commands`, `history_commands`, `saved_views`, `ui_commands`, `config`, `migrate` |
 | `tui/*.py` | The Textual front end for `tk --ui`: `app`, one module per tab, `keys` (the task and pane keys the tabs share), `forms`, the widgets (`fields` draws the line cursor, `resize` the draggable edges), `actions`, `state`, `style`; styles in `_css/app.tcss` and `forms.tcss` |
 | `workspace.py` | `Workspace`: what a command loads, finds, and saves through |
 | `commands/_run.py` | `@undoable` and `@locked` |
 | `commands/result.py` | `CommandResult` and `Change` |
 | `commands/_shared.py` | Helpers used by more than one command |
-| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `find`, `details`, `views`, `saved_views`, `session` |
+| `commands/*.py` | One module per command or group: `add`, `edit`, `status`, `trash`, `transfer`, `prune`, `lists`, `config`, `history`, `migrate`, `agenda`, `find`, `stats` (also the done log), `details`, `views`, `saved_views`, `session` |
 | `storage/config.py` | The config file |
+| `storage/daily_counts.py` | The daily counts file (`.daily-counts.json`) |
 | `storage/documents.py` | `Document`: how each versioned file is read, written, migrated |
 | `storage/files.py` | `atomic_write` and `change_signature` |
 | `storage/ids.py` | Item ids in use and the saved counter |
@@ -76,7 +77,8 @@ structure. The modules in `src/taskli/`:
 | `storage/undo.py` | Undo entries and file snapshots |
 | `models/attributes.py` | `Priority`, `Status`, `Color`, `Operator` |
 | `models/config.py` | `Config`, the user settings |
-| `models/dates.py` | Parsing for dates, agenda windows, and recurrence rules |
+| `models/daily_counts.py` | `DailyCounts`, the open and overdue counts per day |
+| `models/dates.py` | Parsing for dates, agenda and log windows, and recurrence rules |
 | `models/fuzzy.py` | Fuzzy matching and scoring of item text |
 | `models/ids.py` | Sort key for dotted item ids |
 | `models/items.py` | `TaskliItem` and its status and field changes |
@@ -84,6 +86,7 @@ structure. The modules in `src/taskli/`:
 | `models/query.py` | `Filter`, `Criterion`, `Sort` |
 | `models/saved_views.py` | `SavedViews`, the named view flags |
 | `models/registry.py` | `ATTRIBUTES`: how each attribute parses, filters, sorts, renders |
+| `models/stats.py` | Done-log selection, completion stats, sparklines |
 | `models/trash.py` | `Trash`, `TrashEntry` |
 | `models/tree.py` | Functions on item trees |
 | `models/undo.py` | `UndoEntry` and file snapshot comparison |

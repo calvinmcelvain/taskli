@@ -10,7 +10,7 @@ prints.
    `cli -> tui -> commands -> workspace -> storage -> models -> leaves`
    (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports only
    point down, and leaves import nothing from the package. Inside `tui/` the
-   order is `app`, then `tasks`, `agenda`, and `trash`, then `keys`, then `forms`, then
+   order is `app`, then `tasks`, `agenda`, `done`, and `trash`, then `keys`, then `forms`, then
    `suggest`, then `fields`, then `sidebar`, `task_tree`, and `details`, then
    `resize`, then `outline`, then `actions`, then `state` and `style`. Its styles live in `tui/_css/app.tcss` and `forms.tcss`, loaded
    through `CSS_PATH`, with no inline CSS in Python; a size the user drags may be
@@ -19,12 +19,12 @@ prints.
    and outline rows are rich objects. Inside `cli/` the
    order is `app`, then `parser`, then the command files (including `saved_views`), then `modifiers` and
    `output`, then `command` and `_render`. Inside `_render/` it is `lists`,
-   then `agenda`, `config`, `details`, `find`, `items`, `messages`, `saved_views`, and `trash`, then
+   then `agenda`, `config`, `details`, `find`, `items`, `log`, `messages`, `saved_views`, `stats`, and `trash`, then
    `cells` and `console`. Inside
-   `storage/` it is `lists` and `trash`, then `config`, `ids`, and `saved_views`, then
+   `storage/` it is `lists` and `trash`, then `config`, `daily_counts`, `ids`, and `saved_views`, then
    `documents`, `last_view`, and `undo`, then `files`, `lock`, and `view_names`. Inside
-   `models/` it is `trash`, then `lists`, then `tree`, then `config`, `query`, and `saved_views`, then
-   `registry`, then `items` and `dates`, then `attributes`, `fuzzy`, `ids`, and `undo`.
+   `models/` it is `trash`, then `lists`, then `tree`, then `stats`, then `config`, `query`, and `saved_views`, then
+   `registry`, then `items` and `dates`, then `attributes`, `daily_counts`, `fuzzy`, `ids`, and `undo`.
    Only `_render` and `tui/style.py` use `rich`, and `_render` imports only `models` and the leaves from
    the rest of the package. Only `cli` uses `argparse` and `argcomplete`,
    only `storage` imports `migrations`, and `models` doesn't import `env`,
@@ -48,8 +48,8 @@ prints.
    doesn't allocate global ids; the `Workspace` passes them in.
 4. **One owner for files.** `storage/` owns the contents of every project file,
    and every write goes through `files.atomic_write`. Only `Document` loads the
-   config, lists, trash, and saved views into models, stamps their version, or
-   migrates them; `ids` scans their raw JSON, `view_names` reads view names from
+   config, lists, trash, saved views, and daily counts into models, stamps their
+   version, or migrates them; `ids` scans their raw JSON, `view_names` reads view names from
    the raw saved views file for tab completion only, and `undo` copies their raw
    bytes. `env.py` owns
    the storage folder path and the list-name scan. Two names can reach one
@@ -68,7 +68,9 @@ prints.
 6. **Locking and undo.** Every `commands/` function that changes files is
    `@undoable` (from `commands/_run.py`): it takes the storage lock, loads the config, and passes the
    command a `Workspace`, so the config is never older than the lock. It runs
-   load to save, and is recorded for `--undo`. Only `undo` and `migrate` use
+   load to save, and is recorded for `--undo`. After a command succeeds it also
+   records the day's overdue and open counts, under the same lock, through a
+   private writer in `_run.py`; `--undo` doesn't restore that file. Only `undo` and `migrate` use
    plain `@locked`, since `undo` can restore the config and `migrate` runs on
    files that may not load. The lock isn't re-entrant: a decorated function
    never calls another, and `storage/` never takes the lock itself. The lock
@@ -89,7 +91,7 @@ prints.
    `save_trash`, `commands.migrate`, and `apply_undo` write the counter. Subtask
    ids are positions, so within a root, sibling order is id order.
 9. **Explicit migrations.** Loading never upgrades an old file: it raises, and
-   only `tk --migrate` rewrites it, the saved views file included. `--migrate` is the one `Command` with
+   only `tk --migrate` rewrites it, the saved views and daily counts files included. `--migrate` is the one `Command` with
    `loads_config=False`, so nothing loads the config on its way to running.
    Migration steps are frozen: they hard-code old values and don't import from
    `models`. A list step that changes items needs a matching trash step.

@@ -354,7 +354,7 @@ class TestReload:
 
             assert row_texts(app) == []
 
-            await pilot.press("shift+tab", "shift+tab")
+            await pilot.press("shift+tab", "shift+tab", "shift+tab")
             await settle(pilot)
 
             assert app.query_one(TabbedContent).active == "trash"
@@ -368,7 +368,7 @@ class TestReload:
 
         async def scenario(pilot):
             await settle(pilot)
-            await pilot.press("shift+tab", "shift+tab")
+            await pilot.press("shift+tab", "shift+tab", "shift+tab")
             await settle(pilot)
 
             assert app.trash_tab.trash_tree.has_focus

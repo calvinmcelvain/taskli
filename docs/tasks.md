@@ -370,6 +370,47 @@ tk -a "x" --after 142.1       # add x right below subtask 142.1
 - Moving a subtask renumbers its siblings.
 - Switching to another sort re-sorts every list and overwrites the order.
 
+## Done log and stats
+
+`tk --log [WINDOW]` shows completed tasks grouped by the day you finished them,
+newest first. `tk --stats [WINDOW]` summarizes them: the total, completions per
+week, how many were late, what is overdue now, streaks, counts per list and per
+tag, and a trend.
+
+```bash
+tk --log              # the configured log_window
+tk --log today
+tk --stats month
+tk --stats 90         # the last 90 days
+```
+
+| Window | Covers |
+|---|---|
+| `today` | Today. |
+| `week` | The last 7 days, today included (default, via [`log_window`](config.md)). |
+| `month` | The last 30 days. |
+| `N` | The last `N` days (up to 36500). |
+
+Both cover every list, subtasks, and the [trash](lists.md#trash), and ignore
+`LIST`. A pruned item is gone from them unless
+[`prune_to_trash`](config.md) is on, and any trashed item drops out once
+`trash_retention_days` expires it.
+
+- **Per week** is the window's completions scaled to 7 days.
+- **Completed late** counts tasks finished after their due date.
+- A **streak** is a run of days with at least one completion. It looks past the
+  window, and a day with nothing done yet doesn't end the current streak until
+  the day is over.
+
+The **trend** shows overdue and open counts over the window, at most the last 60
+days of it. The counts are only recorded after a command that changes files, so:
+
+- There is no history from before the first recorded day.
+- Today always shows the current counts, unless a list can't be loaded.
+- An earlier day with no record repeats the one before it.
+- 365 days are kept, in `$TASKLI_PATH/.daily-counts.json`.
+- `--undo` doesn't revert them.
+
 ## Saved views
 
 A saved view stores the flags of a default view, `--agenda`, or `--find` under

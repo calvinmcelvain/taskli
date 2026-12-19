@@ -1,6 +1,7 @@
 /* One color per tab */
 $tab-tasks: #4c9dff;
 $tab-agenda: #f5a623;
+$tab-done: #4cc38a;
 $tab-trash: #f0565b;
 
 /* Panes: a shade each, a title bar on top, a blank row for the subtitle */
@@ -37,6 +38,7 @@ Tabs:focus Tab.-active {
 /* TabbedContent gives each tab the pane's id after `--content-tab-` */
 Tabs #--content-tab-tasks { color: $tab-tasks; }
 Tabs #--content-tab-agenda { color: $tab-agenda; }
+Tabs #--content-tab-done { color: $tab-done; }
 Tabs #--content-tab-trash { color: $tab-trash; }
 Tabs #--content-tab-tasks.-active {
     color: $background;
@@ -45,6 +47,10 @@ Tabs #--content-tab-tasks.-active {
 Tabs #--content-tab-agenda.-active {
     color: $background;
     background: $tab-agenda;
+}
+Tabs #--content-tab-done.-active {
+    color: $background;
+    background: $tab-done;
 }
 Tabs #--content-tab-trash.-active {
     color: $background;
@@ -70,13 +76,23 @@ AgendaTab {
     height: 1fr;
 }
 
+/* Done tab: stats over the log, scrolling past a third of the height */
+DoneTab {
+    height: 1fr;
+}
+DoneTab #done-summary {
+    height: auto;
+    max-height: 35%;
+    background: $pane-tree;
+}
+
 /* Trash tab */
 TrashTab {
     height: 1fr;
 }
 
 /* Panes */
-Sidebar, TreePane, Details {
+Sidebar, TreePane, Details, #done-summary {
     border: none;
     border-top: panel $title-bar;
     border-bottom: blank $foreground 60%;
@@ -85,12 +101,12 @@ Sidebar, TreePane, Details {
     border-subtitle-color: $foreground 60%;
     background-tint: transparent;
 }
-Sidebar:focus, TreePane:focus-within, Details:focus {
+Sidebar:focus, TreePane:focus-within, Details:focus, #done-summary:focus {
     border-top: panel $accent;
     border-title-color: $background;
     background-tint: transparent;
 }
-Sidebar, Details {
+Sidebar, Details, #done-summary {
     padding: 0 1;
 }
 
@@ -193,11 +209,15 @@ TasksTab Details:focus {
 AgendaTab TreePane:focus-within, AgendaTab Details:focus {
     border-top: panel $tab-agenda;
 }
+DoneTab #done-summary:focus, DoneTab TreePane:focus-within,
+DoneTab Details:focus {
+    border-top: panel $tab-done;
+}
 TrashTab TreePane:focus-within, TrashTab Details:focus {
     border-top: panel $tab-trash;
 }
 
-Sidebar, TaskTree, TrashTree, Details {
+Sidebar, TaskTree, TrashTree, Details, #done-summary {
     scrollbar-color: $foreground 20%;
     scrollbar-background: transparent;
     scrollbar-color-hover: $foreground 35%;

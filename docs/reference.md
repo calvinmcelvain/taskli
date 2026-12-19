@@ -39,6 +39,8 @@ Other pages: [tasks](tasks.md), [lists](lists.md), [config](config.md),
 | `-l, --lists` | Show every list as a tree. | `tk --lists` |
 | `--agenda [WINDOW]` | Everything due across all lists, chronologically, then items starting in the window. See [`--agenda`](#--agenda). | `tk --agenda 3` |
 | `--find TEXT` | Fuzzy-search item text and descriptions across all lists, best match first. See [searching](tasks.md#searching-every-list). Ignores `LIST`. | `tk --find report` |
+| `--log [WINDOW]` | Completed items across all lists and the trash, grouped by day. See [done log and stats](tasks.md#done-log-and-stats). Ignores `LIST`. | `tk --log month` |
+| `--stats [WINDOW]` | Summarize completions and overdue trends. See [done log and stats](tasks.md#done-log-and-stats). Ignores `LIST`. | `tk --stats 90` |
 | `--view NAME [LIST]` | Run a [saved view](tasks.md#saved-views); `tk @NAME` is the short form. Flags you add merge in and win. | `tk --view focus home` |
 | `--save-view NAME` | Save the flags of a default view, `--agenda`, or `--find` as a view. Replaces an existing name. | `tk work -p high --save-view focus` |
 | `--drop-view NAME` | Delete a saved view. Takes no `LIST`. | `tk --drop-view focus` |
@@ -144,7 +146,8 @@ The due table leaves out items that haven't started yet, and their subtasks.
 Every command falls into exactly one group:
 
 1. **List management**: `-n`, `--delete`, `--rename`, `-l`, `--prune`,
-   `--migrate`, `--agenda`, `--find`, `--trash`, `--restore`, `--undo`
+   `--migrate`, `--agenda`, `--find`, `--log`, `--stats`, `--trash`,
+   `--restore`, `--undo`
 2. **Item action**: `-a`, `-rm`, `-d`, `-u`, `-i`, `-e`, `-D`, `-mv`, `--copy`
 3. **Config**: `--config`
 4. **Saved views**: `--view`, `--save-view`, `--drop-view`, `--views`

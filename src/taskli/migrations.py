@@ -11,6 +11,7 @@ from typing import Any
 CURRENT_LIST_VERSION = 2
 CURRENT_CONFIG_VERSION = 1
 CURRENT_SAVED_VIEWS_VERSION = 1
+CURRENT_DAILY_COUNTS_VERSION = 1
 
 # trash entries hold list items, so a list step that changes the item
 # shape needs a matching trash step.
@@ -91,5 +92,6 @@ def _config_base_to_v1(raw: dict[str, Any], next_id: int) -> dict[str, Any]:
 LIST_STEPS = (_list_base_to_v1, _list_v1_to_v2)
 CONFIG_STEPS = (_config_base_to_v1,)
 SAVED_VIEWS_STEPS = ()
+DAILY_COUNTS_STEPS = ()
 # the trash file started at v1, so index i migrates version i + 1 to i + 2.
 TRASH_STEPS = (_trash_v1_to_v2,)

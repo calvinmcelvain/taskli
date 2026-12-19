@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 CONFIG_FILE_NAME = ".taskli.json"
+DAILY_COUNTS_FILE_NAME = ".daily-counts.json"
 LAST_VIEW_FILE_NAME = ".taskli-last-view.json"
 LOCK_FILE_NAME = ".taskli.lock"
 NEXT_ID_FILE_NAME = ".taskli.next-id"
@@ -54,8 +55,8 @@ def scan_list_names(storage_dir: Path) -> list[str]:
     Returns
     -------
     list[str]
-        Sorted list names, excluding the config, last-view, saved-views,
-        and trash files.
+        Sorted list names, excluding the config, daily-counts, last-view,
+        saved-views, and trash files.
     """
 
     return sorted(
@@ -64,6 +65,7 @@ def scan_list_names(storage_dir: Path) -> list[str]:
         if p.name
         not in (
             CONFIG_FILE_NAME,
+            DAILY_COUNTS_FILE_NAME,
             LAST_VIEW_FILE_NAME,
             SAVED_VIEWS_FILE_NAME,
             TRASH_FILE_NAME,

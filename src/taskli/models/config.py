@@ -18,7 +18,7 @@ from ..exceptions import (
     UnknownConfigKeyError,
 )
 from .attributes import Color, Priority, is_clear_token
-from .dates import MAX_AGENDA_DAYS, parse_agenda_window
+from .dates import MAX_AGENDA_DAYS, parse_agenda_window, parse_log_window
 from .registry import MANUAL_SORT, sortable
 
 __all__ = ["AfterChange", "Config", "SortBy", "Delimters"]
@@ -51,6 +51,7 @@ class Config(BaseModel):
     default_color: Color | None = Color.WHITE
     agenda_window: str = "week"
     agenda_include_overdue: bool = True
+    log_window: str = "week"
 
     @field_serializer("default_priority")
     def _serialize_priority(self, value: Priority) -> str:
@@ -78,6 +79,14 @@ class Config(BaseModel):
 
         try:
             return parse_agenda_window(value)
+        except InvalidModifierValueError as e:
+            raise ValueError(str(e)) from e
+
+    @field_validator("log_window")
+    @classmethod
+    def _validate_log_window(cls, value: str) -> str:
+        try:
+            return parse_log_window(value)
         except InvalidModifierValueError as e:
             raise ValueError(str(e)) from e
 

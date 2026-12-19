@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from taskli.env import (
+    DAILY_COUNTS_FILE_NAME,
     NEXT_ID_FILE_NAME,
     SAVED_VIEWS_FILE_NAME,
     UNDO_DIR_NAME,
@@ -43,6 +44,12 @@ class TestScanListNames:
     def test_excludes_config_file(self, tmp_path):
         (tmp_path / "work.json").write_text("{}")
         (tmp_path / ".taskli.json").write_text("{}")
+
+        assert scan_list_names(tmp_path) == ["work"]
+
+    def test_excludes_daily_counts_file(self, tmp_path):
+        (tmp_path / "work.json").write_text("{}")
+        (tmp_path / DAILY_COUNTS_FILE_NAME).write_text("{}")
 
         assert scan_list_names(tmp_path) == ["work"]
 

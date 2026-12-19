@@ -24,6 +24,7 @@ tk --config default_priority high    # change one
 | `show_reminders` | `true` `false` | `true` | Print an "N overdue, M due today" line above commands. [Planned](tasks.md#start-dates) tasks and their subtasks aren't counted. Skipped for `--agenda` and for changes under `after_change last-view`. |
 | `agenda_window` | `today` `week` `overdue` or `N` | `week` | Default window for `tk --agenda`. `N` is a number of days, up to 36500. |
 | `agenda_include_overdue` | `true` `false` | `true` | Whether `--agenda` windows also list items already overdue. |
+| `log_window` | `today` `week` `month` or `N` | `week` | Default window for [`tk --log` and `tk --stats`](tasks.md#done-log-and-stats), and the TUI's [Done tab](tui.md#done). `N` is a number of days, up to 36500. |
 | `inherit_sublist_color` | `true` `false` | `true` | New sublists inherit the nearest ancestor's color. |
 | `sublist_delimiter` | `.` `/` `-` `\|` | `.` | Character used to type and display nested names. |
 
