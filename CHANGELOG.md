@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-19
+
+After upgrading, your lists fail to load until you run `tk --migrate`. Back up
+your storage directory first (`tk --path` prints it): migrating can't be
+undone.
+
 ### Changed
 
 - **Breaking:** an item id is no longer a position in a list. Every top-level
@@ -30,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk --under 5 -a x -a y`) to get the old result. A `--tag` after an `-a`
   adds to the shared tags, and `--due none` after an `-a` drops a shared due
   date.
+- **Breaking:** a list name can no longer start with `@`, which now runs a saved
+  view. This covers new names, `--rename` targets, and the default list. An
+  existing `@x` list can't be reached by name, so rename its file by hand.
 - Confirmation lines show an id with a `#` (`✓ done #5.1 Write report (work)`).
 - A restored top-level item gets its old id back if it is still free.
 - `after_change list` prints the same item lines as `line`, then the lists.
@@ -59,12 +68,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `--after ID` on `-a` and `-e` place an item next to another one, and
   fail unless `default_sort` is `manual`. Switching to another sort overwrites
   the order.
+- `tk --find TEXT` fuzzy-searches task text and descriptions across all lists,
+  subtasks included, best match first. Each id works directly with `-d`, `-e`,
+  and the other item actions.
+- `--save-view NAME` saves the flags of a default view, `--agenda`, or `--find`.
+  Run it with `tk @NAME` or `--view NAME`, remove it with `--drop-view NAME`,
+  and list saved views with `--views`.
+- `tk --log [WINDOW]` shows completed tasks by the day you finished them, across
+  all lists, subtasks, and the trash. The default window is the new
+  `log_window` config setting.
+- `tk --stats [WINDOW]` summarizes completions per list and tag, completions per
+  week, late completions, streaks, and the overdue and open trend. Daily counts
+  for the trend are saved to `.daily-counts.json` after commands that change
+  files, and `--undo` doesn't restore that file.
 - `tk --ui [LIST]` opens a full-screen terminal UI with a list sidebar, a task
-  tree, and a details pane, plus Agenda and Trash tabs. One keypress marks
-  tasks done, edits, moves, reorders, or removes them, and `ctrl+z` undoes.
-  Install it with the `tui` extra (`uv tool install 'taskli-cli[tui]'`);
-  without it, `tk --ui` prints that hint and exits 1. See
-  [the guide](docs/tui.md).
+  tree with priority and due columns, and a details pane, plus Agenda, Done, and
+  Trash tabs. The Done tab shows the stats and the done log. One keypress marks
+  tasks done, edits, moves, reorders, or removes them, and `ctrl+z` undoes. Add
+  rows put a new task or subtask in place, the Under dropdown picks a parent,
+  you can drag pane edges to resize them, and `h` lists every key. Install it
+  with the `tui` extra (`uv tool install 'taskli-cli[tui]'`); without it,
+  `tk --ui` prints that hint and exits 1. See [the guide](docs/tui.md).
 
 ### Fixed
 
@@ -79,6 +103,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The error for a missing list now suggests `tk --lists`. It used to name a
   command that doesn't exist (`task --lists`).
 - `--rename ""` is now an error. It used to show the default view.
+- Tags and list names containing brackets print as typed. A tag like `[/x]` no
+  longer crashes the list view, and `[red]` no longer disappears.
 
 ## [1.3.0] - 2026-12-14
 
@@ -253,7 +279,8 @@ the on-disk schema stay compatible across 1.x.
 
 - Initial release.
 
-[Unreleased]: https://github.com/calvinmcelvain/taskli/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/calvinmcelvain/taskli/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/calvinmcelvain/taskli/compare/v1.3.0...v2.0.0
 [1.3.0]: https://github.com/calvinmcelvain/taskli/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/calvinmcelvain/taskli/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/calvinmcelvain/taskli/compare/v1.0.2...v1.1.0

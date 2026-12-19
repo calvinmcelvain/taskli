@@ -1,8 +1,21 @@
 # Stability
 
-taskli 1.0 begins a stability promise. Within the 1.x series, the things below
-won't change in a way that breaks your scripts or your data. Breaking changes
-wait for 2.0 and are called out in the [changelog](../CHANGELOG.md).
+taskli makes a stability promise. Within the 2.x series, the things below won't
+change in a way that breaks your scripts or your data. Breaking changes wait
+for 3.0 and are called out in the [changelog](../CHANGELOG.md).
+
+## Changed in 2.0
+
+These break from 1.x. The [changelog](../CHANGELOG.md) has the details.
+
+- A bare id is a global [item id](reference.md#item-ids), not a position in
+  `LIST`.
+- A modifier after `-a` binds to that item only.
+- `-e` no longer takes a `LIST` after the ids.
+- `-mv` keeps status and completion time.
+- List names can't start with `@`.
+- List and trash files move to schema v2. Run `tk --migrate` (see
+  [Upgrading files](config.md#upgrading-files)).
 
 ## What stays stable
 
@@ -21,9 +34,9 @@ wait for 2.0 and are called out in the [changelog](../CHANGELOG.md).
 - Every list and config file, the [saved views](tasks.md#saved-views) file,
   the [trash](lists.md#trash) file, and the
   [daily counts](tasks.md#done-log-and-stats) file, carries a
-  `version`. Newer taskli versions can upgrade files written by older 1.x
-  versions with `tk --migrate`. The [undo](lists.md#undo) files also carry a
-  `version`, with only one schema so far; `--migrate` deletes them when it
+  `version`. Newer taskli versions can upgrade files written by older versions,
+  1.x included, with `tk --migrate`. The [undo](lists.md#undo) files also carry
+  a `version`, with only one schema so far; `--migrate` deletes them when it
   upgrades a file.
 - Any schema change ships with a `tk --migrate` step.
 - Loading never rewrites an outdated file. Until you migrate, loading fails
