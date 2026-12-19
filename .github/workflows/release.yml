@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "src/taskli/__version__.py"
+      - ".github/workflows/release.yml"
   pull_request:
     branches:
       - main
@@ -34,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       exists: ${{ steps.check.outputs.exists }}
 
@@ -69,6 +71,17 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+          # v2.0.0 belonged to a deleted immutable release, so GitHub
+          # never allows that tag name again.
+          if [[ "$VERSION" == "2.0.0" ]]; then
+            TAG="$VERSION"
+          else
+            TAG="v$VERSION"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
           if [[ "$VERSION" =~ (a|b|rc|alpha|beta|dev)[.-]?[0-9]*$ ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
@@ -78,9 +91,9 @@ jobs:
       - name: Check if release already exists
         id: check
         run: |
-          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+          if git rev-parse "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Release v$VERSION already exists."
+            echo "Release $TAG already exists."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
@@ -114,7 +127,7 @@ jobs:
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ needs.build.outputs.tag }}
       PRERELEASE: ${{ needs.build.outputs.prerelease }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -132,24 +145,24 @@ jobs:
 
       - name: Create tag
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
-            echo "Tag v$VERSION already exists on the remote."
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists on the remote."
           else
-            git tag "v$VERSION"
-            git push origin "v$VERSION"
+            git tag "$TAG"
+            git push origin "$TAG"
           fi
 
       - name: Create GitHub Release
         run: |
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Release v$VERSION already exists."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
             exit 0
           fi
 
           ARGS=(
-            "v$VERSION"
+            "$TAG"
             dist/*
-            --title "v$VERSION"
+            --title "$TAG"
             --generate-notes
           )
 
