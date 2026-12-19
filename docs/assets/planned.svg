@@ -1,4 +1,4 @@
-<svg class="rich-terminal" viewBox="0 0 848 660.0" xmlns="http://www.w3.org/2000/svg">
+<svg class="rich-terminal" viewBox="0 0 994 489.2" xmlns="http://www.w3.org/2000/svg">
     <!-- Generated with Rich https://www.textualize.io -->
     <style>
 
@@ -37,90 +37,68 @@
 .planned-r3 { fill: #c5c8c6 }
 .planned-r4 { fill: #68a0b3 }
 .planned-r5 { fill: #868887 }
-.planned-r6 { fill: #f8fafc;font-weight: bold }
-.planned-r7 { fill: #f8fafc }
-.planned-r8 { fill: #d0b344 }
+.planned-r6 { fill: #f8fafc }
+.planned-r7 { fill: #d0b344 }
     </style>
 
     <defs>
     <clipPath id="planned-clip-terminal">
-      <rect x="0" y="0" width="828.5999999999999" height="609.0" />
+      <rect x="0" y="0" width="975.0" height="438.2" />
     </clipPath>
     <clipPath id="planned-line-0">
-    <rect x="0" y="1.5" width="829.6" height="24.65"/>
+    <rect x="0" y="1.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-1">
-    <rect x="0" y="25.9" width="829.6" height="24.65"/>
+    <rect x="0" y="25.9" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-2">
-    <rect x="0" y="50.3" width="829.6" height="24.65"/>
+    <rect x="0" y="50.3" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-3">
-    <rect x="0" y="74.7" width="829.6" height="24.65"/>
+    <rect x="0" y="74.7" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-4">
-    <rect x="0" y="99.1" width="829.6" height="24.65"/>
+    <rect x="0" y="99.1" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-5">
-    <rect x="0" y="123.5" width="829.6" height="24.65"/>
+    <rect x="0" y="123.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-6">
-    <rect x="0" y="147.9" width="829.6" height="24.65"/>
+    <rect x="0" y="147.9" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-7">
-    <rect x="0" y="172.3" width="829.6" height="24.65"/>
+    <rect x="0" y="172.3" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-8">
-    <rect x="0" y="196.7" width="829.6" height="24.65"/>
+    <rect x="0" y="196.7" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-9">
-    <rect x="0" y="221.1" width="829.6" height="24.65"/>
+    <rect x="0" y="221.1" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-10">
-    <rect x="0" y="245.5" width="829.6" height="24.65"/>
+    <rect x="0" y="245.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-11">
-    <rect x="0" y="269.9" width="829.6" height="24.65"/>
+    <rect x="0" y="269.9" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-12">
-    <rect x="0" y="294.3" width="829.6" height="24.65"/>
+    <rect x="0" y="294.3" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-13">
-    <rect x="0" y="318.7" width="829.6" height="24.65"/>
+    <rect x="0" y="318.7" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-14">
-    <rect x="0" y="343.1" width="829.6" height="24.65"/>
+    <rect x="0" y="343.1" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-15">
-    <rect x="0" y="367.5" width="829.6" height="24.65"/>
+    <rect x="0" y="367.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="planned-line-16">
-    <rect x="0" y="391.9" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-17">
-    <rect x="0" y="416.3" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-18">
-    <rect x="0" y="440.7" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-19">
-    <rect x="0" y="465.1" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-20">
-    <rect x="0" y="489.5" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-21">
-    <rect x="0" y="513.9" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-22">
-    <rect x="0" y="538.3" width="829.6" height="24.65"/>
-            </clipPath>
-<clipPath id="planned-line-23">
-    <rect x="0" y="562.7" width="829.6" height="24.65"/>
+    <rect x="0" y="391.9" width="976" height="24.65"/>
             </clipPath>
     </defs>
 
-    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="846" height="658" rx="8"/><text class="planned-title" fill="#c5c8c6" text-anchor="middle" x="423" y="27">taskli</text>
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="992" height="487.2" rx="8"/><text class="planned-title" fill="#c5c8c6" text-anchor="middle" x="496" y="27">taskli</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
@@ -130,31 +108,24 @@
     <g transform="translate(9, 41)" clip-path="url(#planned-clip-terminal)">
     
     <g class="planned-matrix">
-    <text class="planned-r1" x="0" y="20" textLength="24.4" clip-path="url(#planned-line-0)">$&#160;</text><text class="planned-r2" x="24.4" y="20" textLength="707.6" clip-path="url(#planned-line-0)">tk&#160;home&#160;-a&#160;&quot;Renew&#160;passport&quot;&#160;--start&#160;monday&#160;--due&#160;&quot;2&#160;weeks&quot;</text><text class="planned-r3" x="829.6" y="20" textLength="12.2" clip-path="url(#planned-line-0)">
-</text><text class="planned-r1" x="0" y="44.4" textLength="12.2" clip-path="url(#planned-line-1)">✓</text><text class="planned-r2" x="24.4" y="44.4" textLength="61" clip-path="url(#planned-line-1)">added</text><text class="planned-r4" x="97.6" y="44.4" textLength="12.2" clip-path="url(#planned-line-1)">2</text><text class="planned-r3" x="109.8" y="44.4" textLength="195.2" clip-path="url(#planned-line-1)">&#160;Renew&#160;passport&#160;</text><text class="planned-r5" x="305" y="44.4" textLength="73.2" clip-path="url(#planned-line-1)">(home)</text><text class="planned-r3" x="829.6" y="44.4" textLength="12.2" clip-path="url(#planned-line-1)">
-</text><text class="planned-r3" x="829.6" y="68.8" textLength="12.2" clip-path="url(#planned-line-2)">
-</text><text class="planned-r1" x="0" y="93.2" textLength="24.4" clip-path="url(#planned-line-3)">$&#160;</text><text class="planned-r2" x="24.4" y="93.2" textLength="85.4" clip-path="url(#planned-line-3)">tk&#160;home</text><text class="planned-r3" x="829.6" y="93.2" textLength="12.2" clip-path="url(#planned-line-3)">
-</text><text class="planned-r6" x="0" y="117.6" textLength="48.8" clip-path="url(#planned-line-4)">home</text><text class="planned-r3" x="829.6" y="117.6" textLength="12.2" clip-path="url(#planned-line-4)">
-</text><text class="planned-r3" x="0" y="142" textLength="658.8" clip-path="url(#planned-line-5)">┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━━━━━━━━┓</text><text class="planned-r3" x="829.6" y="142" textLength="12.2" clip-path="url(#planned-line-5)">
-</text><text class="planned-r3" x="0" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r6" x="24.4" y="166.4" textLength="48.8" clip-path="url(#planned-line-6)">Task</text><text class="planned-r3" x="268.4" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r6" x="292.8" y="166.4" textLength="97.6" clip-path="url(#planned-line-6)">Priority</text><text class="planned-r3" x="402.6" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r6" x="427" y="166.4" textLength="48.8" clip-path="url(#planned-line-6)">Tags</text><text class="planned-r3" x="488" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r6" x="512.4" y="166.4" textLength="36.6" clip-path="url(#planned-line-6)">Due</text><text class="planned-r3" x="646.6" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r3" x="829.6" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">
-</text><text class="planned-r3" x="0" y="190.8" textLength="658.8" clip-path="url(#planned-line-7)">┡━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━━━━━━━━┩</text><text class="planned-r3" x="829.6" y="190.8" textLength="12.2" clip-path="url(#planned-line-7)">
-</text><text class="planned-r3" x="0" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r7" x="24.4" y="215.2" textLength="24.4" clip-path="url(#planned-line-8)">☐&#160;</text><text class="planned-r3" x="48.8" y="215.2" textLength="207.4" clip-path="url(#planned-line-8)">1.&#160;Fix&#160;the&#160;faucet</text><text class="planned-r3" x="268.4" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r8" x="292.8" y="215.2" textLength="73.2" clip-path="url(#planned-line-8)">medium</text><text class="planned-r3" x="402.6" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r3" x="488" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r3" x="512.4" y="215.2" textLength="122" clip-path="url(#planned-line-8)">2026-03-12</text><text class="planned-r3" x="646.6" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r3" x="829.6" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">
-</text><text class="planned-r3" x="0" y="239.6" textLength="658.8" clip-path="url(#planned-line-9)">└─────────────────────┴──────────┴──────┴────────────┘</text><text class="planned-r3" x="829.6" y="239.6" textLength="12.2" clip-path="url(#planned-line-9)">
-</text><text class="planned-r5" x="0" y="264" textLength="524.6" clip-path="url(#planned-line-10)">1&#160;planned&#160;task&#160;hidden&#160;(--planned&#160;shows&#160;it).</text><text class="planned-r3" x="829.6" y="264" textLength="12.2" clip-path="url(#planned-line-10)">
-</text><text class="planned-r3" x="829.6" y="288.4" textLength="12.2" clip-path="url(#planned-line-11)">
-</text><text class="planned-r1" x="0" y="312.8" textLength="24.4" clip-path="url(#planned-line-12)">$&#160;</text><text class="planned-r2" x="24.4" y="312.8" textLength="134.2" clip-path="url(#planned-line-12)">tk&#160;--agenda</text><text class="planned-r3" x="829.6" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">
-</text><text class="planned-r2" x="0" y="337.2" textLength="36.6" clip-path="url(#planned-line-13)">due</text><text class="planned-r3" x="829.6" y="337.2" textLength="12.2" clip-path="url(#planned-line-13)">
-</text><text class="planned-r3" x="0" y="361.6" textLength="658.8" clip-path="url(#planned-line-14)">┏━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┓</text><text class="planned-r3" x="829.6" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">
-</text><text class="planned-r3" x="0" y="386" textLength="12.2" clip-path="url(#planned-line-15)">┃</text><text class="planned-r2" x="24.4" y="386" textLength="48.8" clip-path="url(#planned-line-15)">List</text><text class="planned-r3" x="85.4" y="386" textLength="12.2" clip-path="url(#planned-line-15)">┃</text><text class="planned-r2" x="109.8" y="386" textLength="231.8" clip-path="url(#planned-line-15)">Task&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="353.8" y="386" textLength="12.2" clip-path="url(#planned-line-15)">┃</text><text class="planned-r2" x="378.2" y="386" textLength="97.6" clip-path="url(#planned-line-15)">Priority</text><text class="planned-r3" x="488" y="386" textLength="12.2" clip-path="url(#planned-line-15)">┃</text><text class="planned-r2" x="512.4" y="386" textLength="122" clip-path="url(#planned-line-15)">Due&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="646.6" y="386" textLength="12.2" clip-path="url(#planned-line-15)">┃</text><text class="planned-r3" x="829.6" y="386" textLength="12.2" clip-path="url(#planned-line-15)">
-</text><text class="planned-r3" x="0" y="410.4" textLength="658.8" clip-path="url(#planned-line-16)">┡━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━┩</text><text class="planned-r3" x="829.6" y="410.4" textLength="12.2" clip-path="url(#planned-line-16)">
-</text><text class="planned-r3" x="0" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">│</text><text class="planned-r3" x="24.4" y="434.8" textLength="48.8" clip-path="url(#planned-line-17)">home</text><text class="planned-r3" x="85.4" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">│</text><text class="planned-r7" x="109.8" y="434.8" textLength="24.4" clip-path="url(#planned-line-17)">☐&#160;</text><text class="planned-r3" x="134.2" y="434.8" textLength="207.4" clip-path="url(#planned-line-17)">1.&#160;Fix&#160;the&#160;faucet</text><text class="planned-r3" x="353.8" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">│</text><text class="planned-r8" x="378.2" y="434.8" textLength="73.2" clip-path="url(#planned-line-17)">medium</text><text class="planned-r3" x="488" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">│</text><text class="planned-r3" x="512.4" y="434.8" textLength="122" clip-path="url(#planned-line-17)">2026-03-12</text><text class="planned-r3" x="646.6" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">│</text><text class="planned-r3" x="829.6" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">
-</text><text class="planned-r3" x="0" y="459.2" textLength="658.8" clip-path="url(#planned-line-18)">└──────┴─────────────────────┴──────────┴────────────┘</text><text class="planned-r3" x="829.6" y="459.2" textLength="12.2" clip-path="url(#planned-line-18)">
-</text><text class="planned-r2" x="0" y="483.6" textLength="85.4" clip-path="url(#planned-line-19)">planned</text><text class="planned-r3" x="829.6" y="483.6" textLength="12.2" clip-path="url(#planned-line-19)">
-</text><text class="planned-r3" x="0" y="508" textLength="817.4" clip-path="url(#planned-line-20)">┏━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━┓</text><text class="planned-r3" x="829.6" y="508" textLength="12.2" clip-path="url(#planned-line-20)">
-</text><text class="planned-r3" x="0" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">┃</text><text class="planned-r2" x="24.4" y="532.4" textLength="48.8" clip-path="url(#planned-line-21)">List</text><text class="planned-r3" x="85.4" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">┃</text><text class="planned-r2" x="109.8" y="532.4" textLength="231.8" clip-path="url(#planned-line-21)">Task&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="353.8" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">┃</text><text class="planned-r2" x="378.2" y="532.4" textLength="97.6" clip-path="url(#planned-line-21)">Priority</text><text class="planned-r3" x="488" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">┃</text><text class="planned-r2" x="512.4" y="532.4" textLength="122" clip-path="url(#planned-line-21)">Start&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="646.6" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">┃</text><text class="planned-r2" x="671" y="532.4" textLength="122" clip-path="url(#planned-line-21)">Due&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="805.2" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">┃</text><text class="planned-r3" x="829.6" y="532.4" textLength="12.2" clip-path="url(#planned-line-21)">
-</text><text class="planned-r3" x="0" y="556.8" textLength="817.4" clip-path="url(#planned-line-22)">┡━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━┩</text><text class="planned-r3" x="829.6" y="556.8" textLength="12.2" clip-path="url(#planned-line-22)">
-</text><text class="planned-r3" x="0" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">│</text><text class="planned-r3" x="24.4" y="581.2" textLength="48.8" clip-path="url(#planned-line-23)">home</text><text class="planned-r3" x="85.4" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">│</text><text class="planned-r7" x="109.8" y="581.2" textLength="24.4" clip-path="url(#planned-line-23)">☐&#160;</text><text class="planned-r3" x="134.2" y="581.2" textLength="207.4" clip-path="url(#planned-line-23)">2.&#160;Renew&#160;passport</text><text class="planned-r3" x="353.8" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">│</text><text class="planned-r8" x="378.2" y="581.2" textLength="73.2" clip-path="url(#planned-line-23)">medium</text><text class="planned-r3" x="488" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">│</text><text class="planned-r3" x="512.4" y="581.2" textLength="122" clip-path="url(#planned-line-23)">2026-03-16</text><text class="planned-r3" x="646.6" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">│</text><text class="planned-r3" x="671" y="581.2" textLength="122" clip-path="url(#planned-line-23)">2026-03-25</text><text class="planned-r3" x="805.2" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">│</text><text class="planned-r3" x="829.6" y="581.2" textLength="12.2" clip-path="url(#planned-line-23)">
-</text><text class="planned-r3" x="0" y="605.6" textLength="817.4" clip-path="url(#planned-line-24)">└──────┴─────────────────────┴──────────┴────────────┴────────────┘</text><text class="planned-r3" x="829.6" y="605.6" textLength="12.2" clip-path="url(#planned-line-24)">
+    <text class="planned-r1" x="0" y="20" textLength="24.4" clip-path="url(#planned-line-0)">$&#160;</text><text class="planned-r2" x="24.4" y="20" textLength="707.6" clip-path="url(#planned-line-0)">tk&#160;home&#160;-a&#160;&quot;Renew&#160;passport&quot;&#160;--start&#160;monday&#160;--due&#160;&quot;2&#160;weeks&quot;</text><text class="planned-r3" x="976" y="20" textLength="12.2" clip-path="url(#planned-line-0)">
+</text><text class="planned-r1" x="0" y="44.4" textLength="12.2" clip-path="url(#planned-line-1)">✓</text><text class="planned-r2" x="24.4" y="44.4" textLength="61" clip-path="url(#planned-line-1)">added</text><text class="planned-r4" x="97.6" y="44.4" textLength="24.4" clip-path="url(#planned-line-1)">#2</text><text class="planned-r3" x="122" y="44.4" textLength="195.2" clip-path="url(#planned-line-1)">&#160;Renew&#160;passport&#160;</text><text class="planned-r5" x="317.2" y="44.4" textLength="73.2" clip-path="url(#planned-line-1)">(home)</text><text class="planned-r3" x="976" y="44.4" textLength="12.2" clip-path="url(#planned-line-1)">
+</text><text class="planned-r3" x="976" y="68.8" textLength="12.2" clip-path="url(#planned-line-2)">
+</text><text class="planned-r1" x="0" y="93.2" textLength="24.4" clip-path="url(#planned-line-3)">$&#160;</text><text class="planned-r2" x="24.4" y="93.2" textLength="134.2" clip-path="url(#planned-line-3)">tk&#160;--agenda</text><text class="planned-r3" x="976" y="93.2" textLength="12.2" clip-path="url(#planned-line-3)">
+</text><text class="planned-r2" x="0" y="117.6" textLength="36.6" clip-path="url(#planned-line-4)">due</text><text class="planned-r3" x="976" y="117.6" textLength="12.2" clip-path="url(#planned-line-4)">
+</text><text class="planned-r3" x="0" y="142" textLength="658.8" clip-path="url(#planned-line-5)">┏━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┓</text><text class="planned-r3" x="976" y="142" textLength="12.2" clip-path="url(#planned-line-5)">
+</text><text class="planned-r3" x="0" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r2" x="24.4" y="166.4" textLength="48.8" clip-path="url(#planned-line-6)">List</text><text class="planned-r3" x="85.4" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r2" x="109.8" y="166.4" textLength="231.8" clip-path="url(#planned-line-6)">Task&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="353.8" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r2" x="378.2" y="166.4" textLength="97.6" clip-path="url(#planned-line-6)">Priority</text><text class="planned-r3" x="488" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r2" x="512.4" y="166.4" textLength="122" clip-path="url(#planned-line-6)">Due&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="646.6" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">┃</text><text class="planned-r3" x="976" y="166.4" textLength="12.2" clip-path="url(#planned-line-6)">
+</text><text class="planned-r3" x="0" y="190.8" textLength="658.8" clip-path="url(#planned-line-7)">┡━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━┩</text><text class="planned-r3" x="976" y="190.8" textLength="12.2" clip-path="url(#planned-line-7)">
+</text><text class="planned-r3" x="0" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r3" x="24.4" y="215.2" textLength="48.8" clip-path="url(#planned-line-8)">home</text><text class="planned-r3" x="85.4" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r6" x="109.8" y="215.2" textLength="24.4" clip-path="url(#planned-line-8)">☐&#160;</text><text class="planned-r3" x="134.2" y="215.2" textLength="207.4" clip-path="url(#planned-line-8)">1.&#160;Fix&#160;the&#160;faucet</text><text class="planned-r3" x="353.8" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r7" x="378.2" y="215.2" textLength="73.2" clip-path="url(#planned-line-8)">medium</text><text class="planned-r3" x="488" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r3" x="512.4" y="215.2" textLength="122" clip-path="url(#planned-line-8)">2026-03-12</text><text class="planned-r3" x="646.6" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">│</text><text class="planned-r3" x="976" y="215.2" textLength="12.2" clip-path="url(#planned-line-8)">
+</text><text class="planned-r3" x="0" y="239.6" textLength="658.8" clip-path="url(#planned-line-9)">└──────┴─────────────────────┴──────────┴────────────┘</text><text class="planned-r3" x="976" y="239.6" textLength="12.2" clip-path="url(#planned-line-9)">
+</text><text class="planned-r2" x="0" y="264" textLength="85.4" clip-path="url(#planned-line-10)">planned</text><text class="planned-r3" x="976" y="264" textLength="12.2" clip-path="url(#planned-line-10)">
+</text><text class="planned-r3" x="0" y="288.4" textLength="817.4" clip-path="url(#planned-line-11)">┏━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━┓</text><text class="planned-r3" x="976" y="288.4" textLength="12.2" clip-path="url(#planned-line-11)">
+</text><text class="planned-r3" x="0" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">┃</text><text class="planned-r2" x="24.4" y="312.8" textLength="48.8" clip-path="url(#planned-line-12)">List</text><text class="planned-r3" x="85.4" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">┃</text><text class="planned-r2" x="109.8" y="312.8" textLength="231.8" clip-path="url(#planned-line-12)">Task&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="353.8" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">┃</text><text class="planned-r2" x="378.2" y="312.8" textLength="97.6" clip-path="url(#planned-line-12)">Priority</text><text class="planned-r3" x="488" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">┃</text><text class="planned-r2" x="512.4" y="312.8" textLength="122" clip-path="url(#planned-line-12)">Start&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="646.6" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">┃</text><text class="planned-r2" x="671" y="312.8" textLength="122" clip-path="url(#planned-line-12)">Due&#160;&#160;&#160;&#160;&#160;&#160;&#160;</text><text class="planned-r3" x="805.2" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">┃</text><text class="planned-r3" x="976" y="312.8" textLength="12.2" clip-path="url(#planned-line-12)">
+</text><text class="planned-r3" x="0" y="337.2" textLength="817.4" clip-path="url(#planned-line-13)">┡━━━━━━╇━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━┩</text><text class="planned-r3" x="976" y="337.2" textLength="12.2" clip-path="url(#planned-line-13)">
+</text><text class="planned-r3" x="0" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">│</text><text class="planned-r3" x="24.4" y="361.6" textLength="48.8" clip-path="url(#planned-line-14)">home</text><text class="planned-r3" x="85.4" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">│</text><text class="planned-r6" x="109.8" y="361.6" textLength="24.4" clip-path="url(#planned-line-14)">☐&#160;</text><text class="planned-r3" x="134.2" y="361.6" textLength="207.4" clip-path="url(#planned-line-14)">2.&#160;Renew&#160;passport</text><text class="planned-r3" x="353.8" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">│</text><text class="planned-r7" x="378.2" y="361.6" textLength="73.2" clip-path="url(#planned-line-14)">medium</text><text class="planned-r3" x="488" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">│</text><text class="planned-r3" x="512.4" y="361.6" textLength="122" clip-path="url(#planned-line-14)">2026-03-16</text><text class="planned-r3" x="646.6" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">│</text><text class="planned-r3" x="671" y="361.6" textLength="122" clip-path="url(#planned-line-14)">2026-03-25</text><text class="planned-r3" x="805.2" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">│</text><text class="planned-r3" x="976" y="361.6" textLength="12.2" clip-path="url(#planned-line-14)">
+</text><text class="planned-r3" x="0" y="386" textLength="817.4" clip-path="url(#planned-line-15)">└──────┴─────────────────────┴──────────┴────────────┴────────────┘</text><text class="planned-r3" x="976" y="386" textLength="12.2" clip-path="url(#planned-line-15)">
+</text><text class="planned-r3" x="976" y="410.4" textLength="12.2" clip-path="url(#planned-line-16)">
+</text><text class="planned-r3" x="976" y="434.8" textLength="12.2" clip-path="url(#planned-line-17)">
 </text>
     </g>
     </g>

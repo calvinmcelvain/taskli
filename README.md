@@ -2,232 +2,205 @@
 
 # taskli
 
-**Nested task lists for your terminal.**
-One command, one JSON file per list, and output that's actually nice to read.
+**Nested task lists for your terminal, with a full-screen mode.**
 
 [![PyPI](https://img.shields.io/pypi/v/taskli-cli)](https://pypi.org/project/taskli-cli/)
 [![CI](https://github.com/calvinmcelvain/taskli/actions/workflows/ci.yml/badge.svg)](https://github.com/calvinmcelvain/taskli/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/pypi/pyversions/taskli-cli)
 ![Type checked: mypy](https://img.shields.io/badge/type--checked-mypy-blue)
 
-[Install](#install) · [Quickstart](#quickstart) · [Tour](#tour) · [Cheat sheet](#cheat-sheet) · [Reference](https://github.com/calvinmcelvain/taskli/blob/main/docs/reference.md)
+[Install](https://github.com/calvinmcelvain/taskli/blob/main/README.md#install) · [Get started](https://github.com/calvinmcelvain/taskli/blob/main/README.md#get-started) · [Full-screen mode](https://github.com/calvinmcelvain/taskli/blob/main/README.md#full-screen-mode-tk---ui) · [Advanced](https://github.com/calvinmcelvain/taskli/blob/main/README.md#advanced) · [Cheat sheet](https://github.com/calvinmcelvain/taskli/blob/main/README.md#cheat-sheet) · [Reference](https://github.com/calvinmcelvain/taskli/blob/main/docs/reference.md)
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/hero.svg" alt="tk work --all: a tree of tasks with subtasks, priorities, tags, and color-coded due dates" width="760">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/cli.gif" alt="Animated terminal: adding tasks to the inbox and work lists with a priority and due date, adding a subtask, marking tasks in progress and done by id, then showing tk work --all and tk --agenda" width="760">
 
 </div>
 
 ## Install
 
+Needs Python 3.12+.
+
 ```bash
 uv tool install taskli-cli
+uv tool install 'taskli-cli[tui]'   # + full-screen mode (tk --ui)
 ```
-
-That puts `tk` (and its alias `taskli`) on your `PATH`. It needs Python 3.12+.
-If `tk` isn't found afterwards, run `uv tool update-shell` once.
 
 <details>
-<summary>Using pipx, or installing from source</summary>
+<summary>pipx, from source, or <code>tk</code> not found</summary>
 
 ```bash
-pipx install taskli-cli
-```
-
-To install the latest from GitHub instead:
-
-```bash
+pipx install taskli-cli                  # or 'taskli-cli[tui]'
 uv tool install git+https://github.com/calvinmcelvain/taskli.git
+uv tool update-shell                     # if tk isn't on your PATH
 ```
-
-To hack on it, see [CONTRIBUTING](https://github.com/calvinmcelvain/taskli/blob/main/CONTRIBUTING.md).
 
 </details>
 
-## Quickstart
+Upgrading from 1.x? Back up, then run [`tk --migrate`](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md#upgrading-files) (can't be undone).
+
+## Get started
+
+Lists are created the first time you add to them.
 
 ```bash
-tk -a "Buy oat milk"                                  # goes to your inbox
-tk work -a "Ship v2" -p high --due friday             # any list, created on demand
-tk work.meetings -a "Review roadmap"                  # a sublist of work
-tk work --all                                         # see work and everything under it
+tk -a "Buy oat milk"                          # goes to inbox
+tk work -a "Ship v2" -p high --due friday
+tk work -a "Write docs"
+tk work --all                                 # work and its sublists
 ```
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/quickstart.svg" alt="Adding items to the inbox, a work list, and a work.meetings sublist, then viewing the tree" width="640">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/quickstart.svg" alt="Adding Buy oat milk to the inbox and two tasks to work, one high priority and due Friday, then viewing work with tk work --all" width="760">
 
-> [!TIP]
-> `tk` on its own shows your inbox. Every action is a flag, so a list can be
-> named anything and `tk work` never gets confused with a command.
+## The model
 
-## The mental model
+Lists hold items, items hold subtasks, and lists can have sublists.
 
-```text
-work                          a list
-├── 1  Ship v2                an item
-│   └── 1.2  Tag the build    a subtask (any depth: 1.2.1, ...)
-└── work.meetings             a sublist (up to 2 levels deep)
-    └── 1  Review roadmap
-```
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/model.svg" alt="Annotated tree: the work list, item 6 with subtasks 6.1 and 6.2, item 7, and the work.meetings sublist holding item 9" width="760">
 
-Lists are named; items are numbered by position. That's the whole idea.
+| Id | Example | How it behaves |
+|---|---|---|
+| Top-level item | `tk -d 5` | Unique across all lists, so no list name needed. Stays the same when sorted or moved. |
+| Subtask | `tk -d 5.1` | Position under its parent. Can change when siblings are removed. |
 
-## Tour
+## Core actions
 
-### Check things off
+### Status
 
-Mark items done (`-d`), in progress (`-i`), or reset them (`-u`). Pass several
-ids at once.
+Mark by id: in progress (`-i`), done (`-d`), or reset (`-u`).
 
 ```bash
-tk work -i 2
-tk work -d 3
+tk -i 2
+tk -d 3
 tk work
 ```
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/states.svg" alt="Marking one item in progress (cyan) and another done (dimmed and struck through)" width="560">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/states.svg" alt="Marking item 2 in progress and item 3 done, then viewing work with each status shown" width="760">
 
-Each change prints a one-line confirmation per item. Prefer to see the whole
-list again? Run `tk --config after_change list`. More in
-[Output after a change](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md#output-after-a-change).
+### Due dates and agenda
 
-### Plan your day
-
-Set a due date with `--due`; overdue items turn red and today's turn yellow.
-`tk --agenda` pulls everything due, from every list, into one timeline.
+See everything due, from every list, in one place.
 
 ```bash
 tk work -a "Submit timesheet" --due friday
 tk --agenda
 ```
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/agenda.svg" alt="The agenda: items from several lists sorted by due date, overdue in red and due-today in yellow" width="640">
+| `--due` accepts | Examples |
+|---|---|
+| Relative | `today`, `tomorrow`, `"next week"`, `"3 days"`, `"in 2 weeks"` |
+| Weekday | `fri`, `"next fri"` |
+| End of | `eow` (Friday), `eom` (month) |
+| Date | `"dec 20"`, `12-20`, `03-20-2026` |
 
-Working through the agenda? `tk --config after_change last-view` shows your
-last view (such as the agenda) again after each change.
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/agenda.svg" alt="tk --agenda: tasks from several lists in due date order, including overdue and due-today items" width="760">
 
-`--due` takes `today`, `tomorrow`, `"3 days"`, `"in 2 weeks"`, a weekday name,
-`"next fri"`, `eow` (Friday), `eom` (end of the month), `"dec 20"`, `12-20`, or
-`MM-DD-YYYY`. More in [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#due-dates).
+### Subtasks
 
-Can't start something yet? `--start` takes the same dates and hides the task
-until that day. Tasks that start soon get their own `planned` table in
-`tk --agenda`. More in
-[Start dates](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#start-dates).
+Nest under any id, at any depth.
 
 ```bash
-tk home -a "Renew passport" --start monday --due "2 weeks"
-tk home --planned            # only the hidden tasks
+tk -a "Cut release branch" --under 6
+tk -D 6                                  # full detail
 ```
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/planned.svg" alt="Adding a task that starts Monday: the home list hides it and says so, and the agenda shows it in a separate planned table" width="640">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/details.svg" alt="tk -D 6: the Ship v2 release task with its priority, due date, description, and subtasks" width="760">
 
-### Find what matters
+### Undo and trash
 
-The default view is also a filter. Combine `--tag`, `-p`, `--today`,
-`--undated`, `--planned`, and `--all`.
+Removed something by mistake? Get it back.
 
 ```bash
-tk work --all -p high        # high priority, in work and every sublist
-tk --today --all             # everything due today, across every list
+tk -rm 2
+tk --undo           # revert the last change
+
+tk --trash          # older removals, numbered
+tk --restore 1      # number from --trash
 ```
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/filter.svg" alt="High-priority items in work and its meetings sublist" width="640">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/undo.svg" alt="Removing item 2, listing it with tk --trash, then tk --undo reverting the removal" width="760">
 
-### Break work down
+### Organizing lists
 
-Nest subtasks with `--under`. Ids become dotted paths (`1.2`) that every
-command understands.
-
-```bash
-tk work -a "Cut release branch" --under 1
-tk work -D 1                 # full detail: description, timestamps, subtasks
-```
-
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/details.svg" alt="The detail view of one task, listing its description and subtasks" width="560">
-
-### Undo mistakes
-
-`tk --undo` reverts the last change. Run it again to step back further, through
-the last 10 commands by default. More in
-[Undo](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md#undo).
+Add color, and nest up to two sublist levels with dots.
 
 ```bash
-tk work -rm 2                # oops, wrong one
-tk --undo                    # puts it back
-```
-
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/undo.svg" alt="Removing an item from work, the trash table listing it, then --undo reporting that the removal was undone" width="640">
-
-Removed items also stay in the
-[trash](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md#trash)
-for 30 days by default, so you can bring back an older removal by its number.
-
-```bash
-tk --trash                   # removed items, newest first
-tk --restore 1               # bring back number 1
-```
-
-### Organize your lists
-
-```bash
-tk groceries --new --color green   # color-code a list
-tk work -mv later 2 3              # move items between lists
-tk work --rename job               # renames sublists too
+tk groceries --new --color green
+tk work.meetings -a "Review roadmap"     # sublist of work
+tk -mv later 2 3                         # move items to 'later'
+tk work --rename job                     # renames sublists too
 tk --lists
 ```
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/lists.svg" alt="All lists shown as a color-coded tree" width="360">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/lists.svg" alt="tk --lists: a color-coded tree of all lists, including work and its meetings sublist" width="760">
+
+## Full-screen mode (`tk --ui`)
+
+Manage every list with single keypresses, in four tabs: Tasks, Agenda, Done, and Trash.
+
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/tui.gif" alt="Animated full-screen mode: marking two tasks and finishing them, adding a task through a form, collapsing and reopening a sublist, then switching to the Agenda and Done tabs" width="760">
+
+| Key | Does |
+|---|---|
+| `j` / `k` | Move down / up |
+| `shift+←` / `shift+→` | Collapse / expand |
+| `space` | Mark tasks to act on together |
+| `d` / `i` / `u` | Done / in progress / not started |
+| `a` / `e` | Add / edit a task |
+| `shift+tab` / `h` | Next tab / list every key |
+
+Needs the `[tui]` extra. [All keys and features](https://github.com/calvinmcelvain/taskli/blob/main/docs/tui.md).
+
+## Advanced
+
+More when you need it.
+
+| I want to | Type this | Docs |
+|---|---|---|
+| hide a task until a date | `tk -a "Renew passport" --start monday`<br>`tk --planned --all` shows hidden ones | [Start dates](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#start-dates) |
+| repeat a task | `tk home -a "Water plants" --every week` | [Recurring](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#recurring-tasks) |
+| search every list | `tk --find report` | [Search](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#searching-every-list) |
+| tag and filter | `tk work -a "Ship v2" -p high --tag release`<br>`tk work --all -p high --tag release` | [Tags](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#tags) |
+| save a view and rerun it | `tk work -p high --save-view focus`<br>`tk @focus` | [Saved views](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#saved-views) |
+| order tasks by hand | `tk --config default_sort manual`<br>`tk -e 7 --before 6` (or `--after`) | [Manual order](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#manual-order) |
+| see what I finished | `tk --log month`<br>`tk --stats 90` | [Log and stats](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md#done-log-and-stats) |
+| change a setting | `tk --config`<br>`tk --config default_priority high` | [Config](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md) |
 
 ## Cheat sheet
 
-| I want to... | Type this |
+Everyday commands.
+
+| I want to | Type this |
 |---|---|
-| add a task | `tk work -a "Ship v2" -p high --tag release` |
+| add a task | `tk work -a "Ship v2" -p high --due fri` |
+| add a subtask | `tk -a "Tag build" --under 6` |
 | see a list | `tk work` |
-| see a list and its sublists | `tk work --all` |
-| finish / start / reopen | `tk work -d 1` · `tk work -i 1` · `tk work -u 1` |
-| change a task | `tk work -e 1 -t "Ship v2.1" --due tomorrow` |
-| change several tasks at once | `tk work -e 1 2.1 3 -p high` |
-| add a subtask | `tk work -a "Tag build" --under 1` |
-| see everything due | `tk --agenda` |
-| hide a task until a date | `tk work -e 1 --start monday` |
-| see hidden tasks | `tk work --planned` |
-| clear out finished work | `tk work --prune` |
-| remove a task | `tk work -rm 1` |
-| see removed tasks | `tk --trash` |
-| bring back the last removed task | `tk --restore 1` |
-| undo the last change | `tk --undo` |
-| copy or move to another list | `tk work --copy later 1` · `tk work -mv later 1` |
-| change a setting | `tk --config default_priority high` |
+| include sublists | `tk work --all` |
+| see what's due | `tk --agenda` |
+| finish / start / reopen | `tk -d 6` · `tk -i 6` · `tk -u 6` |
+| edit a task | `tk -e 6 -t "Ship v2.1" --due tomorrow` |
+| remove a task | `tk -rm 6` |
+| undo | `tk --undo` |
+| copy or move | `tk --copy later 6` · `tk -mv later 6` |
+| clear finished tasks | `tk work --prune` |
+| see all lists | `tk --lists` |
 
-Every flag and rule lives in the [full reference](https://github.com/calvinmcelvain/taskli/blob/main/docs/reference.md).
+## Rules to know
 
-## Good to know
+A few things that can surprise you.
 
-> [!WARNING]
-> Ids are **positions**, not permanent. `-rm` and `--prune` renumber what's
-> left, so don't reuse an id across commands that remove items. Removed the
-> wrong one? Run `tk --undo`. `-rm` also keeps it in the
-> [trash](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md#trash)
-> for 30 days.
-
-> [!WARNING]
-> `-e --tag` **replaces** an item's tags. Use `--add-tag` to append.
-
-> [!IMPORTANT]
-> One action per call. If you mix flags from different groups (for example
-> `--new` and `-a`), taskli runs one and warns about the others instead of
-> guessing. `-d`, `-i`, `-u`, and `-rm` can combine freely.
+| Rule | Detail |
+|---|---|
+| `-e --tag` replaces tags | Use `--add-tag` to append. |
+| One action per call | Except `-d`, `-i`, `-u`, `-rm`, which combine. |
+| Several `-a` | A modifier applies to the `-a` before it. |
+| `-rm` goes to trash | Kept 30 days; `--undo` reverts it. |
+| `--delete` and `--prune` skip the trash | `--undo` can still revert them. See [`prune_to_trash`](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md). |
 
 ## More
 
-- [Working with tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md): priorities, tags, due and start dates, descriptions, subtasks
-- [Lists and sublists](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md): nesting, colors, moving, cascading delete and rename, the trash, undo
-- [Configuration](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md): every setting
-- [Terminal UI](https://github.com/calvinmcelvain/taskli/blob/main/docs/tui.md): `tk --ui`, a full-screen browser (needs the `tui` extra)
-- [Tab completion](https://github.com/calvinmcelvain/taskli/blob/main/docs/completion.md): bash, zsh, PowerShell
-- [Stability](https://github.com/calvinmcelvain/taskli/blob/main/docs/stability.md): what stays compatible across 1.x
-- [Changelog](https://github.com/calvinmcelvain/taskli/blob/main/CHANGELOG.md)
-- [Contributing](https://github.com/calvinmcelvain/taskli/blob/main/CONTRIBUTING.md)
+Your data is in `~/.taskli` (override with `TASKLI_PATH`; `tk --path` prints it).
 
-Your data lives in `~/.taskli` (override with `TASKLI_PATH`). Run `tk --path` to see it.
+- [Tasks](https://github.com/calvinmcelvain/taskli/blob/main/docs/tasks.md) · [Lists](https://github.com/calvinmcelvain/taskli/blob/main/docs/lists.md) · [Configuration](https://github.com/calvinmcelvain/taskli/blob/main/docs/config.md) · [Full-screen mode](https://github.com/calvinmcelvain/taskli/blob/main/docs/tui.md)
+- [Tab completion](https://github.com/calvinmcelvain/taskli/blob/main/docs/completion.md) · [Command reference](https://github.com/calvinmcelvain/taskli/blob/main/docs/reference.md)
+- [Stability](https://github.com/calvinmcelvain/taskli/blob/main/docs/stability.md) · [Changelog](https://github.com/calvinmcelvain/taskli/blob/main/CHANGELOG.md) · [Contributing](https://github.com/calvinmcelvain/taskli/blob/main/CONTRIBUTING.md)
 
-Released under the [MIT License](https://github.com/calvinmcelvain/taskli/blob/main/LICENSE).
+[MIT License](https://github.com/calvinmcelvain/taskli/blob/main/LICENSE)

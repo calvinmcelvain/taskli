@@ -1,4 +1,4 @@
-<svg class="rich-terminal" viewBox="0 0 555 416.0" xmlns="http://www.w3.org/2000/svg">
+<svg class="rich-terminal" viewBox="0 0 994 489.2" xmlns="http://www.w3.org/2000/svg">
     <!-- Generated with Rich https://www.textualize.io -->
     <style>
 
@@ -46,53 +46,62 @@
 
     <defs>
     <clipPath id="states-clip-terminal">
-      <rect x="0" y="0" width="535.8" height="365.0" />
+      <rect x="0" y="0" width="975.0" height="438.2" />
     </clipPath>
     <clipPath id="states-line-0">
-    <rect x="0" y="1.5" width="536.8" height="24.65"/>
+    <rect x="0" y="1.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-1">
-    <rect x="0" y="25.9" width="536.8" height="24.65"/>
+    <rect x="0" y="25.9" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-2">
-    <rect x="0" y="50.3" width="536.8" height="24.65"/>
+    <rect x="0" y="50.3" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-3">
-    <rect x="0" y="74.7" width="536.8" height="24.65"/>
+    <rect x="0" y="74.7" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-4">
-    <rect x="0" y="99.1" width="536.8" height="24.65"/>
+    <rect x="0" y="99.1" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-5">
-    <rect x="0" y="123.5" width="536.8" height="24.65"/>
+    <rect x="0" y="123.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-6">
-    <rect x="0" y="147.9" width="536.8" height="24.65"/>
+    <rect x="0" y="147.9" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-7">
-    <rect x="0" y="172.3" width="536.8" height="24.65"/>
+    <rect x="0" y="172.3" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-8">
-    <rect x="0" y="196.7" width="536.8" height="24.65"/>
+    <rect x="0" y="196.7" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-9">
-    <rect x="0" y="221.1" width="536.8" height="24.65"/>
+    <rect x="0" y="221.1" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-10">
-    <rect x="0" y="245.5" width="536.8" height="24.65"/>
+    <rect x="0" y="245.5" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-11">
-    <rect x="0" y="269.9" width="536.8" height="24.65"/>
+    <rect x="0" y="269.9" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-12">
-    <rect x="0" y="294.3" width="536.8" height="24.65"/>
+    <rect x="0" y="294.3" width="976" height="24.65"/>
             </clipPath>
 <clipPath id="states-line-13">
-    <rect x="0" y="318.7" width="536.8" height="24.65"/>
+    <rect x="0" y="318.7" width="976" height="24.65"/>
+            </clipPath>
+<clipPath id="states-line-14">
+    <rect x="0" y="343.1" width="976" height="24.65"/>
+            </clipPath>
+<clipPath id="states-line-15">
+    <rect x="0" y="367.5" width="976" height="24.65"/>
+            </clipPath>
+<clipPath id="states-line-16">
+    <rect x="0" y="391.9" width="976" height="24.65"/>
             </clipPath>
     </defs>
 
-    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="553" height="414" rx="8"/><text class="states-title" fill="#c5c8c6" text-anchor="middle" x="276" y="27">taskli</text>
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="992" height="487.2" rx="8"/><text class="states-title" fill="#c5c8c6" text-anchor="middle" x="496" y="27">taskli</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
@@ -102,21 +111,24 @@
     <g transform="translate(9, 41)" clip-path="url(#states-clip-terminal)">
     
     <g class="states-matrix">
-    <text class="states-r1" x="0" y="20" textLength="24.4" clip-path="url(#states-line-0)">$&#160;</text><text class="states-r2" x="24.4" y="20" textLength="146.4" clip-path="url(#states-line-0)">tk&#160;work&#160;-i&#160;2</text><text class="states-r3" x="536.8" y="20" textLength="12.2" clip-path="url(#states-line-0)">
-</text><text class="states-r1" x="0" y="44.4" textLength="12.2" clip-path="url(#states-line-1)">✓</text><text class="states-r2" x="24.4" y="44.4" textLength="134.2" clip-path="url(#states-line-1)">in&#160;progress</text><text class="states-r4" x="170.8" y="44.4" textLength="12.2" clip-path="url(#states-line-1)">2</text><text class="states-r3" x="183" y="44.4" textLength="134.2" clip-path="url(#states-line-1)">&#160;Review&#160;PR&#160;</text><text class="states-r5" x="317.2" y="44.4" textLength="73.2" clip-path="url(#states-line-1)">(work)</text><text class="states-r3" x="536.8" y="44.4" textLength="12.2" clip-path="url(#states-line-1)">
-</text><text class="states-r3" x="536.8" y="68.8" textLength="12.2" clip-path="url(#states-line-2)">
-</text><text class="states-r1" x="0" y="93.2" textLength="24.4" clip-path="url(#states-line-3)">$&#160;</text><text class="states-r2" x="24.4" y="93.2" textLength="146.4" clip-path="url(#states-line-3)">tk&#160;work&#160;-d&#160;3</text><text class="states-r3" x="536.8" y="93.2" textLength="12.2" clip-path="url(#states-line-3)">
-</text><text class="states-r1" x="0" y="117.6" textLength="12.2" clip-path="url(#states-line-4)">✓</text><text class="states-r2" x="24.4" y="117.6" textLength="48.8" clip-path="url(#states-line-4)">done</text><text class="states-r4" x="85.4" y="117.6" textLength="12.2" clip-path="url(#states-line-4)">3</text><text class="states-r3" x="97.6" y="117.6" textLength="122" clip-path="url(#states-line-4)">&#160;Fix&#160;typo&#160;</text><text class="states-r5" x="219.6" y="117.6" textLength="73.2" clip-path="url(#states-line-4)">(work)</text><text class="states-r3" x="536.8" y="117.6" textLength="12.2" clip-path="url(#states-line-4)">
-</text><text class="states-r3" x="536.8" y="142" textLength="12.2" clip-path="url(#states-line-5)">
-</text><text class="states-r1" x="0" y="166.4" textLength="24.4" clip-path="url(#states-line-6)">$&#160;</text><text class="states-r2" x="24.4" y="166.4" textLength="85.4" clip-path="url(#states-line-6)">tk&#160;work</text><text class="states-r3" x="536.8" y="166.4" textLength="12.2" clip-path="url(#states-line-6)">
-</text><text class="states-r6" x="0" y="190.8" textLength="48.8" clip-path="url(#states-line-7)">work</text><text class="states-r3" x="536.8" y="190.8" textLength="12.2" clip-path="url(#states-line-7)">
-</text><text class="states-r3" x="0" y="215.2" textLength="524.6" clip-path="url(#states-line-8)">┏━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━┓</text><text class="states-r3" x="536.8" y="215.2" textLength="12.2" clip-path="url(#states-line-8)">
-</text><text class="states-r3" x="0" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="24.4" y="239.6" textLength="48.8" clip-path="url(#states-line-9)">Task</text><text class="states-r3" x="219.6" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="244" y="239.6" textLength="97.6" clip-path="url(#states-line-9)">Priority</text><text class="states-r3" x="353.8" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="378.2" y="239.6" textLength="48.8" clip-path="url(#states-line-9)">Tags</text><text class="states-r3" x="439.2" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="463.6" y="239.6" textLength="36.6" clip-path="url(#states-line-9)">Due</text><text class="states-r3" x="512.4" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r3" x="536.8" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">
-</text><text class="states-r3" x="0" y="264" textLength="524.6" clip-path="url(#states-line-10)">┡━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━┩</text><text class="states-r3" x="536.8" y="264" textLength="12.2" clip-path="url(#states-line-10)">
-</text><text class="states-r3" x="0" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r7" x="24.4" y="288.4" textLength="24.4" clip-path="url(#states-line-11)">☐&#160;</text><text class="states-r3" x="48.8" y="288.4" textLength="158.6" clip-path="url(#states-line-11)">1.&#160;Draft&#160;spec</text><text class="states-r3" x="219.6" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r8" x="244" y="288.4" textLength="73.2" clip-path="url(#states-line-11)">medium</text><text class="states-r3" x="353.8" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r3" x="439.2" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r3" x="512.4" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r3" x="536.8" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">
-</text><text class="states-r3" x="0" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r9" x="24.4" y="312.8" textLength="24.4" clip-path="url(#states-line-12)">■&#160;</text><text class="states-r3" x="48.8" y="312.8" textLength="158.6" clip-path="url(#states-line-12)">2.&#160;Review&#160;PR&#160;</text><text class="states-r3" x="219.6" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r8" x="244" y="312.8" textLength="73.2" clip-path="url(#states-line-12)">medium</text><text class="states-r3" x="353.8" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r3" x="439.2" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r3" x="512.4" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r3" x="536.8" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">
-</text><text class="states-r3" x="0" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r5" x="24.4" y="337.2" textLength="24.4" clip-path="url(#states-line-13)">■&#160;</text><text class="states-r5" x="48.8" y="337.2" textLength="36.6" clip-path="url(#states-line-13)">3.&#160;</text><text class="states-r10" x="85.4" y="337.2" textLength="97.6" clip-path="url(#states-line-13)">Fix&#160;typo</text><text class="states-r3" x="219.6" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r8" x="244" y="337.2" textLength="73.2" clip-path="url(#states-line-13)">medium</text><text class="states-r3" x="353.8" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r3" x="439.2" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r3" x="512.4" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r3" x="536.8" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">
-</text><text class="states-r3" x="0" y="361.6" textLength="524.6" clip-path="url(#states-line-14)">└─────────────────┴──────────┴──────┴─────┘</text><text class="states-r3" x="536.8" y="361.6" textLength="12.2" clip-path="url(#states-line-14)">
+    <text class="states-r1" x="0" y="20" textLength="24.4" clip-path="url(#states-line-0)">$&#160;</text><text class="states-r2" x="24.4" y="20" textLength="85.4" clip-path="url(#states-line-0)">tk&#160;-i&#160;2</text><text class="states-r3" x="976" y="20" textLength="12.2" clip-path="url(#states-line-0)">
+</text><text class="states-r1" x="0" y="44.4" textLength="12.2" clip-path="url(#states-line-1)">✓</text><text class="states-r2" x="24.4" y="44.4" textLength="134.2" clip-path="url(#states-line-1)">in&#160;progress</text><text class="states-r4" x="170.8" y="44.4" textLength="24.4" clip-path="url(#states-line-1)">#2</text><text class="states-r3" x="195.2" y="44.4" textLength="134.2" clip-path="url(#states-line-1)">&#160;Review&#160;PR&#160;</text><text class="states-r5" x="329.4" y="44.4" textLength="73.2" clip-path="url(#states-line-1)">(work)</text><text class="states-r3" x="976" y="44.4" textLength="12.2" clip-path="url(#states-line-1)">
+</text><text class="states-r3" x="976" y="68.8" textLength="12.2" clip-path="url(#states-line-2)">
+</text><text class="states-r1" x="0" y="93.2" textLength="24.4" clip-path="url(#states-line-3)">$&#160;</text><text class="states-r2" x="24.4" y="93.2" textLength="85.4" clip-path="url(#states-line-3)">tk&#160;-d&#160;3</text><text class="states-r3" x="976" y="93.2" textLength="12.2" clip-path="url(#states-line-3)">
+</text><text class="states-r1" x="0" y="117.6" textLength="12.2" clip-path="url(#states-line-4)">✓</text><text class="states-r2" x="24.4" y="117.6" textLength="48.8" clip-path="url(#states-line-4)">done</text><text class="states-r4" x="85.4" y="117.6" textLength="24.4" clip-path="url(#states-line-4)">#3</text><text class="states-r3" x="109.8" y="117.6" textLength="122" clip-path="url(#states-line-4)">&#160;Fix&#160;typo&#160;</text><text class="states-r5" x="231.8" y="117.6" textLength="73.2" clip-path="url(#states-line-4)">(work)</text><text class="states-r3" x="976" y="117.6" textLength="12.2" clip-path="url(#states-line-4)">
+</text><text class="states-r3" x="976" y="142" textLength="12.2" clip-path="url(#states-line-5)">
+</text><text class="states-r1" x="0" y="166.4" textLength="24.4" clip-path="url(#states-line-6)">$&#160;</text><text class="states-r2" x="24.4" y="166.4" textLength="85.4" clip-path="url(#states-line-6)">tk&#160;work</text><text class="states-r3" x="976" y="166.4" textLength="12.2" clip-path="url(#states-line-6)">
+</text><text class="states-r6" x="0" y="190.8" textLength="48.8" clip-path="url(#states-line-7)">work</text><text class="states-r3" x="976" y="190.8" textLength="12.2" clip-path="url(#states-line-7)">
+</text><text class="states-r3" x="0" y="215.2" textLength="524.6" clip-path="url(#states-line-8)">┏━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━┳━━━━━┓</text><text class="states-r3" x="976" y="215.2" textLength="12.2" clip-path="url(#states-line-8)">
+</text><text class="states-r3" x="0" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="24.4" y="239.6" textLength="48.8" clip-path="url(#states-line-9)">Task</text><text class="states-r3" x="219.6" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="244" y="239.6" textLength="97.6" clip-path="url(#states-line-9)">Priority</text><text class="states-r3" x="353.8" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="378.2" y="239.6" textLength="48.8" clip-path="url(#states-line-9)">Tags</text><text class="states-r3" x="439.2" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r6" x="463.6" y="239.6" textLength="36.6" clip-path="url(#states-line-9)">Due</text><text class="states-r3" x="512.4" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">┃</text><text class="states-r3" x="976" y="239.6" textLength="12.2" clip-path="url(#states-line-9)">
+</text><text class="states-r3" x="0" y="264" textLength="524.6" clip-path="url(#states-line-10)">┡━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━╇━━━━━┩</text><text class="states-r3" x="976" y="264" textLength="12.2" clip-path="url(#states-line-10)">
+</text><text class="states-r3" x="0" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r7" x="24.4" y="288.4" textLength="24.4" clip-path="url(#states-line-11)">☐&#160;</text><text class="states-r3" x="48.8" y="288.4" textLength="158.6" clip-path="url(#states-line-11)">1.&#160;Draft&#160;spec</text><text class="states-r3" x="219.6" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r8" x="244" y="288.4" textLength="73.2" clip-path="url(#states-line-11)">medium</text><text class="states-r3" x="353.8" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r3" x="439.2" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r3" x="512.4" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">│</text><text class="states-r3" x="976" y="288.4" textLength="12.2" clip-path="url(#states-line-11)">
+</text><text class="states-r3" x="0" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r9" x="24.4" y="312.8" textLength="24.4" clip-path="url(#states-line-12)">■&#160;</text><text class="states-r3" x="48.8" y="312.8" textLength="158.6" clip-path="url(#states-line-12)">2.&#160;Review&#160;PR&#160;</text><text class="states-r3" x="219.6" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r8" x="244" y="312.8" textLength="73.2" clip-path="url(#states-line-12)">medium</text><text class="states-r3" x="353.8" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r3" x="439.2" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r3" x="512.4" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">│</text><text class="states-r3" x="976" y="312.8" textLength="12.2" clip-path="url(#states-line-12)">
+</text><text class="states-r3" x="0" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r5" x="24.4" y="337.2" textLength="24.4" clip-path="url(#states-line-13)">■&#160;</text><text class="states-r5" x="48.8" y="337.2" textLength="36.6" clip-path="url(#states-line-13)">3.&#160;</text><text class="states-r10" x="85.4" y="337.2" textLength="97.6" clip-path="url(#states-line-13)">Fix&#160;typo</text><text class="states-r3" x="219.6" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r8" x="244" y="337.2" textLength="73.2" clip-path="url(#states-line-13)">medium</text><text class="states-r3" x="353.8" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r3" x="439.2" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r3" x="512.4" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">│</text><text class="states-r3" x="976" y="337.2" textLength="12.2" clip-path="url(#states-line-13)">
+</text><text class="states-r3" x="0" y="361.6" textLength="524.6" clip-path="url(#states-line-14)">└─────────────────┴──────────┴──────┴─────┘</text><text class="states-r3" x="976" y="361.6" textLength="12.2" clip-path="url(#states-line-14)">
+</text><text class="states-r3" x="976" y="386" textLength="12.2" clip-path="url(#states-line-15)">
+</text><text class="states-r3" x="976" y="410.4" textLength="12.2" clip-path="url(#states-line-16)">
+</text><text class="states-r3" x="976" y="434.8" textLength="12.2" clip-path="url(#states-line-17)">
 </text>
     </g>
     </g>
