@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from textual.app import App
 from textual.screen import ModalScreen
@@ -10,6 +12,7 @@ from taskli.models.lists import TaskliList
 from taskli.storage.lists import save_list
 from taskli.tui import app as app_module
 from taskli.tui.app import TaskliApp
+from taskli.tui.details import Details
 from utils import (
     add_item,
     record_toasts,
@@ -344,6 +347,28 @@ class TestFailedReload:
             app.poll()
 
             assert len(toasts) == 2
+
+        run_pilot(app, scenario)
+
+
+class TestShutdown:
+    def test_a_poll_during_teardown_does_not_reload(
+        self, taskli_env, monkeypatch
+    ):
+        seed_work(taskli_env)
+        app = TaskliApp("work", resolve)
+        app.POLL_SECONDS = 0.05
+
+        async def slow_unmount(self) -> None:
+            await asyncio.sleep(0.3)
+
+        async def scenario(pilot):
+            await settle(pilot)
+            # keeps the tab half removed while the interval is still running.
+            monkeypatch.setattr(
+                Details, "on_unmount", slow_unmount, raising=False
+            )
+            add("work", ["gamma"], {})
 
         run_pilot(app, scenario)
 

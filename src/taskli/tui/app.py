@@ -148,7 +148,8 @@ class TaskliApp(App[int]):
     def poll(self) -> None:
         """Reload when a storage file changed, unless a form is open."""
 
-        if len(self.screen_stack) > 1:
+        # shutdown removes the widgets before it stops the timers.
+        if not self.is_running or len(self.screen_stack) > 1:
             return
         current = storage_signature()
         if current == self._snapshot:
