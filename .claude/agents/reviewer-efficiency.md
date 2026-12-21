@@ -2,7 +2,7 @@
 name: reviewer-efficiency
 description: Read-only efficiency, long-term validity, and test-quality review of a diff, dispatched by /check alongside reviewer.
 tools: Read, Grep
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 ---
 
