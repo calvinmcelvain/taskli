@@ -7,7 +7,7 @@ description: Drafts GitHub issue(s) for this repo. Matches the request to an iss
   via `gh` only after explicit confirmation. Dispatched by `/new-issue` and by any direct change
   request with no issue on record yet.
 tools: Read, Bash
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: low
 ---
 

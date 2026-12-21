@@ -176,15 +176,15 @@ at session end — never automatic mid-session.
 
 | Stage | Model | Effort |
 |---|---|---|
-| agent `architecture-checker` | opus-5-5 | high |
-| agent `implementer` | sonnet-5-5 | medium |
-| agent `issue-drafter` | sonnet-5-5 | low |
-| agent `reviewer` | opus-5-5 | high |
-| agent `reviewer-efficiency` | sonnet-5-5 | medium |
-| `/start-issue` | opus-5-5 | high |
+| agent `architecture-checker` | opus-5-6 | high |
+| agent `implementer` | sonnet-5-6 | medium |
+| agent `issue-drafter` | sonnet-5-6 | low |
+| agent `reviewer` | opus-5-6 | high |
+| agent `reviewer-efficiency` | sonnet-5-6 | medium |
+| `/start-issue` | opus-5-6 | high |
 | `/check` | haiku-5-5 | low |
 | `/pr` | haiku-5-5 | low |
-| `/new-issue` | sonnet-5-5 | low |
+| `/new-issue` | sonnet-5-6 | low |
 | `/issues` | haiku-5-5 | low |
 
 Pins live in each file's frontmatter. An unrecognised key is silently ignored, so

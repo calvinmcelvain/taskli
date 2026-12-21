@@ -5,7 +5,7 @@ description: Checks a not-yet-implemented plan against .claude/ARCHITECTURE.md's
   Dispatched by the workflow's start command (/start-issue or /start-todo) during plan mode,
   once per plan, before ExitPlanMode, only when the plan touches source code.
 tools: Read, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

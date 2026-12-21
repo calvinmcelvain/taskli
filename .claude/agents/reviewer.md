@@ -2,7 +2,7 @@
 name: reviewer
 description: Read-only structure, isolation, and convention-fit review of a diff, dispatched by /check alongside reviewer-efficiency.
 tools: Read, Grep
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 
