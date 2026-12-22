@@ -276,7 +276,7 @@ layers = [
     "app",
     "tasks | agenda | done | trash",
     "keys",
-    "forms",
+    "forms | jump | palette",
     "suggest",
     "fields",
     "sidebar | task_tree | details",

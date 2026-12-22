@@ -54,6 +54,8 @@ HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
             (("z",), "Zoom the focused pane, or restore it"),
             (("b",), "Show or hide the sidebar"),
             (("t",), "Pick a theme"),
+            (("ctrl+p",), "Open the command palette"),
+            (("ctrl+o",), "Jump mode: go to a tab or pane"),
             (("h",), "Show this help"),
             (("q",), "Quit"),
         ),

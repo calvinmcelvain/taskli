@@ -45,6 +45,12 @@ class PaneKeys(Widget):
         return [self.main_pane, self.query_one(Details)]
 
     @property
+    def jump_panes(self) -> list[Widget]:
+        """The panes that jump mode labels."""
+
+        return self.panes
+
+    @property
     def clearable(self) -> bool:
         """Whether escape has something to clear before it quits."""
 

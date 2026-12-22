@@ -12,6 +12,7 @@ from textual.containers import Vertical
 from textual.content import Content
 from textual.message import Message
 from textual.strip import Strip
+from textual.widget import Widget
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
@@ -582,3 +583,12 @@ class TreePane(Vertical):
     ) -> None:
         event.stop()
         self._header.update(header_row("Task", event.before, event.after))
+
+
+def framed(widget: Widget) -> Widget:
+    """Return the pane holding a tree's header and border, or the widget."""
+
+    if isinstance(widget.parent, TreePane):
+        return widget.parent
+
+    return widget

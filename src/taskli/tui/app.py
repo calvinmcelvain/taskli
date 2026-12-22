@@ -11,17 +11,19 @@ from textual.command import CommandPalette
 from textual.notifications import SeverityLevel
 from textual.screen import Screen
 from textual.theme import ThemeProvider
-from textual.widgets import Footer, TabbedContent, TabPane, Tabs
+from textual.widget import Widget
+from textual.widgets import Footer, Tab, TabbedContent, TabPane, Tabs
 
 from ..commands.result import CommandResult
 from ..commands.session import display_settings, storage_signature
 from ..exceptions import StaleItemError, TaskliError
-from . import actions
+from . import actions, palette
 from .agenda import AgendaTab
 from .done import DoneTab
 from .fields import caret_offset
 from .forms import HelpScreen
-from .outline import TopReached, TreePane
+from .jump import JumpScreen
+from .outline import TopReached, framed
 from .state import ViewSpec
 from .tasks import TasksTab
 from .trash import TrashTab
@@ -83,6 +85,8 @@ class TaskliApp(App[int]):
         Binding("z", "toggle_zoom", "Zoom", show=False),
         Binding("b", "toggle_sidebar", "Sidebar", show=False),
         Binding("t", "change_theme", "Theme", show=False),
+        Binding("ctrl+p", "open_palette", "Command palette", show=False),
+        Binding("ctrl+o", "jump", "Jump mode", show=False),
         Binding("h", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
@@ -343,16 +347,7 @@ class TaskliApp(App[int]):
     def _open_item(self, list_name: str, item_id: str) -> None:
         """Show a task in its list on the Tasks tab."""
 
-        tab = self.tasks_tab
-        self.action_show_tab("tasks")
-        # opening the list reads it, so the tab's activation reload would
-        # only read it twice and move the cursor off the item.
-        if "tasks" in self._stale:
-            try:
-                tab.reload_lists()
-                self._stale.discard("tasks")
-            except TaskliError as error:
-                self.show_error(error)
+        tab = self._show_tasks_tab()
         tab.open_list(list_name)
         if tab.task_tree.select_item(list_name, item_id):
             tab.task_tree.focus()
@@ -362,6 +357,31 @@ class TaskliApp(App[int]):
                 severity="warning",
                 markup=False,
             )
+
+    def _open_list(self, name: str) -> None:
+        """Show a list on the Tasks tab, with its tasks focused."""
+
+        # a zoomed pane would hide the list.
+        self.screen.minimize()
+        tab = self._show_tasks_tab()
+        tab.open_list(name)
+        tab.task_tree.focus()
+
+    def _show_tasks_tab(self) -> TasksTab:
+        """Switch to the Tasks tab, ready to open a list."""
+
+        tab = self.tasks_tab
+        self.action_show_tab("tasks")
+        # opening the list reads it, so the tab's activation reload would
+        # only read it twice and move the cursor off an item.
+        if "tasks" in self._stale:
+            try:
+                tab.reload_lists()
+                self._stale.discard("tasks")
+            except TaskliError as error:
+                self.show_error(error)
+
+        return tab
 
     def on_tabbed_content_tab_activated(
         self, event: TabbedContent.TabActivated
@@ -413,9 +433,20 @@ class TaskliApp(App[int]):
     ) -> bool | None:
         """Turn off the keys that don't apply to what has focus."""
 
-        if action in ("next_pane", "cycle_tab", "help", "change_theme"):
+        if action in (
+            "next_pane",
+            "cycle_tab",
+            "help",
+            "change_theme",
+            "open_palette",
+        ):
             # in a popup, tab and shift+tab move between its fields.
             return len(self.screen_stack) == 1
+        if action == "jump":
+            # a zoomed pane hides the other targets.
+            unzoomed = self.screen.maximized is None
+
+            return len(self.screen_stack) == 1 and unzoomed
         if action in ("switch_tab", "enter_tab"):
             return isinstance(self.focused, Tabs)
         if action == "toggle_zoom":
@@ -472,6 +503,47 @@ class TaskliApp(App[int]):
     def action_help(self) -> None:
         self.push_screen(HelpScreen())
 
+    def action_open_palette(self) -> None:
+        # a hidden Tasks tab holds old list names; it stays stale, since its
+        # tasks aren't read here.
+        if "tasks" in self._stale:
+            try:
+                self.tasks_tab.reload_lists()
+            except TaskliError as error:
+                self.show_error(error)
+        # read before the push, which leaves this screen's focus behind.
+        commands = [
+            *palette.action_commands(self, self.screen.active_bindings),
+            *palette.list_commands(
+                self.list_names(), self.tasks_tab.delimiter, self._open_list
+            ),
+        ]
+        provider = palette.Commands(self.screen, commands)
+        # typed for classes, though Textual takes an instance.
+        self.push_screen(
+            CommandPalette(providers=[provider])  # type: ignore[list-item]
+        )
+
+    def action_jump(self) -> None:
+        tabbed = self.screen.query_one(TabbedContent)
+        tab_ids = {tabbed.get_tab(tab_id): tab_id for tab_id in self._tabs()}
+        active = self._tabs()[tabbed.active]
+        panes = [pane for pane in active.jump_panes if pane.display]
+        self.push_screen(
+            JumpScreen(list(tab_ids), panes), partial(self._jump_to, tab_ids)
+        )
+
+    def _jump_to(self, tab_ids: dict[Tab, str], target: Widget | None) -> None:
+        """Focus the picked pane, or show the picked tab and focus it."""
+
+        if target is None:
+            return
+        if isinstance(target, Tab):
+            tab_id = tab_ids[target]
+            self.action_show_tab(tab_id)
+            target = self._tabs()[tab_id].main_pane
+        target.focus()
+
     def action_undo(self) -> None:
         self.run_command(actions.undo)
 
@@ -479,11 +551,7 @@ class TaskliApp(App[int]):
         if self.screen.maximized is not None:
             self.screen.minimize()
         elif self.focused is not None:
-            target = self.focused
-            # a tree keeps its header and border, which its pane holds.
-            if isinstance(target.parent, TreePane):
-                target = target.parent
-            self.screen.maximize(target, container=False)
+            self.screen.maximize(framed(self.focused), container=False)
 
     def action_toggle_sidebar(self) -> None:
         self.tasks_tab.toggle_sidebar()

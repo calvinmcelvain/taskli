@@ -84,6 +84,12 @@ class TasksTab(Horizontal, TaskKeys):
         self._pending_open: Timer | None = None
 
     @property
+    def delimiter(self) -> str:
+        """The list name delimiter last read from the config."""
+
+        return self._delimiter
+
+    @property
     def sidebar(self) -> Sidebar:
         return self.query_one(Sidebar)
 
