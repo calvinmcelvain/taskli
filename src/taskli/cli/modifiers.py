@@ -197,7 +197,8 @@ MODIFIER_FLAGS: dict[str, ModifierSpec] = {
                     "help": (
                         "Set an item's start date. -a/-e only. Until that"
                         " day the item is planned: hidden, with its"
-                        " subtasks, from the default view and reminders."
+                        " subtasks, from the default view (unless"
+                        " show_planned is on) and reminders."
                         " Accepts the same dates as --due. With -e,"
                         " 'none', \"\" or a bare --start clears it. With -a,"
                         " it drops a start date given before the first -a."

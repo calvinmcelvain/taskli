@@ -63,7 +63,7 @@ Modifiers layer on top of an action.
 | `--due WHEN` | Set on `-a`/`-e` (one value); filter on the default view (repeatable, OR-combined). On `-e`, `none`, `""`, or a bare `--due` clears the due date (on `-a` it adds the item undated, or drops a shared due date). A bare `--due` is an error on the default view. See [due dates](tasks.md#due-dates). |
 | `--today` | Default view only: shorthand for `--due today`. |
 | `--undated` | Default view only: shorthand for `--due none`. |
-| `--start WHEN` | Set a start date on `-a`/`-e`, with the same values as `--due`. The item is hidden until that day. On `-e`, `none`, `""`, or a bare `--start` clears it (on `-a` it adds the item without one, or drops a shared start date). See [start dates](tasks.md#start-dates). |
+| `--start WHEN` | Set a start date on `-a`/`-e`, with the same values as `--due`. The item is hidden until that day, unless [`show_planned`](config.md) is on. On `-e`, `none`, `""`, or a bare `--start` clears it (on `-a` it adds the item without one, or drops a shared start date). See [start dates](tasks.md#start-dates). |
 | `--planned` | Default view only: show only not-done items that start after today, with their subtasks and parents. Combines with the other filters and `--all`. |
 | `--every RULE` | Repeat the item on `-a`/`-e`: `day`, `week`, a weekday, `N days`, or `N weeks`. Marking it done adds the next one. On `-e`, `none`, `""`, or a bare `--every` stops it (on `-a` it adds the item without a rule, or drops a shared rule). See [recurring tasks](tasks.md#recurring-tasks). |
 | `-t, --text TEXT` | New text for `-e` (single id only). |

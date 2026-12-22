@@ -261,8 +261,11 @@ The sidebar lists your [saved views](tasks.md#saved-views) under `views`.
 Tasks that start in the future are hidden, as in the CLI, and a line under the
 task pane counts them (`3 hidden (P shows planned)`). `P` flips to showing only
 those planned tasks (`planned tasks only (P shows all)`), like
-[`--planned`](reference.md#modifiers). It does not show planned and current
-tasks together.
+[`--planned`](reference.md#modifiers).
+
+With [`show_planned`](config.md) on, the task pane shows planned and current
+tasks together and has no hidden count. `P` still shows only the planned
+tasks.
 
 ## Done items
 

@@ -85,6 +85,13 @@ class Config(BaseModel):
             "commands."
         ),
     )
+    show_planned: bool = Field(
+        default=False,
+        description=(
+            "Show items that start after today in views instead of hiding "
+            "them."
+        ),
+    )
     inherit_sublist_color: bool = Field(
         default=True,
         description="New sublists take the nearest ancestor's color.",

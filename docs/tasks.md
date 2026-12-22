@@ -184,6 +184,13 @@ many planned tasks it hid:
 2 planned tasks hidden (--planned shows them).
 ```
 
+To show planned tasks in the view along with current ones, run
+`tk --config show_planned true`. This covers the default view, `--all`,
+filtered and saved views, and the TUI's Tasks tab. In the CLI each planned task
+is marked `(starts YYYY-MM-DD)`, and the hidden count goes away. The reminder
+line and `--agenda` don't change, so the rules below for them still apply; with
+the setting on, views hide nothing because of a start date.
+
 `--planned` shows only the planned tasks, each with its start date. A planned
 subtask appears under its parent. It combines with the other filters:
 

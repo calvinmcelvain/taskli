@@ -25,6 +25,7 @@ does. `tk --config KEY` prints only the value.
 | `undo_depth` | `0` to `100` | `10` | How many commands [`tk --undo`](lists.md#undo) can step back through. `0` turns undo off and deletes its history. |
 | `after_change` | `quiet` `line` `list` `last-view` | `line` | What prints after a command changes items. See [Output after a change](#output-after-a-change). |
 | `show_reminders` | `true` `false` | `true` | Print an "N overdue, M due today" line above commands. [Planned](tasks.md#start-dates) tasks and their subtasks aren't counted. Skipped for `--agenda` and for changes under `after_change last-view`. |
+| `show_planned` | `true` `false` | `false` | Show [planned](tasks.md#start-dates) tasks with current ones in the default view, filtered and saved views, and the TUI Tasks tab. Reminders and `--agenda` don't change. |
 | `agenda_window` | `today` `week` `overdue` or `N` | `week` | Default window for `tk --agenda`. `N` is a number of days, up to 36500. |
 | `agenda_include_overdue` | `true` `false` | `true` | Whether `--agenda` windows also list items already overdue. |
 | `log_window` | `today` `week` `month` or `N` | `week` | Default window for [`tk --log` and `tk --stats`](tasks.md#done-log-and-stats), and the TUI's [Done tab](tui.md#done). `N` is a number of days, up to 36500. |
