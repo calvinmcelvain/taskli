@@ -57,6 +57,8 @@ def _grouped_lists(
 ) -> tuple[list[TaskliList], int]:
     """Build filtered views of a list and its descendants in ``all_names``."""
 
+    show_all = not planned and ws.config.show_planned
+
     lists: list[TaskliList] = []
     hidden = 0
     for name in [list_name, *descendant_list_names(list_name, all_names)]:
@@ -65,11 +67,13 @@ def _grouped_lists(
             TaskliList(
                 name=name,
                 color=task_list.color,
-                items=task_list.filtered_items(item_filter, planned=planned),
+                items=task_list.filtered_items(
+                    item_filter, planned=None if show_all else planned
+                ),
                 view_only=True,
             )
         )
-        if not planned:
+        if not planned and not show_all:
             hidden += task_list.planned_count(item_filter)
 
     return lists, hidden

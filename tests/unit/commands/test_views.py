@@ -172,6 +172,39 @@ class TestListView:
         assert view.name == "work"
         assert view.items == []
 
+    def test_setting_includes_planned(self, taskli_env, config):
+        set_config("show_planned", "true")
+        add("work", ["now"], {})
+        add("work", ["later"], {"start_date": "tomorrow"})
+
+        [view], hidden = list_view("work", Filter(), False)
+
+        assert [item.text for item in view.items] == ["now", "later"]
+        assert hidden == 0
+
+    def test_setting_still_filters_planned(self, taskli_env, config):
+        set_config("show_planned", "true")
+        tagged = {"tags": ["urgent"], "start_date": "tomorrow"}
+        add("work", ["tagged"], tagged)
+        add("work", ["plain"], {"start_date": "tomorrow"})
+
+        [view], hidden = list_view(
+            "work", Filter((tag_criterion("urgent"),)), False
+        )
+
+        assert [item.text for item in view.items] == ["tagged"]
+        assert hidden == 0
+
+    def test_planned_shows_only_planned_with_setting(self, taskli_env, config):
+        set_config("show_planned", "true")
+        add("work", ["now"], {})
+        add("work", ["later"], {"start_date": "tomorrow"})
+
+        [view], hidden = list_view("work", Filter(), False, planned=True)
+
+        assert [item.text for item in view.items] == ["later"]
+        assert hidden == 0
+
 
 class TestAutoPrune:
     def test_trashes_items_when_enabled(self, taskli_env, config):
@@ -302,4 +335,15 @@ class TestAllViews:
         groups, hidden = all_views(Filter(), planned=True)
 
         assert [tl.name for group in groups for tl in group] == ["work"]
+        assert hidden == 0
+
+    def test_setting_includes_planned(self, taskli_env, config):
+        set_config("show_planned", "true")
+        add("home", ["now"], {})
+        add("work", ["later"], {"start_date": "tomorrow"})
+
+        groups, hidden = all_views(Filter())
+
+        items = [i.text for group in groups for tl in group for i in tl.items]
+        assert items == ["now", "later"]
         assert hidden == 0

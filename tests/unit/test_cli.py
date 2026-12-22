@@ -925,6 +925,20 @@ class TestStart:
             "2 planned tasks hidden (--planned shows them).\n"
         )
 
+    def test_show_planned_setting_shows_planned(self, taskli_env, capsys):
+        main(["--config", "show_planned", "true"])
+        main(["work", "-a", "alpha"])
+        main(["work", "-a", "bravo", "--start", "3 days"])
+        capsys.readouterr()
+
+        exit_code = main(["work"])
+
+        captured = capsys.readouterr()
+        assert exit_code == 0
+        assert "alpha" in captured.out
+        assert "bravo" in captured.out
+        assert "hidden" not in captured.out
+
     def test_hint_follows_no_match_message(self, taskli_env, capsys):
         main(["work", "-a", "alpha", "--tag", "x", "--start", "3 days"])
         capsys.readouterr()
