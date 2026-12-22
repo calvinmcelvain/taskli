@@ -9,6 +9,9 @@ tk --config default_priority         # show one
 tk --config default_priority high    # change one
 ```
 
+`tk --config` shows each setting's value with a short description of what it
+does. `tk --config KEY` prints only the value.
+
 | Key | Values | Default | Description |
 |---|---|---|---|
 | `default_list` | any name | `inbox` | List used when `LIST` is omitted and there is no item id to find the list by. |

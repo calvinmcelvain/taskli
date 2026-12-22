@@ -8,21 +8,26 @@ from .console import print_out
 
 
 def build_config(config: Config) -> Table:
-    """Build a table of all config keys and their current values."""
+    """Build a table of config keys, current values, and descriptions."""
 
     table = Table()
-    table.add_column("Key")
-    table.add_column("Value")
+    table.add_column("Key", no_wrap=True)
+    table.add_column("Value", overflow="fold")
+    table.add_column("Description", overflow="fold")
 
-    keys = config.model_dump().keys()
-    for key in keys:
-        table.add_row(span(key), span(str(config.get_value(key))))
+    values = config.model_dump()
+    for key, field in Config.model_fields.items():
+        table.add_row(
+            span(key),
+            span(str(values[key])),
+            span(field.description or ""),
+        )
 
     return table
 
 
 def render_config(config: Config) -> None:
-    """Print a table of all config keys and their current values."""
+    """Print a table of config keys, current values, and descriptions."""
 
     print_out(build_config(config))
 

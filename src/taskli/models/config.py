@@ -34,24 +34,105 @@ type AfterChange = Literal["quiet", "line", "list", "last-view"]
 class Config(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
-    auto_prune: bool = False
-    silent_prune: bool = False
-    prune_to_trash: bool = False
+    auto_prune: bool = Field(
+        default=False,
+        description="Remove done items whenever a list is viewed.",
+    )
+    silent_prune: bool = Field(
+        default=False,
+        description=(
+            "With --prune and after_change list, print only the pruned "
+            "items, not the lists."
+        ),
+    )
+    prune_to_trash: bool = Field(
+        default=False,
+        description=(
+            "Send pruned items to the trash instead of deleting them."
+        ),
+    )
     # 0 keeps entries forever; the cap keeps date math from overflowing.
-    trash_retention_days: int = Field(default=30, ge=0, le=36500)
+    trash_retention_days: int = Field(
+        default=30,
+        ge=0,
+        le=36500,
+        description=(
+            "Days to keep items in the trash, up to 36500. 0 or none keeps "
+            "them forever."
+        ),
+    )
     # 0 turns undo off.
-    undo_depth: int = Field(default=10, ge=0, le=100)
-    after_change: AfterChange = "line"
-    show_reminders: bool = True
-    inherit_sublist_color: bool = True
-    sublist_delimiter: Delimters = "."
-    default_list: str = Field(default="inbox", min_length=1)
-    default_sort: SortBy = "created_at"
-    default_priority: Priority = Priority.MEDIUM
-    default_color: Color | None = Color.WHITE
-    agenda_window: str = "week"
-    agenda_include_overdue: bool = True
-    log_window: str = "week"
+    undo_depth: int = Field(
+        default=10,
+        ge=0,
+        le=100,
+        description=(
+            "How many commands --undo can step back through, up to 100. "
+            "0 turns undo off."
+        ),
+    )
+    after_change: AfterChange = Field(
+        default="line",
+        description=(
+            "What prints after a command changes items: quiet, line, list, "
+            "or last-view."
+        ),
+    )
+    show_reminders: bool = Field(
+        default=True,
+        description=(
+            "Print a line counting overdue and due-today items above "
+            "commands."
+        ),
+    )
+    inherit_sublist_color: bool = Field(
+        default=True,
+        description="New sublists take the nearest ancestor's color.",
+    )
+    sublist_delimiter: Delimters = Field(
+        default=".",
+        description=(
+            "Character used to type and show nested list names: . / - or |"
+        ),
+    )
+    default_list: str = Field(
+        default="inbox",
+        min_length=1,
+        description="List used when no list or item id is given.",
+    )
+    default_sort: SortBy = Field(
+        default="created_at",
+        description=(
+            "Sort key for items: created_at, priority, tags, due_date, or "
+            "manual. Changing it re-sorts every list."
+        ),
+    )
+    default_priority: Priority = Field(
+        default=Priority.MEDIUM,
+        description="Priority for new items: low, medium, or high.",
+    )
+    default_color: Color | None = Field(
+        default=Color.WHITE,
+        description="Color for lists created without --color.",
+    )
+    agenda_window: str = Field(
+        default="week",
+        description=(
+            "Default --agenda window: today, week, overdue, or a number of "
+            "days."
+        ),
+    )
+    agenda_include_overdue: bool = Field(
+        default=True,
+        description="Also show overdue items in --agenda windows.",
+    )
+    log_window: str = Field(
+        default="week",
+        description=(
+            "Default --log and --stats window: today, week, month, or a "
+            "number of days."
+        ),
+    )
 
     @field_serializer("default_priority")
     def _serialize_priority(self, value: Priority) -> str:
@@ -99,7 +180,7 @@ class Config(BaseModel):
         return value
 
     def _has_key(self, key: str) -> None:
-        if hasattr(self, key):
+        if key in type(self).model_fields:
             return
 
         raise UnknownConfigKeyError(f"'{key}' is not a config key.")

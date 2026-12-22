@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `tk --config` has a Description column saying what each setting does.
+
+### Fixed
+
+- `tk --config` prints `default_priority` by name, such as `medium`, instead of
+  `Priority.MEDIUM`.
+
 ## [2.0.0] - 2026-12-19
 
 After upgrading, your lists fail to load until you run `tk --migrate`. Back up

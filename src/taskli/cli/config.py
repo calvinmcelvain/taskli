@@ -30,7 +30,8 @@ def _run_config(args: Namespace, config: "Config") -> "CommandResult | None":
 
         return None
     if value is None:
-        render_value(str(config.get_value(key)))
+        config.get_value(key)  # raises on an unknown key
+        render_value(str(config.model_dump()[key]))
 
         return None
 

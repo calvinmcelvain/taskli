@@ -1,3 +1,4 @@
+import re
 from typing import get_args
 
 import pytest
@@ -8,6 +9,33 @@ from taskli.exceptions import (
 )
 from taskli.models.attributes import Color, Priority
 from taskli.models.config import AfterChange, Config, Delimters
+from taskli.models.registry import MANUAL_SORT, sortable
+
+
+class TestConfigDescriptions:
+    def test_every_field_has_one(self):
+        missing = [
+            key
+            for key, field in Config.model_fields.items()
+            if not field.description
+        ]
+
+        assert missing == []
+
+    @pytest.mark.parametrize(
+        ("key", "values"),
+        [
+            ("after_change", get_args(AfterChange.__value__)),
+            ("default_sort", (*sortable(), MANUAL_SORT)),
+        ],
+        ids=["after-change", "default-sort"],
+    )
+    def test_names_every_accepted_value(self, key, values):
+        description = Config.model_fields[key].description
+
+        words = re.findall(r"[\w-]+", str(description))
+
+        assert set(values) <= set(words)
 
 
 class TestConfig:
