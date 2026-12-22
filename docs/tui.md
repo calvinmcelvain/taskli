@@ -81,6 +81,7 @@ setting.
 | `ctrl+z` | Undo the last change. Off on the Done tab. |
 | `z` | Zoom the focused pane, details included, to full screen; again to restore. `left` and `right` wait until then. |
 | `b` | Hide or show the sidebar. |
+| `t` | Pick a [theme](#theme). Off while a popup is open. |
 | `h` | Show a popup listing every key; `escape` or `h` closes it. |
 | `q` | Quit. |
 
@@ -276,6 +277,15 @@ you press it again. It lasts for the session.
 task disappears at the next reload, and `ctrl+z` brings it back. `H` then
 matters mostly for done subtasks.
 
+## Theme
+
+`t` opens Textual's theme picker. A pick applies right away, is saved as
+[`tui_theme`](config.md), and is kept for later launches; `ctrl+z` undoes it
+like any other change. `tk --config tui_theme NAME` sets it from the shell, and
+`none` goes back to Textual's default. A change made outside the UI applies
+within a second. An unknown name falls back to Textual's default and shows one
+warning.
+
 ## Shared history
 
 The UI calls the same commands as the flags, so `ctrl+z` and
@@ -301,5 +311,4 @@ the text as well.
 
 - Search in the UI (#214)
 - Command palette and jump mode (#215)
-- A theme saved in the config (#216)
 - A configurable keymap

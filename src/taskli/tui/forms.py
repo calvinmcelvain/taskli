@@ -53,6 +53,7 @@ HELP_KEYS: tuple[tuple[str, tuple[tuple[tuple[str, ...], str], ...]], ...] = (
             (("ctrl+z",), "Undo the last change"),
             (("z",), "Zoom the focused pane, or restore it"),
             (("b",), "Show or hide the sidebar"),
+            (("t",), "Pick a theme"),
             (("h",), "Show this help"),
             (("q",), "Quit"),
         ),

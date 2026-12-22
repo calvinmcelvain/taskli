@@ -31,6 +31,7 @@ does. `tk --config KEY` prints only the value.
 | `log_window` | `today` `week` `month` or `N` | `week` | Default window for [`tk --log` and `tk --stats`](tasks.md#done-log-and-stats), and the TUI's [Done tab](tui.md#done). `N` is a number of days, up to 36500. |
 | `inherit_sublist_color` | `true` `false` | `true` | New sublists inherit the nearest ancestor's color. |
 | `sublist_delimiter` | `.` `/` `-` `\|` | `.` | Character used to type and display nested names. |
+| `tui_theme` | a theme name or `none` | unset | [Theme](tui.md#theme) of `tk --ui`. Unset or `none` uses Textual's default, and `tk --config tui_theme` prints `None`. Any name is accepted. |
 
 > [!WARNING]
 > `sublist_delimiter` is a display and input choice; storage always uses `.`.

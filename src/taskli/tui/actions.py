@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from ..commands import details, lists, trash
+from ..commands import config, details, lists, trash
 from ..commands.add import add
 from ..commands.edit import edit
 from ..commands.history import undo as undo_last
@@ -216,6 +216,12 @@ def color_list(name: str, color: str) -> CommandResult:
     """Give a list a color, by its lowercase name."""
 
     return lists.set_list_color(name, color)
+
+
+def set_theme(name: str) -> CommandResult:
+    """Save the theme the TUI opens with."""
+
+    return config.set_config("tui_theme", name)
 
 
 def restore(entries: Sequence[ShownEntry]) -> CommandResult:

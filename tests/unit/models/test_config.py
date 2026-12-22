@@ -252,6 +252,25 @@ class TestConfig:
         with pytest.raises(InvalidConfigValueError):
             config.set_value("inherit_sublist_color", "maybe")
 
+    def test_set_value_tui_theme(self):
+        config = Config()
+
+        config.set_value("tui_theme", "nord")
+
+        assert config.tui_theme == "nord"
+
+    @pytest.mark.parametrize(
+        "raw",
+        ["none", "NONE", ""],
+        ids=["none", "uppercase", "blank"],
+    )
+    def test_set_value_clears_tui_theme(self, raw):
+        config = Config(tui_theme="nord")
+
+        config.set_value("tui_theme", raw)
+
+        assert config.tui_theme is None
+
     def test_trash_defaults(self):
         config = Config()
 

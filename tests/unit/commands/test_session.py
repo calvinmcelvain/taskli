@@ -1,3 +1,4 @@
+from taskli.commands.config import set_config
 from taskli.commands.session import (
     display_settings,
     last_view,
@@ -32,6 +33,14 @@ class TestDisplaySettings:
         assert settings.delimiter == "."
         assert settings.default_list == "inbox"
         assert settings.default_sort == "created_at"
+        assert settings.theme is None
+
+    def test_reads_the_theme(self, taskli_env):
+        set_config("tui_theme", "nord")
+
+        settings = display_settings()
+
+        assert settings.theme == "nord"
 
 
 class TestStoragePath:
