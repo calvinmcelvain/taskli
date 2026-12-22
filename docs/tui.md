@@ -82,8 +82,22 @@ setting.
 | `z` | Zoom the focused pane, details included, to full screen; again to restore. `left` and `right` wait until then. |
 | `b` | Hide or show the sidebar. |
 | `t` | Pick a [theme](#theme). Off while a popup is open. |
+| `ctrl+p` | Open the [command palette](#command-palette). Off while a popup is open. |
+| `ctrl+o` | Start [jump mode](#jump-mode). Off while a popup is open or a pane is zoomed. |
 | `h` | Show a popup listing every key; `escape` or `h` closes it. |
 | `q` | Quit. |
+
+### Command palette
+
+`ctrl+p` opens a search box over the actions of the focused pane and the global
+ones, each shown with its key, and over your list names. Type to narrow, then
+`enter` to run the action or to open the list on the Tasks tab. Keys that only
+move around aren't listed.
+
+### Jump mode
+
+`ctrl+o` puts a letter on each tab (from `asdfg`) and on each shown pane of the
+current tab (from `jkl;`). Press one to go there. `escape` or `ctrl+o` cancels.
 
 ### Tab bar
 
@@ -279,11 +293,11 @@ matters mostly for done subtasks.
 
 ## Theme
 
-`t` opens Textual's theme picker. A pick applies right away, is saved as
-[`tui_theme`](config.md), and is kept for later launches; `ctrl+z` undoes it
-like any other change. `tk --config tui_theme NAME` sets it from the shell, and
-`none` goes back to Textual's default. A change made outside the UI applies
-within a second. An unknown name falls back to Textual's default and shows one
+`t`, or Theme in the [command palette](#command-palette), opens Textual's theme
+picker. A pick applies right away, is saved as [`tui_theme`](config.md), and is
+kept for later launches; `ctrl+z` undoes it like any other change.
+`tk --config tui_theme NAME` sets it from the shell, and `none` goes back to
+Textual's default. A change made outside the UI applies within a second. An unknown name falls back to Textual's default and shows one
 warning.
 
 ## Shared history
@@ -310,5 +324,4 @@ the text as well.
 ## Not yet
 
 - Search in the UI (#214)
-- Command palette and jump mode (#215)
 - A configurable keymap

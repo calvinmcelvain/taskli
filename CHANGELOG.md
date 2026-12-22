@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tk --config show_planned true` shows planned tasks with current ones in list
   views and the TUI's Tasks tab.
 - `t` in `tk --ui` picks a theme, saved as the `tui_theme` config setting.
+- `ctrl+p` in `tk --ui` opens a command palette of actions and lists.
+- `ctrl+o` in `tk --ui` starts jump mode: press a letter to go to a tab or pane.
 
 ### Fixed
 

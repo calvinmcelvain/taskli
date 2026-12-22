@@ -146,6 +146,7 @@ Manage every list with single keypresses, in four tabs: Tasks, Agenda, Done, and
 | `d` / `i` / `u` | Done / in progress / not started |
 | `a` / `e` | Add / edit a task |
 | `shift+tab` / `h` | Next tab / list every key |
+| `ctrl+p` / `ctrl+o` | Command palette / jump mode |
 
 Needs the `[tui]` extra. [All keys and features](https://github.com/calvinmcelvain/taskli/blob/main/docs/tui.md).
 

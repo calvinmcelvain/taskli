@@ -77,6 +77,17 @@ ListPicker #matches { max-height: 12; margin-bottom: 1; }
 ListMenu #actions { margin-bottom: 1; }
 ColorPicker #colors { max-height: 70vh; margin-bottom: 1; }
 
+/* Jump mode: lightly dimmed, so the panes stay readable. */
+JumpScreen { background: $background 30%; }
+/* absolute, or the offsets are relative to the flow layout. */
+JumpScreen Label {
+    position: absolute;
+    padding: 0 1;
+    background: $warning;
+    color: $text;
+    text-style: bold;
+}
+
 /* Confirm dialog */
 ConfirmDialog #warning { height: auto; margin-bottom: 1; }
 ConfirmDialog #icon { width: 3; color: $warning; text-style: bold; }

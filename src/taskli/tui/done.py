@@ -99,6 +99,12 @@ class DoneTab(Vertical, PaneKeys):
         return self.done_tree
 
     @property
+    def jump_panes(self) -> list[Widget]:
+        """The stats, the done tree, and the details."""
+
+        return [self.query_one("#done-summary"), *self.panes]
+
+    @property
     def clearable(self) -> bool:
         """Nothing can be marked here."""
 
