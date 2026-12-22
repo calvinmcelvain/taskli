@@ -1,16 +1,20 @@
 """The Textual app: tabs, polling for outside changes, and toasts."""
 
 from collections.abc import Callable, Sequence
+from contextlib import suppress
+from functools import partial
 from typing import Any
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.command import CommandPalette
 from textual.notifications import SeverityLevel
 from textual.screen import Screen
+from textual.theme import ThemeProvider
 from textual.widgets import Footer, TabbedContent, TabPane, Tabs
 
 from ..commands.result import CommandResult
-from ..commands.session import storage_signature
+from ..commands.session import display_settings, storage_signature
 from ..exceptions import StaleItemError, TaskliError
 from . import actions
 from .agenda import AgendaTab
@@ -31,6 +35,20 @@ _TOAST_TITLES: dict[SeverityLevel, str] = {
 _SHOW_BAR = "\x1b[?25h\x1b[5 q"
 _HIDE_CURSOR = "\x1b[?25l"
 _DEFAULT_SHAPE = "\x1b[0 q"
+
+
+class ThemeCommands(ThemeProvider):
+    """Textual's theme list, saving the theme picked."""
+
+    @property
+    def commands(self) -> list[tuple[str, Callable[[], None]]]:
+        app = self.app
+        assert isinstance(app, TaskliApp)
+
+        return [
+            (name, partial(app.pick_theme, name))
+            for name, _ in super().commands
+        ]
 
 
 class TaskliApp(App[int]):
@@ -64,6 +82,7 @@ class TaskliApp(App[int]):
         Binding("ctrl+z", "undo", "Undo", show=False),
         Binding("z", "toggle_zoom", "Zoom", show=False),
         Binding("b", "toggle_sidebar", "Sidebar", show=False),
+        Binding("t", "change_theme", "Theme", show=False),
         Binding("h", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
@@ -83,6 +102,10 @@ class TaskliApp(App[int]):
         self._stale: set[str] = set()
         # set on unmount, so no later frame shows the bar again.
         self._cursor_released = False
+        # resolved, since TEXTUAL_THEME may hold a list or an unknown name.
+        self._default_theme = self.current_theme.name
+        # the saved name already warned about, so it isn't toasted again.
+        self._unknown_theme: str | None = None
 
     def _display(self, screen: Screen[Any], renderable: Any) -> None:
         """Draw a frame, then put the terminal cursor on the caret."""
@@ -139,6 +162,9 @@ class TaskliApp(App[int]):
         yield Footer(compact=True)
 
     def on_mount(self) -> None:
+        # the Tasks tab reads the config too, and reports the error.
+        with suppress(TaskliError):
+            self._apply_theme()
         self.call_after_refresh(self._accept_first_read)
         self.set_interval(self.POLL_SECONDS, self.poll)
 
@@ -171,6 +197,7 @@ class TaskliApp(App[int]):
         active = self.screen_stack[0].query_one(TabbedContent).active
         self._stale.update(tabs)
         try:
+            self._apply_theme()
             if active in tabs:
                 tabs[active].reload()
                 self._stale.discard(active)
@@ -183,6 +210,37 @@ class TaskliApp(App[int]):
             return
         self._failed_at = None
         self._snapshot = before
+
+    def _apply_theme(self) -> None:
+        """Set the saved theme, or the default for none or an unknown one."""
+
+        name = display_settings().theme
+        unknown = None
+        if name is not None and name not in self.available_themes:
+            unknown, name = name, None
+        if unknown is not None and unknown != self._unknown_theme:
+            self.notify(
+                f"unknown theme '{unknown}', using the default",
+                severity="warning",
+                markup=False,
+            )
+        self._unknown_theme = unknown
+        self.theme = name or self._default_theme
+
+    def pick_theme(self, name: str) -> None:
+        """Save a picked theme; reading it back applies it."""
+
+        self.run_command(partial(actions.set_theme, name))
+
+    def search_themes(self) -> None:
+        """Show the theme picker, which saves what is picked."""
+
+        self.push_screen(
+            CommandPalette(
+                providers=[ThemeCommands],
+                placeholder="Search for themes…",
+            )
+        )
 
     def notify(
         self,
@@ -355,7 +413,7 @@ class TaskliApp(App[int]):
     ) -> bool | None:
         """Turn off the keys that don't apply to what has focus."""
 
-        if action in ("next_pane", "cycle_tab", "help"):
+        if action in ("next_pane", "cycle_tab", "help", "change_theme"):
             # in a popup, tab and shift+tab move between its fields.
             return len(self.screen_stack) == 1
         if action in ("switch_tab", "enter_tab"):

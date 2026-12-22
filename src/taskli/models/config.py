@@ -140,6 +140,12 @@ class Config(BaseModel):
             "number of days."
         ),
     )
+    tui_theme: str | None = Field(
+        default=None,
+        description=(
+            "Theme for tk --ui, such as nord. none uses Textual's default."
+        ),
+    )
 
     @field_serializer("default_priority")
     def _serialize_priority(self, value: Priority) -> str:
@@ -183,6 +189,14 @@ class Config(BaseModel):
     def _clear_trash_retention_days(cls, value: object) -> object:
         if isinstance(value, str) and is_clear_token(value):
             return 0
+
+        return value
+
+    @field_validator("tui_theme", mode="before")
+    @classmethod
+    def _clear_tui_theme(cls, value: object) -> object:
+        if isinstance(value, str) and is_clear_token(value):
+            return None
 
         return value
 

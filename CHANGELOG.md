@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tk --config` has a Description column saying what each setting does.
 - `tk --config show_planned true` shows planned tasks with current ones in list
   views and the TUI's Tasks tab.
+- `t` in `tk --ui` picks a theme, saved as the `tui_theme` config setting.
 
 ### Fixed
 

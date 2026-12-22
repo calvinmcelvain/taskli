@@ -10,11 +10,12 @@ from ..workspace import Workspace
 
 
 class DisplaySettings(NamedTuple):
-    """The config values lists are shown with."""
+    """The config values for showing lists and theming the TUI."""
 
     delimiter: str
     default_list: str
     default_sort: str
+    theme: str | None
 
 
 def storage_path() -> Path:
@@ -30,12 +31,15 @@ def storage_signature() -> dict[str, tuple[int, int]]:
 
 
 def display_settings() -> DisplaySettings:
-    """Read the config values lists are shown with."""
+    """Read the config values for showing lists and theming the TUI."""
 
     ws = Workspace.for_reading(resolve_storage_dir())
 
     return DisplaySettings(
-        ws.config.sublist_delimiter, ws.default_list, ws.config.default_sort
+        ws.config.sublist_delimiter,
+        ws.default_list,
+        ws.config.default_sort,
+        ws.config.tui_theme,
     )
 
 
