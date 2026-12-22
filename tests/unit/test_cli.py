@@ -2679,6 +2679,25 @@ class TestColorCommand:
 
 
 class TestConfigCommand:
+    def test_reading_a_non_setting_errors(self, taskli_env, capsys):
+        exit_code = main(["--config", "model_config"])
+
+        assert exit_code == 1
+        assert "not a config key" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        "argv",
+        [["--config"], ["--config", "default_priority"]],
+        ids=["table", "one-key"],
+    )
+    def test_prints_priority_by_name(self, taskli_env, capsys, argv):
+        exit_code = main(argv)
+
+        out = capsys.readouterr().out
+        assert exit_code == 0
+        assert "medium" in out
+        assert "Priority." not in out
+
     def test_no_args_lists_all_keys(self, taskli_env, capsys):
         exit_code = main(["--config"])
 
