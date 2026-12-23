@@ -1,15 +1,17 @@
 from taskli.models.attributes import Priority
+from taskli.models.lists import TaskliList
 from taskli.models.query import Filter
 from taskli.tui.state import (
     Cursor,
     describe_filter,
     keep_marks,
+    matching_ids,
     remember_cursor,
     restore_cursor,
     root_id_of,
     toggle_mark,
 )
-from utils import priority_criterion, tag_criterion
+from utils import add_item, add_subtask, priority_criterion, tag_criterion
 
 
 class TestToggleMark:
@@ -51,6 +53,55 @@ class TestDescribeFilter:
     def test_an_inactive_filter_has_no_description(self):
         assert describe_filter(None) == ""
         assert describe_filter(Filter()) == ""
+
+
+class TestMatchingIds:
+    def test_keeps_the_parents_of_a_match(self):
+        work = TaskliList(name="work")
+        add_item(work, "trip")
+        add_subtask(work, "1", "pack")
+        add_subtask(work, "1.1", "buy milk")
+        add_item(work, "other", item_id="2")
+
+        result = matching_ids(work.items, "milk", hide_done=False)
+
+        assert result == {"1": False, "1.1": False, "1.1.1": True}
+
+    def test_a_matching_parent_brings_no_subtasks(self):
+        work = TaskliList(name="work")
+        add_item(work, "milk run")
+        add_subtask(work, "1", "pack")
+
+        result = matching_ids(work.items, "milk", hide_done=False)
+
+        assert result == {"1": True}
+
+    def test_matches_the_description(self):
+        work = TaskliList(name="work")
+        add_item(work, "shop", description="buy milk")
+
+        result = matching_ids(work.items, "milk", hide_done=False)
+
+        assert result == {"1": True}
+
+    def test_hide_done_skips_subtrees_that_are_all_done(self):
+        work = TaskliList(name="work")
+        add_item(work, "trip")
+        add_subtask(work, "1", "buy milk").mark_done()
+        add_item(work, "milk run", item_id="2").mark_done()
+        add_subtask(work, "2", "pack")
+
+        hidden = matching_ids(work.items, "milk", hide_done=True)
+        shown = matching_ids(work.items, "milk", hide_done=False)
+
+        assert hidden == {"2": True}
+        assert shown == {"1": False, "1.1": True, "2": True}
+
+    def test_a_blank_query_matches_nothing(self):
+        work = TaskliList(name="work")
+        add_item(work, "trip")
+
+        assert matching_ids(work.items, "  ", hide_done=False) == {}
 
 
 class TestRootId:

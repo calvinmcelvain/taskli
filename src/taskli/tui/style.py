@@ -197,20 +197,39 @@ def item_lead(item: TaskliItem, *, gutter: str = "") -> Content:
 
 
 def item_label(
-    item: TaskliItem, *, gutter: str = "", detail: bool = True
+    item: TaskliItem,
+    *,
+    gutter: str = "",
+    detail: bool = True,
+    context: bool = False,
+    found_in_description: bool = False,
 ) -> Content:
-    """Return a task's row: marker, id, text, then its flags and tags."""
+    """Return a task's row: marker, id, text, then its flags and tags.
 
-    dim = "dim strike" if item.done else ""
+    Parameters
+    ----------
+    context : bool
+        Whether to dim a parent shown only to place a match under it.
+    found_in_description : bool
+        Whether to highlight the description flag.
+    """
+
+    dim = "dim strike" if item.done else "dim" if context else ""
+    lead = item_lead(item, gutter=gutter)
     parts: list[str | Content | tuple[str, str]] = [
-        item_lead(item, gutter=gutter),
+        lead.stylize("dim") if context else lead,
         (item.text, dim),
     ]
     if not detail:
         return Content.assemble(*parts)
 
     for flag, present in (("¶", item.description), ("↻", item.recurrence)):
-        if present:
+        if not present:
+            continue
+        if flag == "¶" and found_in_description:
+            # reverse video still shows under the cursor row's colors.
+            parts.extend([" ", (flag, "reverse")])
+        else:
             parts.append((f" {flag}", dim or "dim"))
     tags = " ".join(f"#{tag}" for tag in item.tags)
     if tags and len(tags) <= _MAX_TAGS_WIDTH:

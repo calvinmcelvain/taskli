@@ -21,6 +21,10 @@ from ..models.fuzzy import fuzzy_score
 TITLES: dict[str, str] = {
     "add_task": "Add",
     "filter_tasks": "Filter",
+    "quick_filter": "Quick filter",
+    "close_filter": "Close quick filter",
+    "search": "Search every list",
+    "close_search": "Leave search",
     "mark_status('done')": "Done",
     "mark_status('in_progress')": "In progress",
     "mark_status('undone')": "Undone",

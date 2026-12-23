@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `t` in `tk --ui` picks a theme, saved as the `tui_theme` config setting.
 - `ctrl+p` in `tk --ui` opens a command palette of actions and lists.
 - `ctrl+o` in `tk --ui` starts jump mode: press a letter to go to a tab or pane.
+- `ctrl+f` or the 🔍 in `tk --ui` opens a page that searches every list.
+- `/` on the `tk --ui` Tasks tab narrows the tree to matching tasks.
 
 ### Fixed
 

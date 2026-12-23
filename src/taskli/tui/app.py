@@ -5,6 +5,7 @@ from contextlib import suppress
 from functools import partial
 from typing import Any
 
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.command import CommandPalette
@@ -24,9 +25,12 @@ from .fields import caret_offset
 from .forms import HelpScreen
 from .jump import JumpScreen
 from .outline import TopReached, framed
+from .search import SearchTab
 from .state import ViewSpec
 from .tasks import TasksTab
 from .trash import TrashTab
+
+type AnyTab = TasksTab | AgendaTab | DoneTab | TrashTab | SearchTab
 
 _TOAST_TITLES: dict[SeverityLevel, str] = {
     "information": "✓ Done",
@@ -54,7 +58,7 @@ class ThemeCommands(ThemeProvider):
 
 
 class TaskliApp(App[int]):
-    """The terminal UI: Tasks, Agenda, Done, and Trash tabs."""
+    """The terminal UI: Tasks, Agenda, Done, Trash, and search tabs."""
 
     TITLE = "taskli"
     ENABLE_COMMAND_PALETTE = False
@@ -66,6 +70,7 @@ class TaskliApp(App[int]):
     agenda_tab: AgendaTab
     done_tab: DoneTab
     trash_tab: TrashTab
+    search_tab: SearchTab
 
     BINDINGS = [
         # priority, to win over the screen's focus keys and the tab bar's
@@ -76,6 +81,8 @@ class TaskliApp(App[int]):
         ),
         Binding("left", "switch_tab(-1)", "Previous tab", priority=True),
         Binding("right", "switch_tab(1)", "Next tab", priority=True),
+        # priority, to win over the text fields' own ctrl+f.
+        Binding("ctrl+f", "search", "Search", show=False, priority=True),
         Binding("enter", "enter_tab", "Open"),
         Binding("down,space", "enter_tab", "Open", show=False),
         # the first one that is allowed runs.
@@ -104,6 +111,8 @@ class TaskliApp(App[int]):
         self._failed_at: dict[str, tuple[int, int]] | None = None
         # tabs that are hidden and haven't read the last change yet.
         self._stale: set[str] = set()
+        # the tab that leaving the search page goes back to.
+        self._before_search = "tasks"
         # set on unmount, so no later frame shows the bar again.
         self._cursor_released = False
         # resolved, since TEXTUAL_THEME may hold a list or an unknown name.
@@ -154,6 +163,7 @@ class TaskliApp(App[int]):
         self.agenda_tab = AgendaTab(id="agenda-tab")
         self.done_tab = DoneTab(id="done-tab")
         self.trash_tab = TrashTab(id="trash-tab")
+        self.search_tab = SearchTab(id="search-tab")
         with TabbedContent(initial="tasks"):
             with TabPane("Tasks", id="tasks"):
                 yield self.tasks_tab
@@ -163,6 +173,9 @@ class TaskliApp(App[int]):
                 yield self.done_tab
             with TabPane("Trash", id="trash"):
                 yield self.trash_tab
+            # last, and docked right by the stylesheet.
+            with TabPane("🔍", id="search"):
+                yield self.search_tab
         yield Footer(compact=True)
 
     def on_mount(self) -> None:
@@ -344,6 +357,36 @@ class TaskliApp(App[int]):
         event.stop()
         self._open_item(event.list_name, event.item_id)
 
+    def on_search_tab_item_requested(
+        self, event: SearchTab.ItemRequested
+    ) -> None:
+        event.stop()
+        # a zoomed result would hide the task.
+        self.screen.minimize()
+        self._open_item(event.list_name, event.item_id)
+
+    def on_search_tab_close_requested(
+        self, event: SearchTab.CloseRequested
+    ) -> None:
+        event.stop()
+        # the command palette can leave from a zoomed pane.
+        self.screen.minimize()
+        self.action_show_tab(self._before_search)
+
+    def on_tasks_tab_search_requested(
+        self, event: TasksTab.SearchRequested
+    ) -> None:
+        event.stop()
+        # before opening, so that it is the new text that gets selected.
+        self.search_tab.search(event.text)
+        self.action_search()
+
+    def on_click(self, event: events.Click) -> None:
+        tabbed = self.screen.query(TabbedContent)
+        if tabbed and event.widget is tabbed.first().get_tab("search"):
+            # after the tab bar has taken the focus for the click.
+            self.call_after_refresh(self.action_search)
+
     def _open_item(self, list_name: str, item_id: str) -> None:
         """Show a task in its list on the Tasks tab."""
 
@@ -393,6 +436,8 @@ class TaskliApp(App[int]):
         self.refresh_bindings()
         if tab is None:
             return
+        if tab is not self.search_tab:
+            self._before_search = pane_id
         if not isinstance(tab, TasksTab) or pane_id in self._stale:
             try:
                 tab.reload()
@@ -401,29 +446,26 @@ class TaskliApp(App[int]):
                 self.show_error(error)
         self.call_after_refresh(self._focus_tab, tab)
 
-    def _tabs(self) -> dict[str, TasksTab | AgendaTab | DoneTab | TrashTab]:
+    def _tabs(self) -> dict[str, AnyTab]:
         return {
             "tasks": self.tasks_tab,
             "agenda": self.agenda_tab,
             "done": self.done_tab,
             "trash": self.trash_tab,
+            "search": self.search_tab,
         }
 
-    def _focus_tab(
-        self, tab: TasksTab | AgendaTab | DoneTab | TrashTab
-    ) -> None:
-        """Focus a tab's main pane, unless focus is in it or on the bar."""
+    def _focus_tab(self, tab: AnyTab) -> None:
+        """Focus a tab's entry pane, unless focus is in it or on the bar."""
 
         focused = self.focused
         if isinstance(focused, Tabs):
             return
         if focused is not None and tab in focused.ancestors_with_self:
             return
-        tab.main_pane.focus()
+        tab.entry_pane.focus()
 
-    def _active_tab(
-        self,
-    ) -> TasksTab | AgendaTab | DoneTab | TrashTab | None:
+    def _active_tab(self) -> AnyTab | None:
         tabbed = self.screen_stack[0].query(TabbedContent)
 
         return self._tabs().get(tabbed.first().active) if tabbed else None
@@ -439,6 +481,7 @@ class TaskliApp(App[int]):
             "help",
             "change_theme",
             "open_palette",
+            "search",
         ):
             # in a popup, tab and shift+tab move between its fields.
             return len(self.screen_stack) == 1
@@ -468,11 +511,28 @@ class TaskliApp(App[int]):
 
     def action_next_pane(self) -> None:
         self.screen.focus_next("TabPane *")
+        # the quick filter isn't a pane, so tab goes on past it.
+        if self.focused is self.tasks_tab.query_field:
+            self.screen.focus_next("TabPane *")
 
     def action_cycle_tab(self) -> None:
-        ids = list(self._tabs())
         active = self.screen.query_one(TabbedContent).active
+        if active == "search":
+            self.action_show_tab(self._before_search)
+
+            return
+        # the search page isn't part of the cycle.
+        ids = [tab_id for tab_id in self._tabs() if tab_id != "search"]
         self.action_show_tab(ids[(ids.index(active) + 1) % len(ids)])
+
+    def action_search(self) -> None:
+        # a zoomed pane would hide the page.
+        self.screen.minimize()
+        self.action_show_tab("search")
+        field = self.search_tab.query_field
+        field.focus()
+        # focusing selects too, but not a field that already has the focus.
+        field.action_select_all()
 
     def action_switch_tab(self, step: int) -> None:
         tabs = self.screen.query_one(Tabs)
@@ -484,7 +544,7 @@ class TaskliApp(App[int]):
     def action_enter_tab(self) -> None:
         tab = self._active_tab()
         if tab is not None:
-            tab.main_pane.focus()
+            tab.entry_pane.focus()
 
     def action_clear_view(self) -> None:
         tab = self._active_tab()
@@ -541,7 +601,7 @@ class TaskliApp(App[int]):
         if isinstance(target, Tab):
             tab_id = tab_ids[target]
             self.action_show_tab(tab_id)
-            target = self._tabs()[tab_id].main_pane
+            target = self._tabs()[tab_id].entry_pane
         target.focus()
 
     def action_undo(self) -> None:

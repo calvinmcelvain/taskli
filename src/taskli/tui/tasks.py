@@ -10,7 +10,7 @@ from textual.content import Content
 from textual.message import Message
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Input, Static
 
 from ..commands import lists, saved_views, views
 from ..commands.find import open_items
@@ -21,6 +21,7 @@ from ..models.query import Filter, combine_filters
 from ..models.registry import MANUAL_SORT
 from . import actions
 from .details import Details
+from .fields import QueryField
 from .forms import (
     ColorPicker,
     ConfirmDialog,
@@ -31,7 +32,7 @@ from .forms import (
     item_modifiers,
 )
 from .keys import TaskKeys
-from .outline import TreePane
+from .outline import TopReached, TreePane
 from .resize import Divider
 from .sidebar import Sidebar, Target
 from .state import Shown, ViewSpec, describe_filter
@@ -48,6 +49,8 @@ class TasksTab(Horizontal, TaskKeys):
     BINDINGS = [
         Binding("a", "add_task", "Add"),
         Binding("f", "filter_tasks", "Filter"),
+        Binding("/", "quick_filter", "Quick filter", show=False),
+        Binding("escape", "close_filter", "Close filter", show=False),
         Binding(">", "indent_task", "Indent", show=False),
         Binding("<", "outdent_task", "Outdent", show=False),
         Binding(
@@ -63,6 +66,11 @@ class TasksTab(Horizontal, TaskKeys):
         def __init__(self, window: str | None) -> None:
             super().__init__()
             self.window = window
+
+    class SearchRequested(Message):
+        def __init__(self, text: str) -> None:
+            super().__init__()
+            self.text = text
 
     def __init__(
         self,
@@ -106,6 +114,12 @@ class TasksTab(Horizontal, TaskKeys):
         return self.query_one(Details)
 
     @property
+    def query_field(self) -> QueryField:
+        """The quick filter's field, hidden while the filter is off."""
+
+        return self.query_one(QueryField)
+
+    @property
     def _task_tree(self) -> TaskTree:
         return self.task_tree
 
@@ -119,21 +133,28 @@ class TasksTab(Horizontal, TaskKeys):
     def clearable(self) -> bool:
         """Whether a filter is on or a task is marked."""
 
-        return self.user_filter is not None or super().clearable
+        return (
+            self.user_filter is not None
+            or self.query_field.display
+            or super().clearable
+        )
 
     def clear_view(self) -> None:
-        """Clear the marks and the filter."""
+        """Clear the marks and both filters."""
 
         super().clear_view()
         if self.user_filter is not None:
             self._apply_filter(Filter())
+        self.action_close_filter()
 
     def compose(self) -> ComposeResult:
         sidebar = Sidebar(id="sidebar")
         yield sidebar
         yield Divider(sidebar)
         with Vertical(id="task-pane"):
-            yield TreePane(TaskTree(id="task-tree"))
+            field = QueryField(placeholder="filter tasks", id="quick-filter")
+            field.display = False
+            yield TreePane(TaskTree(id="task-tree"), field)
             yield Static("", id="task-footer", markup=False)
             yield Details(id="details")
 
@@ -183,15 +204,13 @@ class TasksTab(Horizontal, TaskKeys):
 
         # a list highlighted a moment ago must not replace this view.
         self._cancel_pending_open()
+        self.action_close_filter()
         if spec.kind == "agenda":
             self.post_message(self.AgendaRequested(spec.window))
 
             return
         if spec.kind == "find":
-            self.notify(
-                "search isn't available in the TUI yet",
-                severity="warning",
-            )
+            self.post_message(self.SearchRequested(spec.text or ""))
 
             return
         self.spec = spec
@@ -270,6 +289,9 @@ class TasksTab(Horizontal, TaskKeys):
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
         focused = self.app.focused
+        # the field keeps the arrows, which the pane keys would take first.
+        if isinstance(focused, QueryField):
+            return action == "close_filter"
         # of the tab's own keys, only the new-list one is for the sidebar.
         if isinstance(focused, Sidebar):
             allowed = action == "new_list"
@@ -278,7 +300,10 @@ class TasksTab(Horizontal, TaskKeys):
         elif isinstance(focused, Details):
             allowed = action == "mark_status" and parameters != ("remove",)
         else:
-            allowed = isinstance(focused, TaskTree)
+            # from the tree, escape is the app's, which clears marks too.
+            allowed = (
+                isinstance(focused, TaskTree) and action != "close_filter"
+            )
 
         return allowed or super().check_action(action, parameters)
 
@@ -299,6 +324,50 @@ class TasksTab(Horizontal, TaskKeys):
 
     def action_filter_tasks(self) -> None:
         self.app.push_screen(FilterForm(), self._apply_filter)
+
+    def action_quick_filter(self) -> None:
+        """Show the filter field, with any old text selected."""
+
+        field = self.query_field
+        field.display = True
+        field.focus()
+        self.refresh_bindings()
+
+    def action_close_filter(self) -> None:
+        """Clear the quick filter and hide its field."""
+
+        field = self.query_field
+        if field.has_focus:
+            self.task_tree.focus()
+        with field.prevent(Input.Changed):
+            field.value = ""
+        field.display = False
+        self.task_tree.set_query("")
+        self.refresh_bindings()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        # the value now, as the field may have been cleared since.
+        self.task_tree.set_query(event.input.value)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self._enter_filtered()
+
+    def on_query_field_leave(self, event: QueryField.Leave) -> None:
+        event.stop()
+        if event.step > 0:
+            self._enter_filtered()
+        else:
+            self.post_message(TopReached())
+
+    def _enter_filtered(self) -> None:
+        """Move into the tasks, closing a field with nothing in it."""
+
+        if self.query_field.value.strip():
+            self.task_tree.focus()
+        else:
+            self.action_close_filter()
 
     def action_indent_task(self) -> None:
         target = self._cursor_item()

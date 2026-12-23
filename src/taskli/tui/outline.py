@@ -561,14 +561,18 @@ class TreePane(Vertical):
     # not focusable itself, so it has to say that zoom may take it.
     ALLOW_MAXIMIZE = True
 
-    def __init__(self, tree: Outline[Any], *, id: str | None = None) -> None:
-        """Wrap a tree."""
+    def __init__(
+        self, tree: Outline[Any], *above: Widget, id: str | None = None
+    ) -> None:
+        """Wrap a tree, with any ``above`` widgets over its header."""
 
         super().__init__(id=id)
         self._tree = tree
+        self._above = above
         self._header = Static(classes="tree-header")
 
     def compose(self) -> ComposeResult:
+        yield from self._above
         yield self._header
         yield self._tree
 

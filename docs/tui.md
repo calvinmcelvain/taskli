@@ -52,7 +52,8 @@ Each task list has columns under a fixed header row:
 | Done | Completion stats above the [done log](#done), with details. Same as [`tk --stats` and `tk --log`](tasks.md#done-log-and-stats). |
 | Trash | Removed items, newest first, with details. Same as [`tk --trash`](lists.md#trash). |
 
-Each tab has its own color. `shift+tab` goes to the next one.
+Each tab has its own color. `shift+tab` goes to the next one. The 🔍 at the
+right end of the tab bar opens the [search page](#search).
 
 Drag the divider beside the lists to change their width, or the Details title
 bar to change its height. Sizes reset on the next launch.
@@ -76,8 +77,9 @@ setting.
 |---|---|
 | `left`, `right` | Move to the pane on that side: sidebar, tasks, details. |
 | `tab` | Cycle through the panes. |
-| `shift+tab` | Cycle through the Tasks, Agenda, Done, and Trash tabs. |
-| `escape` | Clear the filter and marks on this tab. With neither, quit. |
+| `shift+tab` | Cycle through the Tasks, Agenda, Done, and Trash tabs. On the [search page](#search), go back to the tab you came from. |
+| `ctrl+f` | Open the [search page](#search). Off while a popup is open. |
+| `escape` | Clear the filter and marks on this tab. With neither, quit. On the search page, it goes back instead of quitting. |
 | `ctrl+z` | Undo the last change. Off on the Done tab. |
 | `z` | Zoom the focused pane, details included, to full screen; again to restore. `left` and `right` wait until then. |
 | `b` | Hide or show the sidebar. |
@@ -96,18 +98,22 @@ move around aren't listed.
 
 ### Jump mode
 
-`ctrl+o` puts a letter on each tab (from `asdfg`) and on each shown pane of the
-current tab (from `jkl;`). Press one to go there. `escape` or `ctrl+o` cancels.
+`ctrl+o` puts a letter on each tab, the 🔍 included (from `asdfg`), and on
+each shown pane of the current tab (from `jkl;`). Press one to go there.
+`escape` or `ctrl+o` cancels.
 
 ### Tab bar
 
-`up` on the top row of the sidebar, tasks, agenda, done log, or trash focuses
-the tab bar. A zoomed pane hides the bar, so restore it with `z` first.
+`up` on the top row of the sidebar, tasks, agenda, done log, or trash, or in
+the search field, focuses the tab bar. A zoomed pane hides the bar, so restore
+it with `z` first.
 
 | Key | Does |
 |---|---|
-| `left`, `right` | Switch tab. |
+| `left`, `right` | Switch tab. The 🔍 is reached this way too. |
 | `enter`, `space`, `down` | Go into the tab. |
+
+A terminal narrower than about 46 columns hides the 🔍; `ctrl+f` still works.
 
 ### Sidebar
 
@@ -140,6 +146,7 @@ These work on the marked tasks, or on the cursor task when none are marked.
 | `<` | Outdent: lift the task one level. |
 | `shift+up`, `shift+down` | Move the task among its siblings. Needs [`default_sort manual`](tasks.md#manual-order); otherwise an error toast says so. |
 | `f` | Open the [filter form](#filter). |
+| `/` | [Quick filter](#quick-filter) the tasks. |
 | `H` | Hide or show done items (session only). |
 | `P` | Show only planned tasks, or all again. See [below](#planned-tasks). |
 | `shift+left`, `shift+right` | Collapse or expand a task. |
@@ -153,6 +160,22 @@ details pane's add row.
 cursor is on a list header or its `+ Add task` row, or the pane is empty. With `default_sort manual`,
 the new task goes right after the cursor task when its Under field is left as
 it was. Otherwise it goes where the sort puts it.
+
+### Quick filter
+
+`/` on the Tasks tab opens a field above the tasks. As you type, the tree
+narrows to the tasks whose title or description fuzzy-matches, with their
+parents dimmed. A task found only through its description has its `¶`
+highlighted. The add rows are hidden, though `a` still adds, and marks on rows
+that are hidden are dropped.
+
+| Key | Does |
+|---|---|
+| `enter`, `down` | From the field: move into the narrowed tasks. |
+| `escape` | Clear the filter and show the whole tree again. |
+
+The filter stays, noted under the tasks, until `escape` or until you open
+another list or view.
 
 ### Details pane
 
@@ -185,6 +208,40 @@ Keys apply while the agenda list is focused.
 | `m` | Move to a picked list. |
 | `g` | Go to the task in its list on the Tasks tab. |
 | `shift+left`, `shift+right` | Collapse or expand a section. |
+
+### Search
+
+`ctrl+f`, or a click on the 🔍, opens a page that searches every list, with the
+results above the details. It matches titles and descriptions like
+[`tk --find`](tasks.md#searching-every-list), best match first, and a task found only
+through its description has its `¶` highlighted. An empty field lists all open
+tasks. Done tasks are included in a search, and `H` hides them. Opening the page
+again keeps your last text, selected.
+
+In the field:
+
+| Key | Does |
+|---|---|
+| `enter` | Jump to the top result on the Tasks tab. With an empty field, move into the results. |
+| `down` | Move into the results. |
+| `up` | Focus the tab bar. |
+| `escape` | Go back to the tab you came from. |
+
+In the results:
+
+| Key | Does |
+|---|---|
+| `enter`, `g` | Jump to the task in its list on the Tasks tab. |
+| `up` | From the first result: go back to the field. |
+| `space` | Mark or unmark. |
+| `d` `i` `u` `r` | Change the marked rows, or the cursor row. |
+| `e` | Edit the cursor row. |
+| `m` | Move to a picked list. |
+| `H` | Hide or show done tasks. |
+| `escape` | Clear any marks. With none, go back to the tab you came from. |
+
+A task that its list hides (a planned one, or a done one while `H` is on) shows
+a warning after a jump.
 
 ### Done
 
@@ -269,7 +326,7 @@ The sidebar lists your [saved views](tasks.md#saved-views) under `views`.
 |---|---|
 | Default view (a list, or `--all`) | Fills the task pane. |
 | `--agenda` | Switches to the Agenda tab with the view's window. |
-| `--find` | Shows a toast: search isn't available in the TUI yet. |
+| `--find` | Opens the [search page](#search) with the view's text. |
 
 ## Planned tasks
 
@@ -323,5 +380,4 @@ the text as well.
 
 ## Not yet
 
-- Search in the UI (#214)
 - A configurable keymap

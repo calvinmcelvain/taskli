@@ -3,7 +3,10 @@
 from collections.abc import Mapping, Sequence
 from typing import Literal, NamedTuple
 
+from ..models.fuzzy import fuzzy_score
+from ..models.items import TaskliItem
 from ..models.query import Filter
+from ..models.tree import walk_items
 
 # an item as the screen showed it: list name, id, and text.
 Shown = tuple[str, str, str]
@@ -44,6 +47,27 @@ def describe_filter(item_filter: Filter | None) -> str:
     names = dict.fromkeys(c.attr_key for c in criteria)
 
     return "filter: " + ", ".join(names)
+
+
+def matching_ids(
+    items: list[TaskliItem], query: str, *, hide_done: bool
+) -> dict[str, bool]:
+    """Return the ids to show, and whether each matches or is only a parent.
+
+    A blank query matches nothing, so callers must not narrow by it.
+    """
+
+    shown: dict[str, bool] = {}
+    for item in items:
+        if hide_done and all(i.done for i in walk_items([item])):
+            continue
+        below = matching_ids(item.children, query, hide_done=hide_done)
+        matched = fuzzy_score(query, item.text, item.description) is not None
+        if matched or below:
+            shown[item.id] = matched
+            shown.update(below)
+
+    return shown
 
 
 def toggle_mark[Mark](
