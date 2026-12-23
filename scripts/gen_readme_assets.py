@@ -25,6 +25,8 @@ ASSETS_DIR = Path(__file__).resolve().parent.parent / "docs" / "assets"
 # every screenshot of a kind has the same size.
 COLS = 80
 CLI_ROWS = 18
+# the Tasks footer is cut off below this width.
+TUI_COLS = 84
 TUI_ROWS = 30
 
 # a wednesday, so "friday" and "monday" resolve to stable dates.
@@ -215,7 +217,7 @@ async def tui_shot(name: str, tab_presses: int) -> None:
     app = TaskliApp("work", lambda view: ViewSpec("list", list_name=view))
     # a tab underline caught mid-slide would differ between runs.
     app.animation_level = "none"
-    async with app.run_test(size=(COLS, TUI_ROWS)) as pilot:
+    async with app.run_test(size=(TUI_COLS, TUI_ROWS)) as pilot:
         for key in [None, *["shift+tab"] * tab_presses]:
             if key is not None:
                 await pilot.press(key)

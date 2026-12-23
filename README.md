@@ -11,7 +11,7 @@
 
 [Install](https://github.com/calvinmcelvain/taskli/blob/main/README.md#install) · [Get started](https://github.com/calvinmcelvain/taskli/blob/main/README.md#get-started) · [Full-screen mode](https://github.com/calvinmcelvain/taskli/blob/main/README.md#full-screen-mode-tk---ui) · [Advanced](https://github.com/calvinmcelvain/taskli/blob/main/README.md#advanced) · [Cheat sheet](https://github.com/calvinmcelvain/taskli/blob/main/README.md#cheat-sheet) · [Reference](https://github.com/calvinmcelvain/taskli/blob/main/docs/reference.md)
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/cli.gif" alt="Animated terminal: adding tasks to the inbox and work lists with a priority and due date, adding a subtask, marking tasks in progress and done by id, then showing tk work --all and tk --agenda" width="760">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/cli.gif" alt="Animated terminal: viewing the inbox and every list, adding tasks and a subtask with priority, tag and due date, changing their status, editing and filtering, task details, trash and undo, the agenda, search, a saved view, the done log and stats" width="760">
 
 </div>
 
@@ -136,7 +136,7 @@ tk --lists
 
 Manage every list with single keypresses, in four tabs: Tasks, Agenda, Done, and Trash.
 
-<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/tui.gif" alt="Animated full-screen mode: marking two tasks and finishing them, adding a task through a form, collapsing and reopening a sublist, then switching to the Agenda and Done tabs" width="760">
+<img src="https://raw.githubusercontent.com/calvinmcelvain/taskli/main/docs/assets/tui.gif" alt="Animated full-screen mode: browsing lists, finishing marked tasks, adding one through a form, filtering and searching, the Agenda, Done and Trash tabs, the command palette, jump mode, picking a theme, a saved view, a zoomed details pane and the key list" width="760">
 
 | Key | Does |
 |---|---|
@@ -147,6 +147,7 @@ Manage every list with single keypresses, in four tabs: Tasks, Agenda, Done, and
 | `a` / `e` | Add / edit a task |
 | `shift+tab` / `h` | Next tab / list every key |
 | `ctrl+p` / `ctrl+o` | Command palette / jump mode |
+| `ctrl+f` / `/` | Search every list / filter the current tasks |
 
 Needs the `[tui]` extra. [All keys and features](https://github.com/calvinmcelvain/taskli/blob/main/docs/tui.md).
 

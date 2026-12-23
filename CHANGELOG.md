@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
 ### Added
 
 - `tk --config` has a Description column saying what each setting does.
@@ -17,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ctrl+o` in `tk --ui` starts jump mode: press a letter to go to a tab or pane.
 - `ctrl+f` or the 🔍 in `tk --ui` opens a page that searches every list.
 - `/` on the `tk --ui` Tasks tab narrows the tree to matching tasks.
+
+### Changed
+
+- Opening a saved `--find` view in `tk --ui` goes to the search page instead of
+  showing a message that search isn't available.
 
 ### Fixed
 
@@ -295,7 +302,8 @@ the on-disk schema stay compatible across 1.x.
 
 - Initial release.
 
-[Unreleased]: https://github.com/calvinmcelvain/taskli/compare/2.0.0...HEAD
+[Unreleased]: https://github.com/calvinmcelvain/taskli/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/calvinmcelvain/taskli/compare/2.0.0...v2.1.0
 [2.0.0]: https://github.com/calvinmcelvain/taskli/compare/v1.3.0...2.0.0
 [1.3.0]: https://github.com/calvinmcelvain/taskli/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/calvinmcelvain/taskli/compare/v1.1.0...v1.2.0

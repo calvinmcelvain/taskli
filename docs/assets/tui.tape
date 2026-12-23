@@ -6,10 +6,10 @@ Output docs/assets/tui.gif
 Require python
 
 Set Shell "bash"
-# Width 865 at Menlo 16 gives 80 columns; Height 650 gives 30 rows.
+# Width 905 at Menlo 16 gives 84 columns; Height 650 gives 30 rows.
 Set FontFamily "Menlo"
 Set FontSize 16
-Set Width 865
+Set Width 905
 Set Height 650
 Set Padding 20
 Set WindowBar Colorful
@@ -28,15 +28,27 @@ Enter
 Type "tk --seed"
 Enter
 Sleep 4s
+Type "tk work -p high --save-view focus"
+Enter
+Sleep 1s
 Type "PS1='$ '; clear"
 Enter
 Sleep 1s
 Show
 
+
 Sleep 300ms
-Type "tk --ui work"
+Type "tk --ui"
 Enter
 Wait+Screen /Add task/
+Sleep 2s
+
+# from the inbox to the lists, then into work.
+Left
+Sleep 800ms
+Down
+Sleep 800ms
+Enter
 Sleep 1500ms
 
 # mark "Cut release branch" and "Tag the build", then finish both.
@@ -48,32 +60,130 @@ Sleep 300ms
 Space
 Sleep 800ms
 Type "d"
-Sleep 1800ms
+Sleep 1500ms
 Escape
 Sleep 500ms
 
-# down to the top-level "Submit timesheet", so the new task is top level.
+# add a task with a priority and a due date.
 Type@250ms "jj"
 Type "a"
 Wait+Screen /esc cancel/
 Sleep 400ms
 Type "Update the docs site"
-Sleep 500ms
+Tab
+Sleep 300ms
+Enter
+Sleep 300ms
+Down@250ms 3
+Sleep 300ms
+Enter
+Sleep 300ms
+Tab
+Type "friday"
+Sleep 800ms
 Enter
 Sleep 1500ms
 
-# close and reopen the sublist under its header.
-Type@250ms "jj"
+# remove it, to restore from the trash later.
+Type "r"
+Sleep 1500ms
+
+# filter form, then clear.
+Type "f"
+Sleep 800ms
+# up from the Tag field to the Priority dropdown.
+Shift+Tab
 Sleep 300ms
 Enter
-Sleep 1s
+Sleep 300ms
+Down@250ms 3
+Sleep 300ms
 Enter
+Sleep 600ms
+Ctrl+S
+Sleep 2500ms
+Escape
+Sleep 800ms
+
+# quick filter.
+Type "/"
+Sleep 500ms
+Type@150ms "release"
+Sleep 1500ms
+Escape
+Sleep 800ms
+
+# search every list.
+Ctrl+F
+Sleep 800ms
+Type@150ms "the"
+Sleep 2s
+Down
+Sleep 800ms
+Down
+Sleep 800ms
+Escape
 Sleep 1s
 
-# Agenda, then Done.
-Shift+Tab
-Sleep 2s
+# Agenda, Done, then restore from the Trash.
 Shift+Tab
 Sleep 2500ms
+Shift+Tab
+Sleep 2500ms
+Shift+Tab
+Sleep 1500ms
+Type "r"
+Sleep 2s
+Shift+Tab
+Sleep 1s
+
+# command palette, to jump to a list.
+Ctrl+P
+Sleep 1s
+Type@150ms "meet"
+Sleep 1500ms
+Enter
+Sleep 2s
+
+# jump mode, to the Agenda tab and back.
+Ctrl+O
+Sleep 1500ms
+Type "s"
+Sleep 1500ms
+Ctrl+O
+Sleep 800ms
+Type "a"
+Sleep 1s
+
+# theme picker, then undo.
+Type "t"
+Sleep 800ms
+Type@150ms "nord"
+Sleep 800ms
+Enter
+Sleep 2s
+Ctrl+Z
+Sleep 1500ms
+
+# open the saved view, then zoom in on a task's details.
+Left
+Sleep 800ms
+# two rows down, past the "views" heading.
+Down@400ms 2
+Sleep 600ms
+Enter
+Sleep 2500ms
+Right
+Sleep 800ms
+Type "z"
+Sleep 2500ms
+Type "z"
+Sleep 4s
+
+# every key.
+Type "h"
+Sleep 3s
+Escape
+Sleep 800ms
 Type "q"
 Sleep 500ms

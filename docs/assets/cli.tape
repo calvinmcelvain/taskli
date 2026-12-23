@@ -6,11 +6,11 @@ Output docs/assets/cli.gif
 Require python
 
 Set Shell "bash"
-# Width 865 at Menlo 16 gives 80 columns; Height 500 gives 22 rows.
+# Width 865 at Menlo 16 gives 80 columns; Height 650 gives 30 rows.
 Set FontFamily "Menlo"
 Set FontSize 16
 Set Width 865
-Set Height 500
+Set Height 650
 Set Padding 20
 Set WindowBar Colorful
 Set Framerate 15
@@ -33,20 +33,39 @@ Enter
 Sleep 1s
 Show
 
+
 Sleep 500ms
+Type `tk`
+Enter
+Sleep 2500ms
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk --lists`
+Enter
+Sleep 2500ms
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
 Type `tk -a "Book flights"`
 Enter
 Sleep 1200ms
-Type `tk work -a "Prepare slides" -p high --due friday`
+Type `tk work -a "Prepare slides" -p high --tag launch --due friday`
 Enter
-Sleep 1200ms
+Sleep 1500ms
 Type `tk -a "Draft outline" --under 17`
 Enter
 Sleep 1500ms
-Type "tk -i 17.1"
+Type `tk -i 17.1`
 Enter
 Sleep 1200ms
-Type "tk -d 7"
+Type `tk -d 7`
 Enter
 Sleep 1500ms
 
@@ -55,15 +74,90 @@ Type "clear"
 Enter
 Sleep 500ms
 Show
-Type "tk work --all"
+Type `tk work --all`
 Enter
-Sleep 4s
+Sleep 3500ms
 
 Hide
 Type "clear"
 Enter
 Sleep 500ms
 Show
-Type "tk --agenda"
+Type `tk -e 8 -p high --due "next week"`
+Enter
+Sleep 1500ms
+Type `tk work --all -p high`
 Enter
 Sleep 3s
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk -D 6`
+Enter
+Sleep 3500ms
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk -rm 5`
+Enter
+Sleep 1200ms
+Type `tk --trash`
+Enter
+Sleep 2s
+Type `tk --undo`
+Enter
+Sleep 2s
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk --agenda`
+Enter
+Sleep 3500ms
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk --find release`
+Enter
+Sleep 2500ms
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk work -p high --save-view focus`
+Enter
+Sleep 1500ms
+Type `tk @focus`
+Enter
+Sleep 3s
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk --log 3`
+Enter
+Sleep 3500ms
+
+Hide
+Type "clear"
+Enter
+Sleep 500ms
+Show
+Type `tk --stats`
+Enter
+Sleep 4s
