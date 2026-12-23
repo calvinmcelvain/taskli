@@ -34,7 +34,7 @@ class TestReadmeAssets:
 
         assert actual == {
             path.name: (
-                "0 0 994 782.0"
+                "0 0 1043 782.0"
                 if path.name.startswith("tui_")
                 else "0 0 994 489.2"
             )
