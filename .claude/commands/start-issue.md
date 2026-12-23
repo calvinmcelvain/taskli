@@ -134,6 +134,27 @@ outright (`.claude/**` is exempt). Run this first, every time.
    a plan without `/check` ships unverified code. Present it with `ExitPlanMode` for
    approval. The plan -> implement -> `/check` loop is capped at 3 rounds (see `/check`).
 
+   **Open the plan with an implementation overview**, above the tasks, so the
+   design can be reviewed without reading them. Use these headings, and drop any
+   that would be empty:
+
+   - **What changes** — 2-4 plain sentences: behavior before and after.
+   - **New and changed code** — one code block per file, marked `new` or
+     `changed`, with real signatures of the classes and key functions and a
+     one-line comment on what each does. No bodies. List removed symbols too.
+   - **Flow** — an ASCII diagram (not Mermaid, which shows as source in the
+     terminal). Required when the change crosses modules, adds a class that
+     others call, or changes the order of events or state. Mark new parts `*`.
+   - **Example** — what the user types or presses and what they see, or the
+     before and after of a saved file.
+   - **Decisions** — each choice you made, the alternative, and why. Flag any
+     the developer has not confirmed.
+
+   Define any term that is not already in the codebase. Tasks refer to the
+   overview's names and do not restate its signatures; give each implementer the
+   overview along with its task. A revised or follow-up plan updates the
+   overview to match.
+
    **Break the plan into isolated tasks**, each written with this structure so
    parallel-dispatch eligibility is obvious at a glance:
 
