@@ -10,7 +10,7 @@ prints.
    `cli -> tui -> commands -> workspace -> storage -> models -> leaves`
    (`clock`, `env`, `exceptions`, `hierarchy`, `migrations`). Imports only
    point down, and leaves import nothing from the package. Inside `tui/` the
-   order is `app`, then `tasks`, `agenda`, `done`, and `trash`, then `keys`,
+   order is `app`, then `tasks`, `agenda`, `done`, `trash`, and `search`, then `keys`,
    then `forms`, `jump`, and `palette`, then
    `suggest`, then `fields`, then `sidebar`, `task_tree`, and `details`, then
    `resize`, then `outline`, then `actions`, then `state` and `style`. Its styles live in `tui/_css/app.tcss` and `forms.tcss`, loaded

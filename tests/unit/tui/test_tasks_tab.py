@@ -480,17 +480,20 @@ class TestSavedViews:
 
         run_pilot(app, scenario)
 
-    def test_a_find_view_shows_a_toast(self, views_env, monkeypatch):
+    def test_a_find_view_opens_the_search_page(self, views_env):
         app = make_app("work")
-        toasts = record_toasts(monkeypatch, app)
         opened = self.open_view(app, "search")
 
         async def scenario(pilot):
             await opened(pilot)
 
-            assert [severity for _, severity in toasts] == ["warning"]
-            assert "isn't available" in toasts[0][0]
-            assert app.query_one(TabbedContent).active == "tasks"
+            field = app.search_tab.query_field
+            row = app.search_tab.results.cursor_row()
+            assert app.query_one(TabbedContent).active == "search"
+            assert field.has_focus
+            assert field.selected_text == "milk"
+            assert row is not None and row.item is not None
+            assert row.item.text == "milk"
 
         run_pilot(app, scenario)
 

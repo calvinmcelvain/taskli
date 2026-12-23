@@ -1,6 +1,10 @@
+from textual.app import App, ComposeResult
+from textual.widgets import Static
+
 from taskli.models.lists import TaskliList
 from taskli.storage.lists import save_list
 from taskli.tui.app import TaskliApp
+from taskli.tui.outline import Outline, TreePane
 from taskli.tui.task_tree import TaskTree
 from utils import add_item, add_subtask, resolve, run_pilot, settle
 
@@ -53,6 +57,25 @@ class TestRows:
 
             assert len(rest) >= 2
             assert " ".join([first, *rest]).count("word") == 60
+
+        run_pilot(app, scenario)
+
+
+class PaneHost(App[None]):
+    def compose(self) -> ComposeResult:
+        yield TreePane(Outline(), Static("above", id="above"))
+
+
+class TestTreePane:
+    def test_puts_the_widgets_above_the_header(self):
+        app = PaneHost()
+
+        async def scenario(pilot):
+            above, header, tree = app.query_one(TreePane).children
+
+            assert above.id == "above"
+            assert header.has_class("tree-header")
+            assert isinstance(tree, Outline)
 
         run_pilot(app, scenario)
 

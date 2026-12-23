@@ -1,7 +1,7 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from textual.app import App
+from textual.app import App, ComposeResult
 from textual.containers import VerticalScroll
 from textual.geometry import Offset, Region
 from textual.strip import Strip
@@ -9,7 +9,7 @@ from textual.widget import Widget
 from textual.widgets import Input, Select, TextArea
 
 from taskli.commands.result import CommandResult
-from taskli.tui.fields import caret_offset
+from taskli.tui.fields import QueryField, caret_offset
 from taskli.tui.forms import ItemForm
 from utils import run_pilot, settle
 
@@ -117,6 +117,31 @@ class TestNoPaintedCursor:
             assert painted_lines(field) == before
 
         run_scenario(scenario)
+
+
+class QueryHost(App[None]):
+    def __init__(self) -> None:
+        super().__init__()
+        self.steps: list[int] = []
+
+    def compose(self) -> ComposeResult:
+        yield QueryField()
+
+    def on_query_field_leave(self, event: QueryField.Leave) -> None:
+        self.steps.append(event.step)
+
+
+class TestQueryField:
+    def test_up_and_down_ask_to_leave(self):
+        app = QueryHost()
+
+        async def scenario(pilot: Any) -> None:
+            await pilot.press("up", "down")
+            await settle(pilot)
+
+            assert app.steps == [-1, 1]
+
+        run_pilot(app, scenario)
 
 
 class TestNoCaret:

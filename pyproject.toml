@@ -274,7 +274,7 @@ containers = ["taskli.tui"]
 exhaustive = true
 layers = [
     "app",
-    "tasks | agenda | done | trash",
+    "tasks | agenda | done | trash | search",
     "keys",
     "forms | jump | palette",
     "suggest",

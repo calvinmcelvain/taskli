@@ -39,6 +39,12 @@ class PaneKeys(Widget):
         raise NotImplementedError
 
     @property
+    def entry_pane(self) -> Widget:
+        """What gets the focus when the tab is opened."""
+
+        return self.main_pane
+
+    @property
     def panes(self) -> list[Widget]:
         """The panes, in the order the left and right arrows visit them."""
 

@@ -1,11 +1,13 @@
 """The trees of tasks: by list, by agenda section, done, and the trash."""
 
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 from textual.binding import Binding
 from textual.content import Content
+from textual.markup import escape
 from textual.message import Message
 
+from ..models.fuzzy import fuzzy_score
 from ..models.items import TaskliItem
 from ..models.lists import TaskliList
 from ..models.trash import TrashEntry
@@ -16,6 +18,7 @@ from .state import (
     Shown,
     ShownEntry,
     keep_marks,
+    matching_ids,
     remember_cursor,
     restore_cursor,
     root_id_of,
@@ -92,6 +95,11 @@ class TaskTree(Outline[Row]):
         self._delimiter = "."
         self._collapsed: set[Key] = set()
         self._filter_note = ""
+        self._query = ""
+        # the rows shown under a query: True for a match, False for a parent.
+        self._matches: dict[Key, bool] = {}
+        # kept apart, so narrowing never forgets what was closed before.
+        self._query_collapsed: set[Key] = set()
 
     def load(
         self,
@@ -180,6 +188,27 @@ class TaskTree(Outline[Row]):
         self._filter_note = note
         self._show_subtitle()
 
+    def set_query(self, query: str) -> None:
+        """Narrow the rows to a query's matches; a blank one restores them."""
+
+        query = query.strip()
+        if query == self._query:
+            return
+        row = self.cursor_row()
+        self._query = query
+        self._query_collapsed.clear()
+        self._show_subtitle()
+        self._rebuild(keep_cursor=not query)
+        if query:
+            first = next(
+                (key for key, matched in self._matches.items() if matched),
+                None,
+            )
+            if first is not None:
+                self.select_item(*first)
+        elif row is not None and row.item is not None:
+            self.select_item(row.list_name, row.item.id)
+
     def select_item(self, list_name: str, item_id: str) -> bool:
         """Move the cursor to an item, opening the nodes above it."""
 
@@ -250,13 +279,13 @@ class TaskTree(Outline[Row]):
         event.stop()
         key = self._key(event.node)
         if key is not None:
-            self._collapsed.add(key)
+            self._collapsed_keys().add(key)
 
     def on_outline_node_expanded(self, event: Outline.NodeExpanded) -> None:
         event.stop()
         key = self._key(event.node)
         if key is not None:
-            self._collapsed.discard(key)
+            self._collapsed_keys().discard(key)
 
     def _row_clicked(self, node: OutlineNode[Row]) -> None:
         row = node.data
@@ -269,14 +298,30 @@ class TaskTree(Outline[Row]):
 
         return "✓ " if key in self.marks else "  "
 
+    def _collapsed_keys(self) -> set[Key]:
+        return self._query_collapsed if self._query else self._collapsed
+
     def _label_for(self, list_name: str, item: TaskliItem) -> Content:
-        return item_label(item, gutter=self._gutter((list_name, item.id)))
+        matched = self._matches.get((list_name, item.id))
+
+        return item_label(
+            item,
+            gutter=self._gutter((list_name, item.id)),
+            context=matched is False,
+            found_in_description=bool(matched)
+            and fuzzy_score(self._query, item.text, None) is None,
+        )
 
     def _lead_for(self, list_name: str, item: TaskliItem) -> Content:
         return item_lead(item, gutter=self._gutter((list_name, item.id)))
 
     def _show_subtitle(self) -> None:
-        notes = ["done hidden" if self.hide_done else "", self._filter_note]
+        notes = [
+            "done hidden" if self.hide_done else "",
+            self._filter_note,
+            # the border reads its text as markup.
+            escape(f"/{self._query}") if self._query else "",
+        ]
         self.set_subtitle(" · ".join(note for note in notes if note))
 
     def _cursor(self) -> OutlineNode[Row] | None:
@@ -409,13 +454,25 @@ class TaskTree(Outline[Row]):
 
     def _populate(self) -> None:
         self.set_columns((), detail_headers())
+        self._matches = {}
         for group in self._groups:
             for index, task_list in enumerate(group):
+                if self._query:
+                    found = matching_ids(
+                        task_list.items, self._query, hide_done=self.hide_done
+                    )
+                    if not found:
+                        continue
+                    self._matches.update(
+                        ((task_list.name, item_id), matched)
+                        for item_id, matched in found.items()
+                    )
                 parent = self.root
                 if self._headers or index > 0:
                     parent = self._add_header(task_list)
                 self._add_items(parent, task_list.name, task_list.items)
-                self._add_add_row(parent, task_list.name, "")
+                if not self._query:
+                    self._add_add_row(parent, task_list.name, "")
 
     def _add_header(self, task_list: TaskliList) -> OutlineNode[Row]:
         name = task_list.display_name(self._delimiter)
@@ -430,18 +487,21 @@ class TaskTree(Outline[Row]):
         items: list[TaskliItem],
     ) -> None:
         for item in items:
-            if self.hide_done and all(i.done for i in walk_items([item])):
+            if self._query:
+                if (list_name, item.id) not in self._matches:
+                    continue
+            elif self.hide_done and all(i.done for i in walk_items([item])):
                 continue
             node = parent.add(
                 self._label_for(list_name, item),
                 Row(list_name, item),
-                expand=(list_name, item.id) not in self._collapsed,
+                expand=(list_name, item.id) not in self._collapsed_keys(),
                 hang=len(self._lead_for(list_name, item).plain),
                 after=(priority_cell(item), due_cell(item)),
             )
             self._add_items(node, list_name, item.children)
             # only under a shown subtask, so a leaf never looks like a parent.
-            if node.children:
+            if node.children and not self._query:
                 self._add_add_row(node, list_name, item.id)
             node.allow_expand = bool(node.children)
 
@@ -458,6 +518,9 @@ class TaskTree(Outline[Row]):
 
 class AgendaTree(TaskTree):
     """Tasks from every list, flat under a header for each section."""
+
+    # the first row a fresh tree starts on, past the first section header.
+    FIRST_LINE: ClassVar[int] = 1
 
     def __init__(self, *, id: str | None = None) -> None:
         super().__init__(id=id)
@@ -493,9 +556,9 @@ class AgendaTree(TaskTree):
         # are rows here, so the cursor goes back by the full key.
         if key is not None:
             self.select_item(*key)
-        elif node is None and self.last_line >= 1:
+        elif node is None and self.last_line >= self.FIRST_LINE:
             # a fresh tree starts on its first task, not on a header.
-            self.cursor_line = 1
+            self.cursor_line = self.FIRST_LINE
 
     def _populate(self) -> None:
         width = _list_width(
@@ -511,17 +574,100 @@ class AgendaTree(TaskTree):
                 Content.styled(title, "bold"), Row("", None), expand=True
             )
             for list_name, item in rows:
-                name = list_name.replace(".", self._delimiter)
-                header.add_leaf(
-                    self._label_for(list_name, item),
-                    self._row_for(list_name, item),
-                    hang=len(self._lead_for(list_name, item).plain),
-                    before=(Cell(Content.styled(name, "dim"), width),),
-                    after=(priority_cell(item), due_cell(item)),
-                )
+                self._add_task_row(header, list_name, item, width)
+
+    def _add_task_row(
+        self,
+        parent: OutlineNode[Row],
+        list_name: str,
+        item: TaskliItem,
+        width: int,
+    ) -> None:
+        name = list_name.replace(".", self._delimiter)
+        parent.add_leaf(
+            self._label_for(list_name, item),
+            self._row_for(list_name, item),
+            hang=len(self._lead_for(list_name, item).plain),
+            before=(Cell(Content.styled(name, "dim"), width),),
+            after=(priority_cell(item), due_cell(item)),
+        )
 
     def _row_for(self, list_name: str, item: TaskliItem) -> Row:
         return Row(list_name, item)
+
+
+class SearchTree(AgendaTree):
+    """Search results, flat and best match first, with done tasks."""
+
+    FIRST_LINE = 0
+
+    class JumpRequested(Message):
+        pass
+
+    def __init__(self, *, id: str | None = None) -> None:
+        super().__init__(id=id)
+        self._results: list[tuple[str, TaskliItem]] = []
+        self._search_text = ""
+
+    def load_results(
+        self,
+        rows: list[tuple[str, TaskliItem]],
+        query: str,
+        *,
+        delimiter: str,
+        keep_cursor: bool,
+    ) -> None:
+        """Show results, keeping the marks whose task is unchanged.
+
+        Parameters
+        ----------
+        query : str
+            The text searched for, or "" when the rows aren't a search.
+        keep_cursor : bool
+            Whether to stay on the cursor's task rather than go to the top.
+        """
+
+        self._results = rows
+        self._search_text = query
+        self._delimiter = delimiter
+        self._rebuild(keep_cursor=keep_cursor)
+
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        if action == "toggle_done":
+            return True
+
+        return super().check_action(action, parameters)
+
+    def action_select(self) -> None:
+        """Ask to jump to the cursor's task."""
+
+        if self.cursor_row() is not None:
+            self.post_message(self.JumpRequested())
+
+    def _label_for(self, list_name: str, item: TaskliItem) -> Content:
+        text = self._search_text
+
+        return item_label(
+            item,
+            gutter=self._gutter((list_name, item.id)),
+            found_in_description=bool(text)
+            and fuzzy_score(text, item.text, None) is None,
+        )
+
+    def _populate(self) -> None:
+        rows = [
+            (list_name, item)
+            for list_name, item in self._results
+            if not (self.hide_done and item.done)
+        ]
+        width = _list_width(
+            [name.replace(".", self._delimiter) for name, _ in rows]
+        )
+        self.set_columns((Cell(Content("List"), width),), detail_headers())
+        for list_name, item in rows:
+            self._add_task_row(self.root, list_name, item, width)
 
 
 class DoneTree(AgendaTree):

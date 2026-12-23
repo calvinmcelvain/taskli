@@ -2,8 +2,10 @@
 
 from typing import Any
 
+from textual.binding import Binding
 from textual.errors import NoWidget
 from textual.geometry import Offset
+from textual.message import Message
 from textual.reactive import reactive
 from textual.screen import Screen
 from textual.widgets import Input, TextArea
@@ -30,6 +32,26 @@ class LineInput(Input):
         cell = self._position_to_cell(self.cursor_position)
 
         return Offset(x + cell - int(self.scroll_offset.x), y)
+
+
+class QueryField(LineInput):
+    """A search field that up and down ask to leave."""
+
+    BINDINGS = [
+        Binding("up", "leave(-1)", "Up", show=False),
+        Binding("down", "leave(1)", "Down", show=False),
+    ]
+
+    class Leave(Message):
+        def __init__(self, step: int) -> None:
+            super().__init__()
+            # -1 for up, 1 for down.
+            self.step = step
+
+    def action_leave(self, step: int) -> None:
+        """Ask whoever holds the field to move the focus."""
+
+        self.post_message(self.Leave(step))
 
 
 class LineTextArea(TextArea):

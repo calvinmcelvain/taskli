@@ -18,7 +18,7 @@ def seed_work(storage_dir) -> None:
 class TestJumpScreen:
     @pytest.mark.parametrize(
         ("key", "index"),
-        [("s", 1), ("j", 4), ("semicolon", 7)],
+        [("s", 1), ("j", 5), ("semicolon", 8)],
         ids=["tab", "pane", "semicolon"],
     )
     def test_a_letter_returns_its_target(self, taskli_env, key, index):
@@ -235,7 +235,7 @@ class TestJumpKey:
             await pilot.press("ctrl+o")
             await settle(pilot)
 
-            await pilot.press("g")
+            await pilot.press("x")
             await settle(pilot)
 
             assert isinstance(app.screen, JumpScreen)

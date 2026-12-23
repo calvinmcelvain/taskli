@@ -3,6 +3,7 @@ $tab-tasks: #4c9dff;
 $tab-agenda: #f5a623;
 $tab-done: #4cc38a;
 $tab-trash: #f0565b;
+$tab-search: #b18cff;
 
 /* Panes: a shade each, a title bar on top, a blank row for the subtitle */
 $pane-sidebar: $panel-darken-1;
@@ -56,6 +57,16 @@ Tabs #--content-tab-trash.-active {
     color: $background;
     background: $tab-trash;
 }
+/* the search icon sits at the right end of the bar */
+Tabs #--content-tab-search {
+    dock: right;
+    margin: 0;
+    color: $tab-search;
+}
+Tabs #--content-tab-search.-active {
+    color: $background;
+    background: $tab-search;
+}
 
 /* Tasks tab */
 TasksTab {
@@ -88,6 +99,11 @@ DoneTab #done-summary {
 
 /* Trash tab */
 TrashTab {
+    height: 1fr;
+}
+
+/* Search tab */
+SearchTab {
     height: 1fr;
 }
 
@@ -148,6 +164,15 @@ TreePane > .tree-header {
     padding: 0 2 0 1;
     color: $foreground 60%;
     text-style: bold;
+}
+/* the quick filter, one row over the header */
+TreePane > QueryField,
+TreePane > QueryField:focus {
+    height: 1;
+    padding: 0 1;
+    border: none;
+    background: $foreground 8%;
+    background-tint: transparent;
 }
 TaskTree, TrashTree {
     width: 1fr;
@@ -215,6 +240,9 @@ DoneTab Details:focus {
 }
 TrashTab TreePane:focus-within, TrashTab Details:focus {
     border-top: panel $tab-trash;
+}
+SearchTab TreePane:focus-within, SearchTab Details:focus {
+    border-top: panel $tab-search;
 }
 
 Sidebar, TaskTree, TrashTree, Details, #done-summary {
