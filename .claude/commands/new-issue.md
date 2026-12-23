@@ -1,7 +1,7 @@
 ---
 description: File a new GitHub issue, with milestone assignment
 argument-hint: <freeform description of the issue>
-model: claude-sonnet-5-6
+model: sonnet
 effort: low
 ---
 

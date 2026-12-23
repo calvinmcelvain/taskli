@@ -14,6 +14,7 @@ distinguishes "this repo is behind the local store clone" (definite) from
 needs a fetch, and a `git fetch` in a SessionStart hook risks hanging.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -37,6 +38,42 @@ def emit(context):
         sys.stdout,
     )
     sys.stdout.write("\n")
+
+
+def run(*args):
+    """Run a command and return its stdout, or '' on failure."""
+    try:
+        return subprocess.run(
+            list(args), capture_output=True, text=True, timeout=5
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def new_edits(wf, project):
+    """Core files that differ from the store, once per distinct set of edits."""
+    rows = [ln.split("\t") for ln in run(wf, "status", "--edits", project).splitlines()]
+    rows = [r for r in rows if len(r) == 3 and r[0] in ("edit", "new")]
+    if not rows:
+        return []
+    # Kept inside .git, so no adopter needs a .gitignore entry.
+    ack = run("git", "-C", project, "rev-parse", "--git-path", "wf-sync-ack").strip()
+    if not ack:
+        return []
+    ack = os.path.join(project, ack)
+    digest = hashlib.sha256(repr(rows).encode("utf-8")).hexdigest()
+    try:
+        with open(ack, "r", encoding="utf-8") as handle:
+            if handle.read().strip() == digest:
+                return []
+    except OSError:
+        pass
+    try:
+        with open(ack, "w", encoding="utf-8") as handle:
+            handle.write(digest + "\n")
+    except OSError:
+        pass  # an unwritable ack only means the note repeats.
+    return [r[1] for r in rows]
 
 
 def main():
@@ -64,7 +101,9 @@ def main():
     except ValueError:
         stale = False
 
-    if not behind and not stale:
+    edits = new_edits(wf, project)
+
+    if not behind and not stale and not edits:
         return 0
 
     bits = []
@@ -83,6 +122,19 @@ def main():
             "The claude-toolkit store clone was last fetched {}; `wf sync` "
             "pulls before it reconciles, so run it to pick up store changes."
             .format(age)
+        )
+    if behind or stale:
+        bits.append(
+            "Tell the user, say whether syncing is safe now (no uncommitted "
+            "changes under .claude/), and offer to run it."
+        )
+    if edits:
+        bits.append(
+            "Workflow files here differ from the claude-toolkit store: {}. Read "
+            "`wf diff .` and judge each: would the change help any repo on this "
+            "workflow, or is it specific to this one? Tell the user, and for the "
+            "general ones offer `wf backport . <path>`. Do not write to the "
+            "store without their yes.".format(", ".join(edits))
         )
     emit(" ".join(bits))
     return 0

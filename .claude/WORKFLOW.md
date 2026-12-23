@@ -36,7 +36,7 @@ not shell redirection through `Bash`.
 - **`.claude/scripts/check.py run`** formats *in place* (formatting has one correct
   answer, so it is fixed rather than reported), then lints and tests, stopping at
   the first failure. On a full pass it stamps `.claude/.last-check`. The commands
-  and the source file set (`find_expr`, which covers `src` and `tests`) come from
+  and the source file set (`find_expr`) come from
   `.claude/project.json`.
 - **Two review agents** then run in parallel over the branch's source diff, once
   the script has passed. Skipped when the diff touches no source. Both have
@@ -162,6 +162,19 @@ Parallel issues run as separate sessions, each entering its own worktree via
 keep or remove) happens after merge, prompted by `/pr`'s handoff or by the harness
 at session end — never automatic mid-session.
 
+## Keeping in sync with the toolkit
+
+The workflow files in `.claude/` are copies from the claude-toolkit store, managed
+by `wf`. When you change one, or a session reports that they are out of sync:
+
+- **Edited here:** run `wf diff .` and judge each change. If it would help any repo
+  on this workflow, offer `wf backport . <path>`. If it is specific to this repo,
+  leave it.
+- **Store is ahead:** offer `wf sync .` once `.claude/` has no uncommitted changes,
+  then work through any migration steps it prints.
+- Ask before writing to the store. Its commits and pushes follow the same rules as
+  this repo's.
+
 ## Common commands
 
 | Command | What it does |
@@ -176,19 +189,20 @@ at session end — never automatic mid-session.
 
 | Stage | Model | Effort |
 |---|---|---|
-| agent `architecture-checker` | opus-5-6 | high |
-| agent `implementer` | sonnet-5-6 | medium |
-| agent `issue-drafter` | sonnet-5-6 | low |
-| agent `reviewer` | opus-5-6 | high |
-| agent `reviewer-efficiency` | sonnet-5-6 | medium |
-| `/start-issue` | opus-5-6 | high |
-| `/check` | haiku-5-5 | low |
-| `/pr` | haiku-5-5 | low |
-| `/new-issue` | sonnet-5-6 | low |
-| `/issues` | haiku-5-5 | low |
+| agent `architecture-checker` | opus | high |
+| agent `implementer` | sonnet | medium |
+| agent `issue-drafter` | sonnet | low |
+| agent `reviewer` | opus | high |
+| agent `reviewer-efficiency` | sonnet | medium |
+| `/start-issue` | opus | high |
+| `/check` | session's | session's |
+| `/pr` | haiku | low |
+| `/new-issue` | sonnet | low |
+| `/issues` | haiku | low |
 
-Pins live in each file's frontmatter. An unrecognised key is silently ignored, so
-verify a pin by running the stage, not by lint.
+Pins live in each file's frontmatter, as aliases so they follow new releases.
+`/check` is unpinned: it plans fixes, so it runs on the session's model. An unrecognised key is silently ignored, so verify a pin by
+running the stage, not by lint.
 
 ## Branch and commit conventions
 

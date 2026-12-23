@@ -1,7 +1,7 @@
 ---
 description: Browse open GitHub issues for this repo
 argument-hint: [search terms | label:refactor | assignee:@me]
-model: claude-haiku-5-5
+model: haiku
 effort: low
 ---
 

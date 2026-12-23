@@ -1,6 +1,6 @@
 ---
 description: Prepare a PR body and hand the push/create commands back to the user
-model: claude-haiku-5-5
+model: haiku
 effort: low
 ---
 
