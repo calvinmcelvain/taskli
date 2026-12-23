@@ -1,7 +1,7 @@
 ---
 description: Record the GitHub issue(s) for this work and cut the branch
 argument-hint: <issue-number> [more-issue-numbers...]
-model: claude-opus-5-6
+model: opus
 effort: high
 ---
 

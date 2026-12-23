@@ -2,7 +2,7 @@
 name: implementer
 description: Executes exactly one isolated task from an already-approved implementation plan; the main session dispatches multiple implementer agents in parallel when plan tasks are independent.
 tools: Read, Edit, Write, Grep, Glob, Skill
-model: claude-sonnet-5-6
+model: sonnet
 effort: medium
 ---
 

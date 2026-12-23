@@ -6,3 +6,7 @@
 scheduled_tasks.lock
 worktrees/
 hooks/__pycache__/
+
+# Local to this machine.
+.pr-pairs.md
+settings.local.json

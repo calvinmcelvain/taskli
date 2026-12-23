@@ -1,21 +1,23 @@
 {
   "workflow": "issue-gated",
-  "core_version": 2,
+  "core_version": 3,
   "files": {
-    "WORKFLOW.md": "212d992cc39c9aef4bdca218688259d3763df83b2754bd84b7b12b97f71b022c",
-    "agents/architecture-checker.md": "d1dfd9c4c5cc71b550906c0ba4f43b53acb300dac2f9105599f0e7cb277d0117",
-    "agents/implementer.md": "008bf36a8e46237fc9a432608329eaaf4c55bcd2678cdf890d959cb05de4297a",
-    "agents/issue-drafter.md": "523c1cd449caace21663abd4730a4e2b1fbdb92e7b7192271d5f902555ff9a11",
-    "agents/reviewer.md": "7b2e43019a8bcf1bc21adbde0200a0c69142b8bbdefc51ecbd5d0fb6ad9b56f8",
-    "commands/check.md": "f29d61c9eb85ab055fe917880230a737b41a217c53e9a3d2b11f1d1834fd0306",
-    "commands/issues.md": "a76363b555e877f4b0fa8c96779dabdeb4deba3e2dc4fbd5800a5046df816453",
-    "commands/new-issue.md": "5e349d3037a7495715aa52e12ca9315a2498e51e045600b34a6e4862cf9aae51",
-    "commands/pr.md": "1f3a6fcc4b11abb29e1d074031989c53d555ead2907fc46fad2b9b528f80161c",
-    "commands/start-issue.md": "4c96c73ed4735d6b79aa12c9798f7069c52317485838d34e7162e4ff10c4d09d",
+    "WORKFLOW.md": "364f9749c79b94ff61c7dd387a167c0d0098ee5c2857757bbaf9f92442b873aa",
+    "agents/architecture-checker.md": "bde522fff9acf4f3616d4a54f297c16af917fe0d99459aba511b5ad5a4f0b0f1",
+    "agents/implementer.md": "1bb79e1a6c0af9e9c6a2fcb756fd42eea7553e41887c9810331f59e02704fbdc",
+    "agents/issue-drafter.md": "4944c44af4246e060e33d5a795d60048074c06948659b88a69fd48a2deaa3573",
+    "agents/reviewer.md": "c385c7928687fdd5f15245aa1bfe490a5dd5fd6ad4f954fedda632847f877619",
+    "commands/check.md": "7d78b6392661c57dda85fc640913e8ca89aaae44f822d26718004de0f4d78471",
+    "commands/issues.md": "8b7fa30728c0fa819c70050afc6fe91819c17aa52863b3ee5c83a3bb201d17ff",
+    "commands/new-issue.md": "d072713ebc48ac93de97044ea728a6df9ee60683065b096df22b389427505830",
+    "commands/pr.md": "70d2091a96fc0e7a2cf2db44cfbb5db6e00bd24b22db96ca13406515e7e9b4d1",
+    "commands/start-issue.md": "07bf8601fb7a0d8e536bcd17fc97f4680664937c0e470395ab2fff72c1e7335b",
     "hooks/_hooklib.py": "08a8f146369d8b18a3fa3110610897b24364eb40e55ce9754cc2235fa6a65417",
     "hooks/doc_drift.py": "fc25e276f210509295c043f4eb1ad1f8dcdbb5f70dbf95f62edcd8cd6a01bd5f",
     "hooks/issue_gate.py": "c7502119ca606d6fa972f379ea4f0302eb3c480beb63fbf848b61d59457b2afb",
-    "hooks/workflow_notify.py": "08d1fcf9104fb01287eedc59ecf2a214d6d0c72530f6601bf5803744e0fdbdfe",
-    "settings.json": "6c2181bfb8ce4140cfca733bcb23dcb74f86520467a467c9b9c486fef00f9ca0"
+    "hooks/workflow_notify.py": "00ce8d0acc85d797178c7d22ba6354074f6f00416666672254fabf8abaa25012",
+    "settings.json": "6c2181bfb8ce4140cfca733bcb23dcb74f86520467a467c9b9c486fef00f9ca0",
+    "agents/reviewer-efficiency.md": "172415be4c6662d15bcfb119ea4f0dab0661fd911aa137a4c90b92cdad78a5be",
+    "scripts/check.py": "dd705cba8f90f9b02eb67b41b5a4845719dfe946dc599c71122fe3aced6641d1"
   }
 }

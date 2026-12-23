@@ -1,7 +1,5 @@
 ---
 description: Run the local check sweep (format, lint, tests/build, review)
-model: claude-haiku-5-5
-effort: low
 ---
 
 This is the **only** place formatting, linting, and tests run. There is no
